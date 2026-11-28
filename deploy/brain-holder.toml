@@ -1,0 +1,9 @@
+# This service's standing line in every agent's brain: when to reach for it. How its tools are called is their
+# manual's, handed with a tool's first call in a session.
+held_by = "research"
+
+[[memory]]
+key = "research.when"
+type = "tip"
+recall_condition = "a research with several angles, a thing to watch or study, or where to eat, what to buy or where to put money"
+text = "Send a thorough web research with research/run and a thing to watch with research/ask; read research/skill first for food, shopping or money."
