@@ -1,47 +1,124 @@
 # The research tools
 
-The `research` namespace is the researcher's doors. Call each entry as your session lists it, or through
-`bmo use research/<entry> --json '{...}'`. An answer marked `isError` is a refusal: read its words for what to do
-next. Entries that change what the researcher reads or whom it tells act only on the owner's word.
+Call an entry with `bmo use research/<entry> --json '{...}'`. Each answers a short text. An answer marked
+`isError: true` is a refusal, and its text says why; the table at the end gives the next step for each. The
+changing actions (`taken`, `dismiss`, `stop`, `resume`, and `add`, `change`, `remove` of the list entries) are
+the owner's: make them only on his word.
 
-## Asking the researcher
+## research/ask
 
-- `research/ask` puts a thing into the researcher's own queue under a category (`it`, `security`, `economy`):
-  `{"name": "<the thing>", "address": "<its maker's page>", "category": "it", "because": "<one line: why it is asked>"}`.
-  Its report comes back to the room as an instruction.
-- An ask that continues a report the person is discussing (the one they name, else the last one you reported in
-  this room) names the report it follows from: `follows`, the item that report was told for, and `document`, that
-  report's document, either alone where only one is known. Where the room's lines hold neither, find the item
-  with `research/queue`. Say in `because` one line of what in that report the question takes up.
-- `research/queue` reads where the queue stands: what runs, what waits and what was reported, each with its
-  report's link.
+Queue a thing for the daemon; its report comes back to the room as an instruction.
 
-## A web research of your own
+    bmo use research/ask --json '{"name": "<the thing>", "address": "<its maker page>", "category": "it", "because": "<why it is asked, one line>"}'
 
-- `research/run` sends a search out at a depth and answers at once with the run's id; its result comes back to the
-  room as an instruction when the run ends. `key` is the depth: `search:basic` for one value or one fact,
-  `search:thorough` for a question with a few angles, `search:exhaustive` for a deep dive, `browse` for a task that
-  must open and click through pages. `query` is the question written whole; `roomId` the room this turn answers;
-  `asker` who asked (default: the owner). Name `model` and `provider` only where the owner named them.
-  Example: `{"key": "search:thorough", "query": "...", "roomId": 123, "asker": "<their name>"}`.
+- `name` (required): the thing's name. `address` (required): its maker's own page.
+- `category`: default: `it`. `shape`: `manual` or `investigation`, only for a `manual-or-investigation` category;
+  default: `manual`.
+- `because`: why it is asked, in the asker's words.
+- `follows`: the research item an ask from an earlier report follows from; `document`: that report's document.
+  Pass either alone where only one is known; find the item with `research/queue`.
+- Answer: `Queued #<item> <name> in <category> as a <shape>`, with the item or document it follows.
 
-## A request a research skill binds
+## research/queue
 
-- A request you answer yourself that a research skill binds (places to eat or food to order, a thing to buy, where
-  to put money, and the other kinds `research/skill`'s description names) follows that skill: read it first with
-  `research/skill`, naming the asker in `asker`, so their own rule for that kind comes with it.
+    bmo use research/queue --json '{"category": "it", "state": "waiting,running"}'
 
-## What the researcher tells you
+- `category`: one category; default: every one. `state`: a comma-separated list of `waiting`, `running`,
+  `reported`, `fit`, `stuck`, `taken`, `dismissed`, `skipped`; default: every state.
+- Answer: a `Held: ...` line for each hold first, then up to 50 items, one a line:
+  `#<item> [<category>] <state> <shape> — <name> <report link>`.
 
-- The researcher never files work. Its notices reach you as instructions, each with a report's link and one line.
-- A notice asking for the owner's word on a verification is yours to put to him. On his word, file it as an item
-  with the report's link in the brief, and record that with `research/taken` (`item`, the research item, and
-  `job`, the item you filed). A worker's own part of a security notice reaches that worker by itself.
-- `research/dismiss` drops a research item on the owner's word; nothing turns it up again.
+## research/run
 
-## Changing what it reads and whom it tells
+Send a web research out. It answers at once; the result comes back to the room as an instruction when the run
+ends: the answer in a line or two and its document's link.
 
-- `research/categories`, `research/sources`, `research/recipients` and `research/rooms` read with
-  `{"action": "list"}` and, on the owner's word, change with `add`, `remove` or `change`.
-- `research/stop` and `research/resume` hold and release the researcher's loop, whole or one `category`. Tell the
-  owner a stop before you make it, and confirm it by reading the category's state back with `research/queue`.
+    bmo use research/run --json '{"key": "search:thorough", "query": "<the question, whole>", "roomId": <this room id>, "asker": "<their name>"}'
+
+- `key` (required): the depth. `search:basic` for one value or one fact, `search:thorough` for a question with a
+  few angles, `search:exhaustive` for a deep dive, `browse` for a task that must open and click through pages.
+- `query` (required): the question, written whole as the owner means it.
+- `roomId`: the room the result comes back to; pass the room this turn answers.
+- `asker`: who asked, as the room knows them; default: the owner. `options`: such as a brief, a table or the
+  full document.
+- `model`, `provider`: pass them only where the owner named a model for this research; default: the role's own.
+- Answer: `Research run <id> on <key> is <state> on <provider> · <model>.`
+
+## research/skill
+
+Read one research skill whole, with the asker's own rule for its kind.
+
+    bmo use research/skill --json '{"name": "bmo-research-restaurants", "asker": "<their name>"}'
+
+- `name` (required): `bmo-research-restaurants` (places to eat, food to order), `bmo-research-products` (a thing
+  to buy, a price), `bmo-research-investment` (where to put money, a stock forecast), `bmo-research-study-material`
+  (material to learn a subject from), `bmo-research-security-advisories` (a vulnerability, an advisory),
+  `bmo-research-economy-brief` (a day's economic news), `bmo-research-deep-dives` and `bmo-research-routine` (a
+  deep look at a thing somebody made), `bmo-research-kinds` (what any search checks and attaches),
+  `bmo-docs-plain-writing` (how the words read).
+- `asker`: who asked; default: the owner.
+- Answer: `SKILL <name>:` and the skill's body, then `THE ASKER'S OWN RULE:` and their rule where they keep one.
+  Where their rules file does not read, the answer says so: apply the default rule and tell the room.
+
+## research/rulebook
+
+Read one rulebook this search run was handed, whole, once its deciding section says it applies.
+
+    bmo use research/rulebook --json '{"name": "bmo-research-products"}'
+
+- `name` (required): the rulebook's name as the run's instructions name it.
+- Answer: as `research/skill`, with the run's asker's own rule after it.
+
+## research/taken and research/dismiss
+
+    bmo use research/taken --json '{"item": <research item>, "job": <job item filed for it>}'
+    bmo use research/dismiss --json '{"item": <research item>}'
+
+- `taken` records the job item filed for a reported item: `item` and `job`, both required. File the
+  verification with the report's link in its brief first, then record it here.
+- `dismiss` drops an item (`item`, required); nothing turns it up again.
+
+## research/categories, research/sources, research/recipients, research/rooms
+
+`action` is `list`, `add` or `remove`, and for `categories` also `change`; default: `list`.
+
+    bmo use research/categories --json '{"action": "list"}'
+    bmo use research/sources --json '{"action": "add", "category": "it", "kind": "rss", "address": "<feed address>"}'
+    bmo use research/rooms --json '{"action": "add", "category": "security", "room": <room id>}'
+
+- `categories`: `add` needs `name`, `purpose` and `shape` (`manual-or-investigation`, `advisory`, `brief`,
+  `topic`), and takes `cadenceMinutes`, `gatherMinutes`, `instruction` (a topic's own), `calendar`
+  (`{"realm": ..., "calendarId": ...}`, for a topic's dated findings), `provider` and `model`. `change` needs
+  `name` and takes the same fields: an empty `provider` or `model` gives the settings' road back, and
+  `"calendar": null` takes the calendar away. `remove` needs `name`.
+- `sources`: `list` takes `category`. `add` needs `category` and `kind` (`huggingface-trending`,
+  `huggingface-search`, `arxiv`, `github-releases`, `rss`, `page`), and takes `address` (required for `rss` and
+  `page`), `query` (the search words, an arXiv query, or `owner/name` for releases), `pattern` and `strategy`
+  (`direct` or `browser`) for a page, `require` and `exclude` (word lists), `everyMinutes` and `limit`.
+  `remove` needs `source`, the id `list` shows.
+- `recipients` and `rooms`: `category` is required. `add` and `remove` take `room` (a receiver room id) or, for
+  `recipients` alone, `agent` (an agent that answers no room); pass exactly one.
+
+## research/stop and research/resume
+
+    bmo use research/stop --json '{"category": "it"}'
+
+- `category`: default: every category. A run under way finishes. Tell the owner a stop before you make it.
+- Answer: each category with its state, one a line. Confirm with `research/queue`, whose `Held:` lines show it.
+
+## Refusals
+
+| Refusal | What to do |
+|---|---|
+| `the call names no <key>` | add that argument and call again |
+| `<word> is no shape`, `is no item state`, `is no category shape`, `is no action of ...` | use one of the values listed above |
+| `... is the owner's: this session does not hold research.owner` | do not retry; tell the room it is the owner's to do |
+| `... add names a room or an agent, one of them` | pass exactly one of `room` and `agent` |
+| `<category> holds no such recipient` | list the category's recipients and name one it shows |
+| `<name> is no research skill: <names>` / `<name> is no rulebook this run was handed: <names>` | call again with one of the names the refusal lists |
+| `this run was handed no rulebook` | go on without one |
+| `400 bad-request: ...` (such as `category x does not take the shape y`, `item N filed no document M`) | fix what the sentence names |
+| `404 not-found: ...` | the item, category or source does not exist: read the ids with `research/queue` or the entry's `list` |
+| `409 conflict: ...` | the item's state does not allow it, or the name is taken: read it back with `research/queue` or `list` |
+| `503 unavailable: ...` from `research/run` | the run cannot go out now: tell the room and try again later |
+| `401`, `500 failed`, `502 upstream-failed`, the daemon's settings or `BMO_DATA_DIR` not read, no `prompts/skills`, a connection error | the research unit is broken: tell the room what failed, with the sentence |

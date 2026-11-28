@@ -855,22 +855,20 @@ daemon's settings name, read under the data root the session record's `BMO_DATA_
 - **An entry that both reads and changes** is shown to a session holding `research.ask`, and the tool
   refuses its changing actions to a session whose record does not also hold `research.owner`.
 - **Each answers a short text** for the model to read, and a refusal as a result marked as an error.
-- **Its manual, `tools/research/manual.md`, says how the entries are used:** an ask that continues a report
-  names it, a search of one's own goes out with `research/run`, a request a research skill binds reads that skill
-  first naming the asker, and a verification notice is put to the owner and recorded with `research/taken` once
-  filed on his word. Every entry but `research/rulebook` names it, so the host's describe answers it and a session
-  is handed it with its first call of one; the deployment places it beside the manifest.
+- **Each entry is one short line of what it does; its manual, `tools/research/manual.md`, says how it is
+  called:** its arguments and their defaults, what it answers, and each refusal with the next step. Every entry
+  names it, so the host's describe answers it and a session is handed it with its first call of one; the
+  deployment places it beside the manifest. When to reach for the unit is its brain holder line's.
 - **No entry is held to a clock:** the manifest names no `timeout`, and a call ends with the daemon's answer,
   its connection breaking, or its caller going away.
 - **`research/run` sends a research out** and is answered at once with the run's id, its state and its road,
-  or why it cannot go out now. What the chat agent is told of it, in the entry's
-  description: the depth is the key — `search:basic` for a question after one value or one fact,
-  `search:thorough` for a question with a few angles, `search:exhaustive` for a deep dive, `browse` for a
-  task that must open and click through pages — and the question is written whole, as the owner means it;
-  `roomId` is the room the turn answers, so the result comes back there; a `model`, with its `provider` where
-  one is meant, is named only where the owner named one for this research, and none otherwise, so the role's
-  own road carries it; the result comes back to the room as an instruction once the run ends, the answer in a
-  line or two with its document's link.
+  or why it cannot go out now. Its manual says the depth is the key — `search:basic` for a question after one
+  value or one fact, `search:thorough` for a question with a few angles, `search:exhaustive` for a deep dive,
+  `browse` for a task that must open and click through pages — and the question is written whole, as the owner
+  means it; `roomId` is the room the turn answers, so the result comes back there; a `model`, with its
+  `provider` where one is meant, is named only where the owner named one for this research, and none
+  otherwise, so the role's own road carries it; the result comes back to the room as an instruction once the
+  run ends, the answer in a line or two with its document's link.
 - **`research/ask` says why and from what:** `because` is the ask's words, and `follows` the item or
   `document` the document an ask made from an earlier research follows from (「queue」).
 - **`research/rulebook` answers one rulebook whole,** the skill of that name read from
@@ -879,9 +877,8 @@ daemon's settings name, read under the data root the session record's `BMO_DATA_
   is left out. Only a name the session record's `labels.research.rulebooks` holds is read; any other is
   refused with the names that are. It is shown to a search run, whose record holds `web.rulebooks`.
 - **`research/skill` answers one research skill whole** the same way, any skill placed there, for the chat
-  agent: its description names each skill with the kind of request it binds, and tells it to read the one
-  that fits before it answers such a request itself and to name the asker. A name no skill is placed under
-  is refused with the names that are.
+  agent: its manual names each skill with the kind of request it binds, and how the asker is named. A name
+  no skill is placed under is refused with the names that are.
 - **Both answer the asker's own rule after the skill,** under a line `THE ASKER'S OWN RULE:`, where the
   asker keeps one for that skill in the people's rules under the data root (`docs/settings.md`, 「A person's
   own rules」): for `research/rulebook` the asker is the record's `owner`, for `research/skill` its `asker`
