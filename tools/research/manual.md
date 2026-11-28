@@ -27,6 +27,7 @@ Queue a thing for the daemon; its report comes back to the room as an instructio
   `reported`, `fit`, `stuck`, `taken`, `dismissed`, `skipped`; default: every state.
 - Answer: a `Held: ...` line for each hold first, then up to 50 items, one a line:
   `#<item> [<category>] <state> <shape> — <name> <report link>`.
+  When no item matches, the line after the holds is `The queue holds nothing of that.`
 
 ## research/run
 
