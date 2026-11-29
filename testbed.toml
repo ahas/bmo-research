@@ -66,7 +66,7 @@ skills="${BMO_SKILLS_DIR:-$(dirname "$common")/../../resources/skills}"
 target="${BMO_CARGO_TARGET_DIR:-$HOME/.local/share/bmo/cargo-target}"
 release="$(git rev-parse --show-toplevel)/../deploy-releases/$(git rev-parse HEAD | cut -c1-12)"
 cargo build --quiet --release --manifest-path "$skills/Cargo.toml" --bin bmo-skills --target-dir "$target"
-names="$(cargo run --quiet --release --locked --bin bmo-research -- skills)"
+names="$(cargo run --quiet --release --locked -p research-server --bin bmo-research -- skills)"
 rm -rf "$release/prompts/skills"
 mkdir -p "$release/prompts/skills"
 for name in $names; do
