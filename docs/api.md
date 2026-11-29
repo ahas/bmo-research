@@ -873,7 +873,7 @@ daemon's settings name, read under the data root the session record's `BMO_DATA_
   `document` the document an ask made from an earlier research follows from (「queue」).
 - **`research/rulebook` answers one rulebook whole,** the skill of that name read from
   `prompts/skills/<name>/SKILL.md` under the first folder, from the tool's working folder upward, that holds
-  `prompts/skills`: the deployment places the skills beside the tool's executable. The skill's front matter
+  `prompts/skills`: the deployment places the release's skills beside the tool's executable. The skill's front matter
   is left out. Only a name the session record's `labels.research.rulebooks` holds is read; any other is
   refused with the names that are. It is shown to a search run, whose record holds `web.rulebooks`.
 - **`research/skill` answers one research skill whole** the same way, any skill placed there, for the chat
@@ -890,7 +890,7 @@ daemon's settings name, read under the data root the session record's `BMO_DATA_
 
 `bmo-research` serves and answers the deployment: `serve` runs the daemon; `health` answers 0 once the
 daemon answers ready; `openapi` prints the OpenAPI document; `skills` prints the name of every skill the
-runner composes a run of, one a line, which the deployment places under `prompts/skills/` with the skills
+runner composes a run of, one a line, which the release build places under `prompts/skills/` with the skills
 repository's placer (`docs/runner.md`, 「The line's instructions」); `migrate` lays the store's schema where it has none,
 refuses a version other than the one the binary holds, and says which; `redraw` draws every filed page again where it differs from what
 this binary draws, and prints how many it set (「The page」); `nouns` prints `research`, the noun `bmo research …` hands it.

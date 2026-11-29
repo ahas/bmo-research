@@ -52,23 +52,25 @@ bmo_dir="$(dirname "$(command -v bmo)")"
 ln -sfn "$HOME/.local/share/bmo-research/deploy/bin/bmo-research" "$bmo_dir/bmo-research"
 '''
 
-# The skills the runner composes a run of, each placed under prompts/skills/ by the skills repository's own
-# placer, a skill at a time as the release's binary names them (docs/runner.md, "The line's instructions"):
-# from the skills checkout beside this one in the workspace the checkout stands in, or the one BMO_SKILLS_DIR
-# names, built into the shared Cargo target.
-[[deploy.step]]
+# The skills the runner composes a run of, each placed under the release's prompts/skills/ by the skills
+# repository's own placer on the building machine, a skill at a time as the commit's binary names them
+# (docs/runner.md, "The line's instructions"): from the skills checkout beside this one in the workspace the
+# checkout stands in, or the one BMO_SKILLS_DIR names, built into the shared Cargo target. The names are read
+# from the binary of the build tree's own release build, which a source deployment has just made.
+[[build.step]]
 id = "place-skills"
-phase = "before-flip"
 command = '''
 set -eu
 common="$(git rev-parse --path-format=absolute --git-common-dir)"
 skills="${BMO_SKILLS_DIR:-$(dirname "$common")/../../resources/skills}"
 target="${BMO_CARGO_TARGET_DIR:-$HOME/.local/share/bmo/cargo-target}"
+release="$(git rev-parse --show-toplevel)/../deploy-releases/$(git rev-parse HEAD | cut -c1-12)"
 cargo build --quiet --release --manifest-path "$skills/Cargo.toml" --bin bmo-skills --target-dir "$target"
-rm -rf prompts/skills
-mkdir -p prompts/skills
-bin/bmo-research skills | while read -r name; do
-  "$target/release/bmo-skills" place --skill "$name" --into prompts/skills --from "$skills"
+names="$(cargo run --quiet --release --locked --bin bmo-research -- skills)"
+rm -rf "$release/prompts/skills"
+mkdir -p "$release/prompts/skills"
+for name in $names; do
+  "$target/release/bmo-skills" place --skill "$name" --into "$release/prompts/skills" --from "$skills"
 done
 '''
 
@@ -120,3 +122,10 @@ brain="$HOME/.local/share/bmo-brain/deploy/bin/bmo-brain"
 [ -x "$brain" ] || exit 0
 "$brain" holder withdraw research
 '''
+
+# The release a person's machine runs, packed as an artifact (bmo-testbed's docs/artifacts.md): the binaries, the
+# tool's folder and the skills placed under prompts/skills/, which the daemon reads beside its bin/ and the tool's
+# placing copies; every other prompt is built into the binary. The tool's sources stay behind.
+[artifact]
+keep = ["prompts/skills"]
+drop = ["tools/*/src", "tools/*/Cargo.toml"]

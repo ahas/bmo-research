@@ -68,7 +68,7 @@ How a research run goes out (`docs/runner.md`).
 | `search_role` | `voyager` | The role a run on the search line holds: its own slot and its review's are asked under it |
 | `browse_role` | `seeker` | The role a run on the browse line holds: its own slot and its review's are asked under it |
 | `capabilities` | `room.chat`, `room.tools`, `web.read`, `web.sites`, `web.branches`, `web.rulebooks` | The capabilities a run's session record keeps, handed as `toolsAllowed`: `web.branches` is left out where the run may open no branch, `web.rulebooks` where it is handed no rulebook |
-| `skills` | empty | The folder the skills a run is composed of are read from, a folder a skill under its name; empty reads `prompts/skills/` in the release the running binary stands in, where the deployment places them (`docs/runner.md`, 「The line's instructions」) |
+| `skills` | empty | The folder the skills a run is composed of are read from, a folder a skill under its name; empty reads `prompts/skills/` in the release the running binary stands in, where the release build places them (`docs/runner.md`, 「The line's instructions」) |
 
 ## A person's own rules: `research/people.toml`
 

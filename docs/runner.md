@@ -50,9 +50,9 @@ run is this unit's.
   (`bmo-research-kinds`, `bmo-research-products`, `bmo-research-restaurants` and the rest, and
   `bmo-docs-plain-writing`), the same text a job worker is given and the chat agent reads. This unit holds
   none of them: `prompts/runner.toml` names which a run is composed of, `bmo-research skills` prints those
-  names, and the deployment places each, with that repository's own placer, under `prompts/skills/` of the
-  release (`docs/api.md`, 「The command」). A run reads a skill's body, its front matter left out, from the
-  folder the settings name (`[runner]`, `skills`), else from `prompts/skills/` in the release the running binary stands in; a
+  names, and the release build places each, with that repository's own placer, under `prompts/skills/` of the
+  release, so an artifact packed from it carries them (`docs/api.md`, 「The command」). A run reads a skill's
+  body, its front matter left out, from the folder the settings name (`[runner]`, `skills`), else from `prompts/skills/` in the release the running binary stands in; a
   skill that is not placed there, or lacks the section a run is given, refuses the run as a broken prompt.
   The rule against destroying the system is the platform's, not a skill: this unit keeps its copy under
   `prompts/rules/` and ends every run's instructions with it.

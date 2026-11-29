@@ -53,7 +53,7 @@ state how all of it works.
 - `tools/research`: the tool the tool host places, one executable answering every entry of the namespace.
 - `prompts/`: the search and browse instructions, the rule against destroying the system, the question
   templates and the words. The rulebooks are skills of the skills repository, placed under
-  `prompts/skills/` at deployment and never committed (`docs/runner.md`, 「The line's instructions」).
+  `prompts/skills/` of the release by its build and never committed (`docs/runner.md`, 「The line's instructions」).
 - `docs/`, `deploy/`, `tests/`, and `testbed.toml` at the root.
 
 ## Checks

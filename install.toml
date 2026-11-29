@@ -7,6 +7,7 @@ install = 1
 restart = "systemctl --user restart bmo-research.service"
 
 [[needs]]
+build = true
 program = "cargo"
 what = "Builds the daemon and its tool; the Rust toolchain from https://rustup.rs."
 
