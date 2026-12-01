@@ -1609,12 +1609,30 @@ async fn rounds(
   Ok(last)
 }
 
-/// A search's result checked for what it left unfilled (`docs/runner.md`, 「The fill」): where it carries
-/// product entries and leaves cells `unchecked`, rows without their product's page or no picture, a session of
-/// its own started as the run's seat, with the fill's page budget and the rulebook reader, is asked to fill
-/// them. What its answer filled is read off the list it was asked, and the answer stands while it fills at
-/// least one of them; it is then asked again, of what that answer itself leaves, at most the fill's rounds.
+/// A search's result checked for what it left unfilled (`docs/runner.md`, 「The fill」) and, once the rounds
+/// are done, said for the run's log how its products stand as to being seen.
 async fn filled(
+  app: &App,
+  going: &Going,
+  rounds: &Seating,
+  sitting: &mut Sitting,
+  result: String,
+) -> String {
+  let run = going.run;
+  let best = fill_rounds(app, going, rounds, sitting, result).await;
+  let reading = crate::fill::Reading::read(&best);
+  if reading.holds_entries() {
+    note(app, run, "fill", &pictures_said(&reading.pictures()));
+  }
+  best
+}
+
+/// The fill's rounds: where the result carries product entries and leaves cells `unchecked`, rows without
+/// their product's page or products with no picture of their own, a session of its own started as the run's
+/// seat, with the fill's page budget and the rulebook reader, is asked to fill them. What its answer filled is
+/// read off the list it was asked, and the answer stands while it fills at least one of them; it is then
+/// asked again, of what that answer itself leaves, at most the fill's rounds.
+async fn fill_rounds(
   app: &App,
   going: &Going,
   rounds: &Seating,
@@ -1719,6 +1737,18 @@ fn fill_said(judged: &crate::fill::Judged, asked: usize) -> String {
     ));
   }
 
+  let pictures = |gaps: &[crate::fill::Gap]| gaps.iter().filter(|gap| gap.is_picture()).count();
+  let asked_pictures = pictures(&judged.filled) + pictures(&judged.unfilled) + pictures(&judged.left_out);
+  if asked_pictures > 0 {
+    said.push_str(&format!(
+      " Its answer filled {} of the {} product {} it was asked for, leaving {} without one.",
+      pictures(&judged.filled),
+      asked_pictures,
+      if asked_pictures == 1 { "picture" } else { "pictures" },
+      pictures(&judged.unfilled) + pictures(&judged.left_out)
+    ));
+  }
+
   if !judged.left_out.is_empty() {
     let mut products: Vec<&str> = Vec::new();
     for gap in &judged.left_out {
@@ -1743,6 +1773,40 @@ fn fill_said(judged: &crate::fill::Judged, asked: usize) -> String {
 
   if !judged.improved() {
     said.push_str(" It filled nothing of what it was asked, so the answer before it stands.");
+  }
+
+  said
+}
+
+/// How the products of the result that stands are given to be seen, said for the run's log: how many carry a
+/// picture of their own, and which of the rest say why none could be found (`docs/runner.md`, 「The fill」).
+fn pictures_said(pictures: &crate::fill::Pictures) -> String {
+  let named = |products: &[String]| {
+    products.iter().map(|product| format!("{product:?}")).collect::<Vec<_>>().join(", ")
+  };
+
+  let mut said = format!(
+    "The result gives a picture to {} of its {} {}.",
+    pictures.with,
+    pictures.products,
+    if pictures.products == 1 { "product" } else { "products" }
+  );
+
+  if !pictures.reasoned.is_empty() {
+    said.push_str(&format!(
+      " {} {} why none could be found: {}.",
+      pictures.reasoned.len(),
+      if pictures.reasoned.len() == 1 { "states" } else { "state" },
+      named(&pictures.reasoned)
+    ));
+  }
+  if !pictures.without.is_empty() {
+    said.push_str(&format!(
+      " {} {} neither a picture nor a reason: {}.",
+      pictures.without.len(),
+      if pictures.without.len() == 1 { "carries" } else { "carry" },
+      named(&pictures.without)
+    ));
   }
 
   said

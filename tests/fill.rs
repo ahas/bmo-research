@@ -1,8 +1,8 @@
 //! What a search's result left unfilled, and what a fill's answer changed on it (docs/runner.md, 「The fill」):
-//! the cells read `unchecked`, the product rows naming no page and a product result with no picture, read off
-//! product results alone, and the answer read against the list it was asked.
+//! the cells read `unchecked`, the product rows naming no page and the products with no picture of their own,
+//! read off product results alone, and the answer read against the list it was asked.
 
-use research_server::fill::{Gap, Reading, Short};
+use research_server::fill::{Gap, Pictures, Reading, Short};
 
 const TABLE: &str = "| Product | Price | Latency |\n|---|---|---|\n| [Speaker A](https://shop.example/a) | 9 USD | unchecked |\n| Receiver B | unchecked | 40 ms |\n";
 
@@ -32,8 +32,20 @@ fn no_page(product: &str) -> Gap {
   }
 }
 
+fn no_picture(product: &str) -> Gap {
+  Gap {
+    product: product.to_owned(),
+    short: Short::NoPicture,
+  }
+}
+
+fn seen(result: &str) -> Pictures {
+  Reading::read(result).pictures()
+}
+
 #[test]
-fn a_product_result_names_each_unchecked_cell_each_row_without_its_page_and_no_picture() {
+fn a_product_result_names_each_unchecked_cell_each_row_without_its_page_and_each_product_without_a_picture()
+{
   let result = format!("TITLE: Speakers\n\nSECTION: Compared\n{TABLE}\n===ITEM===\nNAME: Speaker A\n");
 
   assert_eq!(
@@ -42,7 +54,8 @@ fn a_product_result_names_each_unchecked_cell_each_row_without_its_page_and_no_p
       "Latency of \"Speaker A\" is unchecked".to_owned(),
       "the row \"Receiver B\" names no page it is sold on".to_owned(),
       "Price of \"Receiver B\" is unchecked".to_owned(),
-      "no product has a picture".to_owned(),
+      "\"Speaker A\" has no picture".to_owned(),
+      "\"Receiver B\" has no picture".to_owned(),
     ]
   );
 }
@@ -60,10 +73,112 @@ fn a_whole_product_result_and_a_result_with_no_product_entries_leave_nothing_unf
 }
 
 #[test]
+fn one_product_s_picture_stands_for_that_product_alone() {
+  // Three candidates, each with its row linked and its own entry, and a picture in the first entry alone: the
+  // check once cleared by any picture anywhere now names the two that have none.
+  let result = "| Product | Price |\n|---|---|\n| [Speaker A](https://shop.example/a) | 9 USD |\n| [Amp \
+                B](https://shop.example/b) | 20 USD |\n| [Cable \
+                C](https://shop.example/c) | 3 USD |\n\n===ITEM===\nNAME: Speaker A\nIMAGE: \
+                https://shop.example/a.jpg :: the front :: Speaker A :: front :: shop\nSOURCE [1]: \
+                https://shop.example/a :: the listing\n===ITEM===\nNAME: Amp B\nOne small amp.\n===ITEM===\n\
+                NAME: Cable C\nA braided cable.\n";
+
+  assert_eq!(
+    Reading::read(result)
+      .gaps()
+      .iter()
+      .filter(|gap| gap.is_picture())
+      .cloned()
+      .collect::<Vec<_>>(),
+    [no_picture("Amp B"), no_picture("Cable C")]
+  );
+}
+
+#[test]
+fn a_picture_the_document_would_leave_out_is_no_product_s_picture() {
+  // The line names the product and its address, but its block closes with no source entry, so the document a
+  // reader is shown carries nothing of it.
+  let unsourced = "===ITEM===\nNAME: Speaker A\nIMAGE: https://shop.example/a.jpg :: the front\n";
+  let sourced = format!("{unsourced}SOURCE [1]: https://shop.example/a :: the listing\n");
+
+  assert_eq!(said(unsourced), ["\"Speaker A\" has no picture".to_owned()]);
+  assert_eq!(seen(unsourced).with, 0);
+  assert!(Reading::read(&sourced).gaps().is_empty(), "{:?}", said(&sourced));
+  assert_eq!(seen(&sourced).with, 1);
+}
+
+#[test]
+fn a_product_whose_entry_says_why_it_has_no_picture_is_no_gap() {
+  let result = "===ITEM===\nNAME: Speaker A\nOne cheap speaker.\nPICTURES: none :: the listing's own page and \
+                two reviews were opened and each carries no image of the speaker itself\n";
+  let read = Reading::read(result);
+
+  assert!(read.gaps().is_empty(), "{:?}", said(result));
+  let pictures = read.pictures();
+  assert_eq!((pictures.products, pictures.with), (1, 0));
+  assert_eq!(pictures.reasoned, ["Speaker A".to_owned()]);
+  assert!(pictures.without.is_empty());
+}
+
+#[test]
+fn a_reason_written_loose_in_the_body_or_with_no_reason_after_it_excuses_nothing() {
+  let loose = "SECTION: Compared\nPICTURES: none :: no page carried one\n===ITEM===\nNAME: Speaker A\n";
+  let bare = "===ITEM===\nNAME: Speaker A\nPICTURES: none\n";
+
+  assert_eq!(said(loose), ["\"Speaker A\" has no picture".to_owned()]);
+  assert_eq!(said(bare), ["\"Speaker A\" has no picture".to_owned()]);
+  assert_eq!(seen(bare).reasoned, Vec::<String>::new());
+}
+
+#[test]
+fn a_picture_written_outside_the_entries_stands_for_the_entry_its_own_line_names() {
+  // The plenty form the pictures rulebook sets carries the entry's name among its fields; a field naming no
+  // product of the result stands for nothing.
+  let result = "SECTION: Galleries\nIMAGE: https://shop.example/a.jpg :: the front :: Speaker A :: front :: \
+                official\nIMAGE: https://shop.example/b.jpg :: the side :: it :: side :: official\nSOURCE \
+                [1]: https://shop.example/a :: the listing\n\n===ITEM===\nNAME: Speaker A\nA speaker.\n\
+                ===ITEM===\nNAME: Amp B\nAn amp.\n";
+  let read = Reading::read(result);
+
+  assert_eq!(read.gaps().to_vec(), [no_picture("Amp B")]);
+  let pictures = read.pictures();
+  assert_eq!((pictures.products, pictures.with), (2, 1));
+}
+
+#[test]
+fn a_table_row_and_an_entry_naming_the_same_product_are_one_product_asked_for_once() {
+  let named = "| Product | Price |\n|---|---|\n| [1Mii B06Ultra (AliExpress)](https://ali.example/100500648) \
+               | 39 USD |\n\n===ITEM===\nNAME: 1Mii B06Ultra\n";
+  let shown = format!(
+    "{named}IMAGE: https://ali.example/100500648.jpg :: the front :: 1Mii B06Ultra :: front :: shop\nSOURCE \
+     [1]: https://ali.example/100500648 :: the listing\n"
+  );
+
+  assert_eq!(Reading::read(named).gaps().to_vec(), [no_picture("1Mii B06Ultra (AliExpress)")]);
+  assert!(Reading::read(&shown).gaps().is_empty(), "{:?}", said(&shown));
+}
+
+#[test]
+fn the_products_of_a_result_are_counted_as_to_being_seen() {
+  let result = "===ITEM===\nNAME: Speaker A\nIMAGE: https://shop.example/a.jpg :: the front\nSOURCE [1]: \
+                https://shop.example/a :: the listing\n===ITEM===\nNAME: Amp B\nPICTURES: none :: its page \
+                shows only boxes\n===ITEM===\nNAME: Cable C\nA cable.\n";
+  let pictures = seen(result);
+
+  assert_eq!((pictures.products, pictures.with), (3, 1));
+  assert_eq!(pictures.reasoned, ["Amp B".to_owned()]);
+  assert_eq!(pictures.without, ["Cable C".to_owned()]);
+}
+
+#[test]
 fn a_row_the_fill_named_more_fully_stands_where_the_row_it_asked_about_stood() {
   let asked = vec![no_page("1Mii B06Ultra (AliExpress)"), unchecked("Price", "1Mii B06Ultra (AliExpress)")];
-  // The same row, named by its item number as well, its page now linked and its price still not settled.
-  let answer = "| Product | Price |\n|---|---|\n| [1Mii B06Ultra (AliExpress 100500648)](https://aliexpress.example/100500648) | unchecked |\n\n===ITEM===\nNAME: 1Mii B06Ultra\nIMAGE: https://aliexpress.example/100500648.jpg :: front :: it :: front :: aliexpress\n";
+  // The same row, named by its item number as well, its page now linked, its picture now kept and its price
+  // still not settled.
+  let answer = "| Product | Price |\n|---|---|\n| [1Mii B06Ultra (AliExpress \
+                100500648)](https://aliexpress.example/100500648) | unchecked |\n\n===ITEM===\nNAME: 1Mii \
+                B06Ultra\nIMAGE: https://aliexpress.example/100500648.jpg :: the front :: it :: front :: \
+                aliexpress\nSOURCE [1]: https://aliexpress.example/100500648 :: the listing\n";
 
   let judged = Reading::read(answer).judged(&asked);
 
@@ -81,8 +196,14 @@ fn a_row_the_fill_named_more_fully_stands_where_the_row_it_asked_about_stood() {
 fn an_answer_that_links_the_row_it_was_asked_about_stands_though_it_bring_in_a_further_product() {
   let asked = vec![no_page("Receiver B"), unchecked("Latency", "Speaker A")];
   // The fill links the row it was asked about, cannot settle its latency figure, and brings in a third
-  // candidate whose own cells it marks unchecked: more gaps in all, and a better result.
-  let answer = "| Product | Price | Latency |\n|---|---|---|\n| [Speaker A](https://shop.example/a) | 9 USD | unchecked (the listing says none) |\n| [Receiver B](https://shop.example/b) | 20 USD | 40 ms |\n| [Amp C](https://shop.example/c) | unchecked | unchecked |\n\n===ITEM===\nNAME: Speaker A\nIMAGE: https://shop.example/a.jpg :: front :: it :: front :: shop\n";
+  // candidate whose own cells it marks unchecked and whose picture it neither shows nor excuses: more gaps in
+  // all, and a better result.
+  let answer = "| Product | Price | Latency |\n|---|---|---|\n| [Speaker A](https://shop.example/a) | 9 USD | \
+                unchecked (the listing says none) |\n| [Receiver \
+                B](https://shop.example/b) | 20 USD | 40 ms |\n| [Amp \
+                C](https://shop.example/c) | unchecked | unchecked |\n\n===ITEM===\nNAME: Speaker A\nIMAGE: \
+                https://shop.example/a.jpg :: the front :: Speaker A :: front :: shop\nSOURCE [1]: \
+                https://shop.example/a :: the listing\n";
 
   let judged = Reading::read(answer).judged(&asked);
 
@@ -94,20 +215,43 @@ fn an_answer_that_links_the_row_it_was_asked_about_stands_though_it_bring_in_a_f
     "the product it brought in is said, not held against it: {:?}",
     judged.added
   );
+  assert!(
+    judged.added.contains(&no_picture("Amp C")),
+    "and so is the picture the new product has none of: {:?}",
+    judged.added
+  );
+  assert!(
+    !judged.added.iter().any(|gap| gap.is_picture() && gap.product == "Speaker A"),
+    "the picture it wrote for Speaker A is kept, so nothing stands against it: {:?}",
+    judged.added
+  );
   assert!(judged.improved());
 }
 
 #[test]
 fn an_answer_that_only_leaves_out_the_products_it_was_asked_about_has_filled_nothing() {
   let asked = Reading::read(&format!("{TABLE}\n===ITEM===\nNAME: Speaker A\n")).gaps().to_vec();
-  assert_eq!(asked.len(), 4, "both products' cells, the row without a page and no picture");
+  assert_eq!(
+    asked.len(),
+    5,
+    "both products' cells, the row without a page and both products' pictures"
+  );
 
-  // Every row of the first table is gone: what was asked of it is neither filled nor left standing.
-  let answer = "| Product | Price | Latency |\n|---|---|---|\n| [Speaker A](https://shop.example/a) | 9 USD | unchecked |\n\n===ITEM===\nNAME: Speaker A\n";
+  // Every row of the second product is gone: what was asked of it is neither filled nor left standing.
+  let answer = "| Product | Price | Latency |\n|---|---|---|\n| [Speaker A](https://shop.example/a) | 9 USD | \
+                unchecked |\n\n===ITEM===\nNAME: Speaker A\n";
   let judged = Reading::read(answer).judged(&asked);
 
   assert!(judged.filled.is_empty());
-  assert_eq!(judged.left_out, [no_page("Receiver B"), unchecked("Price", "Receiver B")]);
+  assert_eq!(
+    judged.left_out,
+    [no_page("Receiver B"), unchecked("Price", "Receiver B"), no_picture("Receiver B")]
+  );
+  assert!(
+    judged.unfilled.contains(&no_picture("Speaker A")),
+    "the product it kept still has no picture: {:?}",
+    judged.unfilled
+  );
   assert!(!judged.improved(), "leaving a product out is not filling what was asked of it");
 }
 

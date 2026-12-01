@@ -248,7 +248,14 @@ link, because those are what the runner, and nothing else, gives a run.
   for what it left unfilled —
   - every cell of its tables that reads `unchecked`, named by its row's first cell and its column's head;
   - every row of its tables whose first cell names no page, a markdown link to the product's own page;
-  - no `IMAGE:` line at all.
+  - every product it carries, by its table row or the `NAME:` of its entry, that has no picture of its own and
+    states no reason for standing without one. A product's own picture is an `IMAGE:` line standing inside
+    that product's entry, or one written outside every entry whose own fields name that entry, and only a line
+    the document keeps counts, by the rule 「The document」 states: the checker reads the result the way the
+    reader is shown it, so a picture no reader ever sees fills nothing, and a picture shown for one product
+    fills nothing for another. The reason is the entry's own `PICTURES: none :: <where it was looked for>`
+    line, saying a picture was searched for and none passed. Written loose in the body it excuses no entry,
+    and a `PICTURES:` line naming no reason states a fact alone.
 - **A result short of any of them is asked to fill them,** in a session of its own started as the run's seat
   with a page budget of its own, `pages` of `[fill]` in `prompts/runner.toml`, opening no branch and holding
   the rulebook reader: it read nothing of what the task turn read, and it is held to what the products and
@@ -258,18 +265,25 @@ link, because those are what the runner, and nothing else, gives a run.
   is held to the result's shape at the same time and may change the products it carries. The turn's text is
   read again the same way, and a gap of the list still stands where the answer carries the same product row
   (one whose name the other's name contains) with that cell reading `unchecked` again, or naming no page
-  still. Of what it was asked: what no longer stands is *filled*; what stands is *unfilled*; a gap whose
-  product the answer carries no row of is *left out*, which counts for nothing filled, as leaving a product
-  out is not filling what was asked of it. What the answer leaves that it was never asked about is said
-  beside it and bars nothing, so a fill that brings in a further candidate and marks its unconfirmed cells
+  still, or where a product it was asked to show keeps no picture the document keeps and states no reason. Of
+  what it was asked: what no longer stands is *filled*; what stands is *unfilled*; a gap whose product the
+  answer carries no more, neither the row of its table nor, for a picture, the entry of it, is *left out*,
+  which counts for nothing filled, as leaving a product out is not filling what was asked of it. What the
+  answer leaves that it was never asked about is said beside it and bars nothing, so a fill that brings in a
+  further candidate and marks its unconfirmed cells
   honestly is not thrown away for it. The answer stands while it fills at least one of what it was asked, and
   the fill is asked again, of what that answer itself leaves, at most `rounds` times. A fill that fills
   nothing of what it was asked, that leaves no product entries at all, or that does not answer stands down,
   and the answer before it is the result.
 - **The run's log names what was found unfilled and what stayed** under `fill`, each round saying how many of
-  what it was asked the answer filled, what stays unfilled, what products it left out and what it leaves that
-  it was not asked about, so a result filed with a cell still `unchecked` says it was asked for and why it
-  could not be had. What the last note lists is what the result that was filed itself leaves.
+  what it was asked the answer filled, how many of the product pictures it was asked for it filled and how
+  many products it left without one, what stays unfilled, what products it left out and what it leaves that it
+  was not asked about, so a result filed with a cell still `unchecked` says it was asked for and why it could
+  not be had. What the last note lists is what the result that was filed itself leaves.
+- **The fill's last word counts the products of the result that stands as to being seen:** how many carry a
+  picture of their own, how many state why none could be found and names them, and how many carry neither and
+  are named by what stays unfilled. A product left without a picture is thus said either way, whether its
+  entry gave the reason or did not.
 
 ## What a turn wrote
 
@@ -331,6 +345,10 @@ link, because those are what the runner, and nothing else, gives a run.
     drawn from its address and the body set again with `PATCH /documents/{id}`. A picture not answered is
     drawn from its address. Its caption is the result's caption and the source entry's title,
     so a reader sees what the picture shows and where it came from.
+  - **its word on a picture that could not be had:** an entry's `PICTURES:` line stands as a line of the
+    entry itself, the state it gives and the reason after it written in the question's language, under the
+    pictures label of `prompts/search/document.toml` (「The fill」 reads it as the entry's answer to the
+    demand for a picture of its own).
   - **the narration:** a `LISTEN:` script is lifted out of the body and given to the document as sound: a
     run told to its room has it attached at the document's head (「The narration's sound」), a deep dive's
     page beside its page (「The deep dive's page」).
@@ -556,8 +574,13 @@ daemon finishes, held first to the shape the deep dive asked for.
   figure or a quotation the sources at the document's end do not carry, or that rests on no page the run read,
   which the reviewer settles by opening the source the document cites; a figure, a price, a rate or a version
   with no date or as-of time beside it; anything left standing as known that the run could not confirm, which
-  belongs in the document's unconfirmed part; and a verdict the document's own sections do not deliver. Taste
-  is never a fault: a sentence that could be shorter, an order another writer would have chosen and a section
+  belongs in the document's unconfirmed part; a verdict the document's own sections do not deliver; and a
+  candidate the reader is asked to pick between (a product, a place) whose own part of the document shows it in
+  no picture and says nowhere that none was to be found, which a part stating it looked for a picture and found
+  none to show is not. It judges the document a reader is shown and not the lines behind it, so it reads a
+  picture's absence where the reader would, once the fill has already been asked what it could fill
+  (「The fill」). Taste is
+  never a fault: a sentence that could be shorter, an order another writer would have chosen and a section
   split another way all stay as they are.
 - **It answers `PASS`, or its findings,** each a block opened by a `FINDING:` line naming the fault in one line
   and the part of the document it lies in, then a `WHY:` line saying what makes it a fault against a source, a

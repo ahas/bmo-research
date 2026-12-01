@@ -453,6 +453,10 @@ pub struct SearchDocumentWords {
   pub review: String,
   pub news: String,
   pub picture_source: String,
+  /// The label an entry's `PICTURES:` line stands under: what the entry can be seen by.
+  pub pictures: String,
+  /// The word a `PICTURES: none` line's state is written as.
+  pub pictures_none: String,
 }
 
 /// The words a run's document is written in, by language: `ko`, and `en` for every other.

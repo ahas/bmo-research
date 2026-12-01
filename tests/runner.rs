@@ -838,6 +838,32 @@ fn a_summary_a_result_still_writes_is_folded_into_the_answer() {
 }
 
 #[test]
+fn an_entry_that_states_why_it_carries_no_picture_is_drawn_saying_so() {
+  let result = "TITLE: A cheap speaker\nTOPIC: Whether to buy it\n\nVERDICT:\nBuy the A.\n\n===ITEM===\n\
+                NAME: Speaker A\nA cheap speaker.\nPICTURES: none :: the listing and two reviews were \
+                opened, and neither shows the speaker itself\n";
+
+  let english = draw(result, words::search_document("en"));
+  assert!(
+    english.body.contains(
+      "- Pictures: None · the listing and two reviews were opened, and neither shows the speaker itself"
+    ),
+    "{}",
+    english.body
+  );
+  assert!(!english.body.contains("PICTURES"), "the line itself stands nowhere: {}", english.body);
+  assert!(english.pictures.is_empty(), "a reason fetches nothing: {:?}", english.pictures);
+
+  let ko = words::search_document("ko");
+  let korean = draw(result, ko);
+  assert!(
+    korean.body.contains(&format!("- {}: {} · ", ko.pictures, ko.pictures_none)),
+    "{}",
+    korean.body
+  );
+}
+
+#[test]
 fn a_turn_s_text_is_every_block_from_the_head_its_answer_where_the_blocks_hold_no_more() {
   let head = "ANSWERED: yes :: it\nTITLE: A thing\n\nVERDICT:\nIt works.\n\nSECTION: Plan\nStage 1.";
   let tail = "SECTION: Plan (continued)\nStage 2.";
@@ -1496,7 +1522,7 @@ async fn a_product_result_left_unfilled_is_asked_to_fill_it_and_a_fill_no_better
   let asked = log.iter().find(|line| line.kind == "fill").unwrap();
   assert!(asked.text.contains("Price of \"Speaker A\" is unchecked"), "{}", asked.text);
   assert!(
-    asked.text.contains("names no page") && asked.text.contains("no product has a picture"),
+    asked.text.contains("names no page") && asked.text.contains("\"Speaker A\" has no picture"),
     "{}",
     asked.text
   );
@@ -1505,8 +1531,19 @@ async fn a_product_result_left_unfilled_is_asked_to_fill_it_and_a_fill_no_better
   assert_eq!(
     fill.text,
     "What stays unfilled: the row \"Speaker A\" names no page it is sold on; Price of \"Speaker A\" is \
-     unchecked; no product has a picture.",
+     unchecked; \"Speaker A\" has no picture.",
     "the stand-down names what the result that was filed itself leaves"
+  );
+  let seen = log
+    .iter()
+    .rev()
+    .find(|line| line.text.starts_with("The result gives a picture"))
+    .unwrap();
+  assert_eq!(
+    seen.text,
+    "The result gives a picture to 0 of its 1 product. 1 carries neither a picture nor a reason: \"Speaker \
+     A\".",
+    "the fill's last word counts the products the filed result leaves without one"
   );
 }
 
@@ -1563,8 +1600,12 @@ async fn a_fill_that_fills_something_of_what_it_was_asked_becomes_the_result_and
     "the fill's answer is the result that was filed: {body}"
   );
   assert!(
-    said.contains("no product has a picture"),
+    said.contains("\"Speaker A\" has no picture"),
     "what the fill could not settle is still named: {said}"
+  );
+  assert!(
+    said.contains("Its answer filled 0 of the 1 product picture it was asked for, leaving 1 without one"),
+    "the round says what it came to for the pictures it was asked for: {said}"
   );
   let pages = research_server::words::runner().fill.pages;
   let fill = sessions(&ground)
@@ -1607,6 +1648,27 @@ fn review_sessions(ground: &support::Ground) -> Vec<Value> {
         .contains("SKILL bmo-research-kinds (sections: The shape of the body)")
     })
     .collect()
+}
+
+#[test]
+fn the_review_is_told_a_candidate_shown_in_no_picture_is_a_fault_and_a_stated_absence_is_not() {
+  let ask = &words::runner().review;
+
+  assert!(
+    ask.question.contains("shows it in no picture") && ask.question.contains("says nowhere that none"),
+    "the reviewer names a candidate the document never shows: {}",
+    ask.question
+  );
+  assert!(
+    ask.question.contains("found none to show is not that fault"),
+    "and is told a stated absence closes it: {}",
+    ask.question
+  );
+  assert!(
+    ask.rewrite.contains("in its own pictures or say in its part that none was to be found"),
+    "and the rewrite is given the way to settle it: {}",
+    ask.rewrite
+  );
 }
 
 #[tokio::test]

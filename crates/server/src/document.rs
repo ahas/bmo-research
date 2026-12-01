@@ -4,6 +4,7 @@
 //! pictures kept beside it — and nothing of the structure lines themselves; a deep dive's held to its shape
 //! and filed as a page; and the filing of it in the artifact service.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use base64::Engine;
@@ -20,6 +21,9 @@ use crate::words::SearchDocumentWords as Words;
 
 // The name the product rulebook gives its news section, which a result writes in English.
 const NEWS_SECTION: &str = "New products and prices";
+
+// The word an entry's `PICTURES:` line gives where it searched for a picture and found none worth naming.
+const NO_PICTURE: &str = "none";
 
 /// Who a run's document is filed by.
 pub const ACTOR: &str = "research";
@@ -70,6 +74,79 @@ pub struct KeptPicture {
   pub bytes: Vec<u8>,
 }
 
+/// One `IMAGE:` line of a result: the line it stands on, the address and caption it gives, the entry its
+/// fields name where they carry one, and the source entry the block it stands in closes with where it closes
+/// with one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PictureLine {
+  /// Where the line stands among the result's lines, counted from nought.
+  pub at: usize,
+  pub url: String,
+  /// What the line says the picture shows, its fields after the address joined for the reader.
+  pub caption: String,
+  /// The entry the line names its picture belongs to, which the form a comparison writes pictures in gives
+  /// after the caption; none for a line that names no entry.
+  pub entry: Option<String>,
+  pub source: Option<PictureSource>,
+}
+
+impl PictureLine {
+  /// Whether the document keeps the picture this line names: its line gives both an address and a caption,
+  /// and the block it stands in closes with the source entry it belongs to. A picture the document keeps is
+  /// what one product of a result can be seen by, so the fill counts pictures by this rule too
+  /// (`docs/runner.md`, 「The document」 and 「The fill」).
+  pub fn kept(&self) -> bool {
+    !self.url.is_empty() && !self.caption.is_empty() && self.source.is_some()
+  }
+}
+
+/// Every `IMAGE:` line of the result, in the order they stand, each read with the source entry the block it
+/// stands in closes with — the block ending at the next line that opens one of its own.
+pub fn picture_lines(result: &str) -> Vec<PictureLine> {
+  let lines: Vec<&str> = result.lines().collect();
+  let sources: Vec<(usize, PictureSource)> = lines
+    .iter()
+    .enumerate()
+    .filter_map(|(at, raw)| source_at(raw).map(|(mark, url, what)| (at, PictureSource { mark, url, what })))
+    .collect();
+
+  lines
+    .iter()
+    .enumerate()
+    .filter_map(|(at, raw)| after(raw, "IMAGE:").map(|value| (at, parts(value))))
+    .map(|(at, fields)| PictureLine {
+      at,
+      url: fields.first().copied().unwrap_or_default().to_owned(),
+      caption: fields[1..]
+        .iter()
+        .filter(|field| !field.is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join(" · "),
+      entry: (fields.len() >= 5).then(|| fields[2].to_owned()).filter(|entry| !entry.is_empty()),
+      source: sources
+        .iter()
+        .find(|(later, _)| *later > at && !lines[at + 1..*later].iter().any(|line| boundary(line)))
+        .map(|(_, source)| source.clone()),
+    })
+    .collect()
+}
+
+/// Whether a result's line states that the entry it stands in has no picture and says why none could be
+/// found: a `PICTURES: none :: <the reason>` line, which is how a result closes off the demand for a
+/// picture it searched for and did not get (`docs/runner.md`, 「The fill」). A line saying none with no reason
+/// after it states the fact alone and closes off nothing.
+pub(crate) fn reasons_no_picture(line: &str) -> bool {
+  let Some(value) = after(line, "PICTURES:") else {
+    return false;
+  };
+  let fields = parts(value);
+  match fields.as_slice() {
+    [state, reason, ..] => state.eq_ignore_ascii_case(NO_PICTURE) && !reason.is_empty(),
+    _ => false,
+  }
+}
+
 /// A result made into its document.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Drawn {
@@ -94,17 +171,19 @@ enum Mode {
   Menu,
 }
 
-fn after<'a>(line: &'a str, word: &str) -> Option<&'a str> {
+/// A line's value after the structure word it opens with, none for any other line.
+pub(crate) fn after<'a>(line: &'a str, word: &str) -> Option<&'a str> {
   line.trim().strip_prefix(word).map(str::trim)
 }
 
-fn parts(text: &str) -> Vec<&str> {
+/// A structure line's value cut into the fields written between them.
+pub(crate) fn parts(text: &str) -> Vec<&str> {
   text.split("::").map(str::trim).collect()
 }
 
 // Whether a line opens a block or an entry line of its own, ending a menu.
 fn opens(line: &str) -> bool {
-  const OPENERS: [&str; 17] = [
+  const OPENERS: [&str; 18] = [
     "VERDICT:",
     "SUMMARY:",
     "SECTION:",
@@ -122,6 +201,7 @@ fn opens(line: &str) -> bool {
     "DEAL:",
     "REVIEW:",
     "IMAGE:",
+    "PICTURES:",
   ];
   let line = line.trim_start();
   OPENERS.iter().any(|opener| line.starts_with(opener))
@@ -207,11 +287,8 @@ pub fn draw(result: &str, words: &Words) -> Drawn {
     body.push(String::new());
   };
   let lines: Vec<&str> = result.lines().collect();
-  let source_lines: Vec<(usize, PictureSource)> = lines
-    .iter()
-    .enumerate()
-    .filter_map(|(at, raw)| source_at(raw).map(|(mark, url, what)| (at, PictureSource { mark, url, what })))
-    .collect();
+  let pictures: HashMap<usize, PictureLine> =
+    picture_lines(result).into_iter().map(|line| (line.at, line)).collect();
   for (index, raw) in lines.iter().enumerate() {
     let line = raw.trim_end();
     let trimmed = line.trim();
@@ -307,32 +384,35 @@ pub fn draw(result: &str, words: &Words) -> Drawn {
         [rating, said] => format!("> {said}\n> — {}: {rating}", words.review),
         _ => format!("> {value}"),
       });
-    } else if let Some(value) = after(trimmed, "IMAGE:") {
-      let picture = parts(value);
-      let url = picture.first().copied().unwrap_or_default().to_owned();
-      let caption = picture[1..]
-        .iter()
-        .filter(|part| !part.is_empty())
-        .copied()
-        .collect::<Vec<_>>()
-        .join(" · ");
+    } else if let Some(picture) = pictures.get(&index) {
       // A picture belongs to the block whose source entry names where it came from, and one that block
-      // names no source for is left out.
-      let source = source_lines
-        .iter()
-        .find(|(at, _)| *at > index && !lines[index + 1..*at].iter().any(|line| boundary(line)))
-        .map(|(_, source)| source.clone());
-      let Some(source) = source.filter(|_| !url.is_empty() && !caption.is_empty()) else {
+      // names no source for, or whose line writes no address or no caption, is left out.
+      let Some(source) = picture.source.clone().filter(|_| picture.kept()) else {
         continue;
       };
       let name = format!("picture-{:02}", drawn.pictures.len() + 1);
-      body.push(format!("![{}]({name})", picture_text(&captioned(&caption, &source, words))));
+      body.push(format!("![{}]({name})", picture_text(&captioned(&picture.caption, &source, words))));
       drawn.pictures.push(Picture {
-        url,
-        caption,
+        url: picture.url.clone(),
+        caption: picture.caption.clone(),
         name,
         source: Some(source),
       });
+    } else if let Some(value) = after(trimmed, "PICTURES:") {
+      let fields = parts(value);
+      let [state, reason @ ..] = fields.as_slice() else {
+        continue;
+      };
+      let said = if state.eq_ignore_ascii_case(NO_PICTURE) {
+        words.pictures_none.as_str()
+      } else {
+        state
+      };
+      if !said.is_empty() {
+        let mut shown: Vec<&str> = vec![said];
+        shown.extend(reason.iter().filter(|field| !field.is_empty()).copied());
+        body.push(format!("- {}: {}", words.pictures, shown.join(" · ")));
+      }
     } else if let Some(value) = after(trimmed, "MORE:") {
       if !value.is_empty() {
         body.push(value.to_owned());
