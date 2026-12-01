@@ -13,6 +13,8 @@ license = "MIT"
 [workspace.dependencies]
 axum = { version = "0.8.9", features = ["macros", "multipart", "ws"] }
 base64 = "0.23.1"
+# The road between units of one machine: the socket beside a port.
+bmo-app-transport = { path = "../../base/app-sdk/crates/transport" }
 chrono = { version = "0.4.41", default-features = false, features = ["std"] }
 clap = { version = "4.5.40", features = ["derive", "env"] }
 dotenvy = "0.15.7"
@@ -79,6 +81,7 @@ path = "tests/main.rs"
 [dev-dependencies]
 axum.workspace = true
 base64.workspace = true
+bmo-app-transport.workspace = true
 bmo-research-client = { path = "crates/client" }
 libc.workspace = true
 regex.workspace = true

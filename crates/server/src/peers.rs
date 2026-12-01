@@ -267,7 +267,6 @@ impl Demand {
 
 #[derive(Clone)]
 pub struct Peers {
-  http: reqwest::Client,
   settings: Arc<Settings>,
   /// Whether this unit's stop was asked, which ends a call's wait for agency to come back.
   stopping: watch::Receiver<bool>,
@@ -279,7 +278,6 @@ pub struct Peers {
 impl Peers {
   pub fn new(settings: Arc<Settings>, stopping: watch::Receiver<bool>) -> Peers {
     Peers {
-      http: reqwest::Client::new(),
       stopping,
       translating: Arc::new(Semaphore::new(settings.translation.parts_out_total.max(1))),
       settings,
@@ -462,8 +460,13 @@ impl Peers {
   }
 
   /// A request with no clock of this unit's, waited on until its unit answers or its connection breaks.
+  /// The road is the base's: the unit's socket where one answers beside the port of its address on
+  /// this machine, the address itself everywhere else; a client is cheap, so each call takes its own.
   fn request(&self, peer: &Peer, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
-    let request = self.http.request(method, format!("{}{path}", peer.address.trim_end_matches('/')));
+    let road = bmo_app_transport::apply(reqwest::Client::builder(), &peer.address)
+      .build()
+      .expect("a client with no TLS always builds");
+    let request = road.request(method, format!("{}{path}", peer.address.trim_end_matches('/')));
     match &peer.token {
       Some(token) => request.bearer_auth(token),
       None => request,

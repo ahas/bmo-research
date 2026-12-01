@@ -953,9 +953,14 @@ pub struct ResearchClient {
 
 impl ResearchClient {
   pub fn new(base: impl Into<String>) -> ResearchClient {
+    let base = base.into().trim_end_matches('/').to_string();
+    // The road is the base's: the daemon's socket where one answers beside the port of its address
+    // on this machine, the address itself everywhere else.
     ResearchClient {
-      base: base.into().trim_end_matches('/').to_string(),
-      http: reqwest::Client::new(),
+      http: bmo_app_transport::apply(reqwest::Client::builder(), &base)
+        .build()
+        .expect("a client with no TLS always builds"),
+      base,
       token: None,
       owner: None,
     }

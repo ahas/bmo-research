@@ -15,7 +15,8 @@ state how all of it works.
   agency, the artifact service, the receiver, the voice unit and the arbiter's master, each at the address
   and with the token its own files under the data root's `env/` hold, or the settings name, and never copied.
 - **No other unit's code is depended on.** Among other repositories nothing is a dependency of any crate
-  here; `tests/dependencies.rs` fails on one.
+  here but the base library `bmo-app-transport`, which gives every call between units of one machine its
+  road; `tests/dependencies.rs` fails on any other.
 - **The daemon decides nothing a person should and files nothing an agent should.** It notifies; the work
   a report calls for is the chat agent's to file on the owner's word. It never spends a paid road unless a
   setting or a category names one.

@@ -43,6 +43,11 @@ fn crossing(dependency: &Value) -> Option<String> {
     return None;
   }
 
+  // The road between units of one machine, the base library every unit builds on.
+  if name == "bmo-app-transport" {
+    return None;
+  }
+
   if name.starts_with("bmo-") || name.starts_with("bmo_") {
     return Some(format!("{name} is another repository's crate"));
   }

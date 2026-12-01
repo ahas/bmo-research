@@ -124,7 +124,8 @@ pub async fn serve(app: Arc<App>, listener: TcpListener) -> Result<(), String> {
     let app = app.clone();
     async move { app.stop.wait().await }
   };
-  let serving = axum::serve(listener, routes::router(app.clone()))
+  // Both roads answer this router: the address bound, and the machine's socket beside its port.
+  let serving = bmo_app_transport::serving(listener, routes::router(app.clone()))
     .with_graceful_shutdown(asked)
     .into_future();
   tokio::pin!(serving);
