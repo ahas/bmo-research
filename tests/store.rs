@@ -1,6 +1,6 @@
 //! The store and the queue's rules (`docs/store.md`, `docs/api.md` 「queue」): the categories it starts with,
 //! no cap on the queue, the queue's order, a candidate judged once, where each item came from, a stuck item's
-//! moves, an error dated by its try, the count of each run's review asks, and a topic category.
+//! moves, an error dated by its try, the count of each run's page-check asks, and a topic category.
 
 use crate::support;
 
@@ -447,7 +447,7 @@ fn an_item_keeps_where_it_came_from_a_source_an_ask_or_the_document_it_follows()
 }
 
 #[test]
-fn each_review_ask_of_a_run_is_counted_anew_from_one() {
+fn each_check_ask_of_a_run_is_counted_anew_from_one() {
   let store = store();
   let open = || {
     store
@@ -467,10 +467,10 @@ fn each_review_ask_of_a_run_is_counted_anew_from_one() {
       .unwrap()
   };
   let (first, other) = (open(), open());
-  assert_eq!(store.count_review_ask(first).unwrap(), 1);
-  assert_eq!(store.count_review_ask(first).unwrap(), 2);
-  assert_eq!(store.count_review_ask(other).unwrap(), 1, "each run counts its own");
-  assert!(store.count_review_ask(other + 1).is_err(), "no run, no count");
+  assert_eq!(store.count_check_ask(first).unwrap(), 1);
+  assert_eq!(store.count_check_ask(first).unwrap(), 2);
+  assert_eq!(store.count_check_ask(other).unwrap(), 1, "each run counts its own");
+  assert!(store.count_check_ask(other + 1).is_err(), "no run, no count");
 }
 
 #[test]

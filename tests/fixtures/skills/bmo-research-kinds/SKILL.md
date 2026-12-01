@@ -8,6 +8,10 @@ bundle: worker
 
 - A stand-in for the skill bmo-research-kinds, which the skills repository holds and a deployment places.
 
+## The shape of the body
+
+- What the stand-in says under The shape of the body.
+
 ## The narration
 
 - What the stand-in says under The narration.

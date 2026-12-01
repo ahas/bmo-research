@@ -21,13 +21,24 @@ use crate::translation::Rendering;
 const BASELINE: i64 = 20;
 
 /// The steps after the baseline, each bringing the store one version up from it: the first keeps the owner an
-/// item and a research run are asked for, every row standing before it the platform's own.
-const STEPS: &[&str] = &["
+/// item and a research run are asked for, every row standing before it the platform's own; the second gives
+/// the finished page's consistency check the names of its own, the review being the work over a document
+/// before it is filed.
+const STEPS: &[&str] = &[
+  "
   alter table queue add column owner_account integer;
   alter table queue add column owner_unit integer;
   alter table research_runs add column owner_account integer;
   alter table research_runs add column owner_unit integer;
-"];
+  ",
+  r#"
+  alter table page_reviews rename to page_checks;
+  alter table page_checks rename column reviewed_at to checked_at;
+  alter table research_runs rename column review_asks to check_asks;
+  update pages set pending = replace(replace(pending, '"review-fixes"', '"check-fixes"'), '"review"', '"check"')
+  where pending like '%review%';
+  "#,
+];
 
 /// The three categories the unit starts with, registered once as the baseline is laid, so a category taken
 /// away is not brought back.
@@ -41,10 +52,10 @@ const SEED: &str = "
      'brief', 60, 1440, cast(strftime('%s', 'now') as integer) * 1000);
 ";
 
-/// A page's one review (`docs/store.md`, `page_reviews`): what it wrote, the indices of its fixes applied or
+/// A page's one check (`docs/store.md`, `page_checks`): what it wrote, the indices of its fixes applied or
 /// left out, and the languages whose narration it had made again.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Review {
+pub struct PageCheck {
   pub answer: String,
   pub applied: Vec<usize>,
   pub remade: Vec<String>,
@@ -1355,17 +1366,17 @@ impl Store {
     Ok(())
   }
 
-  /// A page's one review, or none where it was not had.
-  pub fn review(&self, document_id: i64) -> Result<Option<Review>, String> {
+  /// A page's one check, or none where it was not had.
+  pub fn check(&self, document_id: i64) -> Result<Option<PageCheck>, String> {
     self
       .lock()
       .query_row(
-        "select answer, applied, remade from page_reviews where document_id = ?1",
+        "select answer, applied, remade from page_checks where document_id = ?1",
         params![document_id],
         |r| {
           let applied: String = r.get(1)?;
           let remade: String = r.get(2)?;
-          Ok(Review {
+          Ok(PageCheck {
             answer: r.get(0)?,
             applied: serde_json::from_str(&applied).unwrap_or_default(),
             remade: serde_json::from_str(&remade).unwrap_or_default(),
@@ -1376,20 +1387,20 @@ impl Store {
       .map_err(|e| e.to_string())
   }
 
-  /// A page's review kept as it answered, none of its fixes applied; a review kept before stands.
-  pub fn keep_review(&self, document_id: i64, answer: &str) -> Result<(), String> {
+  /// A page's check kept as it answered, none of its fixes applied; a check kept before stands.
+  pub fn keep_check(&self, document_id: i64, answer: &str) -> Result<(), String> {
     self
       .lock()
       .execute(
-        "insert or ignore into page_reviews (document_id, answer, reviewed_at) values (?1, ?2, ?3)",
+        "insert or ignore into page_checks (document_id, answer, checked_at) values (?1, ?2, ?3)",
         params![document_id, answer, now_ms()],
       )
       .map_err(|e| e.to_string())?;
     Ok(())
   }
 
-  /// The fixes of a page's review applied or left out so far, and the narrations it had made again.
-  pub fn keep_review_applied(
+  /// The fixes of a page's check applied or left out so far, and the narrations it had made again.
+  pub fn keep_check_applied(
     &self,
     document_id: i64,
     applied: &[usize],
@@ -1398,7 +1409,7 @@ impl Store {
     self
       .lock()
       .execute(
-        "update page_reviews set applied = ?2, remade = ?3 where document_id = ?1",
+        "update page_checks set applied = ?2, remade = ?3 where document_id = ?1",
         params![document_id, serde_json::to_string(applied).unwrap_or_default(), words_json(remade)],
       )
       .map_err(|e| e.to_string())?;
@@ -1465,7 +1476,7 @@ impl Store {
   }
 
   /// How often a page's narration in `language` was asked anew, after a synthesis that ended without its sound
-  /// or a review that rewrote it; none where it never was.
+  /// or a check that rewrote it; none where it never was.
   pub fn narration_renewed(&self, document_id: i64, language: &str) -> Result<i64, String> {
     self
       .lock()
@@ -2085,13 +2096,13 @@ impl Store {
     Ok(())
   }
 
-  /// One more ask of a run's page's review counted: the count it now stands at, which the review's slot is
+  /// One more ask of a run's page's check counted: the count it now stands at, which the check's slot is
   /// asked under.
-  pub fn count_review_ask(&self, id: i64) -> Result<i64, String> {
+  pub fn count_check_ask(&self, id: i64) -> Result<i64, String> {
     self
       .lock()
       .query_row(
-        "update research_runs set review_asks = review_asks + 1 where id = ?1 returning review_asks",
+        "update research_runs set check_asks = check_asks + 1 where id = ?1 returning check_asks",
         params![id],
         |r| r.get(0),
       )
@@ -2202,7 +2213,8 @@ impl Store {
     Ok(())
   }
 
-  /// What closed runs still hold, each run, kind and value: a review's slot and session left at a restart.
+  /// What closed runs still hold, each run, kind and value: a page check's slot and session left at a
+  /// restart.
   pub fn closed_holds(&self) -> Result<Vec<(i64, String, String)>, String> {
     let conn = self.lock();
     let mut stmt = conn

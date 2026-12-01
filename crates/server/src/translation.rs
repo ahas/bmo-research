@@ -3,7 +3,7 @@
 //! back in the part's own structure, checked against the part and kept as it is had so a part that fails has
 //! only itself asked again, pieces the translator answers in another number or finds too long halved and
 //! asked again, a piece translated short asked again alone, a note the translator answered as text taken out,
-//! and a description that is a name kept as written; a section the review rewrote translated alone; a Korean
+//! and a description that is a name kept as written; a section the page check rewrote translated alone; a Korean
 //! side kept that does not agree with its English set aside, the parts of it that still do kept; and its
 //! narration's script translated to be spoken.
 
@@ -618,7 +618,7 @@ pub async fn render(
   })
 }
 
-/// One section of a page about `name` that its review rewrote in English, translated alone with the page's
+/// One section of a page about `name` that its page check rewrote in English, translated alone with the
 /// note.
 pub async fn section(app: &App, name: &str, text: &str) -> Result<String, String> {
   let words = words::translation();

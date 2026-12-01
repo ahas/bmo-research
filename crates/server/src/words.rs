@@ -1,8 +1,8 @@
 //! The words under `prompts/`, built into the binary: the question templates, one per shape, the notices'
 //! words and the columns a source's readings are listed with, the words a filed document is read by and the
 //! sections it holds, the notes the translator is handed
-//! and the words a deep dive's page is drawn with (`docs/api.md`, 「The questions」 and 「The page」); and the runner's: the search and browse lines' tasks,
-//! requests and branch instructions, the rule against destroying the system, the words a run's document is
+//! and the words a deep dive's page is drawn with (`docs/api.md`, 「The questions」 and 「The page」); and the runner's: the search line's task,
+//! request and branch instructions, the rule against destroying the system, the words a run's document is
 //! written in, and the rulebooks' order, the rounds and the narration's question (`docs/runner.md`). The
 //! rulebooks themselves are skills of the skills repository, read from the folder the deployment places them
 //! in (`docs/runner.md`, 「The line's instructions」).
@@ -28,8 +28,6 @@ const PAGE: &str = include_str!("../../../prompts/page.toml");
 pub const SEARCH_TASK: &str = include_str!("../../../prompts/search/task.md");
 pub const SEARCH_BRANCH: &str = include_str!("../../../prompts/search/branch.md");
 pub const SEARCH_REQUEST: &str = include_str!("../../../prompts/search/request.md");
-pub const BROWSE_TASK: &str = include_str!("../../../prompts/browse/task.md");
-pub const BROWSE_REQUEST: &str = include_str!("../../../prompts/browse/request.md");
 pub const REFERENCE_TASK: &str = include_str!("../../../prompts/references/task.md");
 pub const REFERENCE_REQUEST: &str = include_str!("../../../prompts/references/request.md");
 const SEARCH_DOCUMENT: &str = include_str!("../../../prompts/search/document.toml");
@@ -427,6 +425,7 @@ pub fn skills() -> Vec<String> {
     &search.references,
     &words.narration.rulebook,
     &words.review.rulebook,
+    &words.check.rulebook,
   ]) {
     if !names.contains(name) {
       names.push(name.clone());
@@ -499,6 +498,7 @@ pub struct RunnerWords {
   pub fill: FillAsk,
   pub references: ReferencesAsk,
   pub review: ReviewAsk,
+  pub check: CheckAsk,
 }
 
 /// What a search's result is asked where it left cells, product links or pictures unfilled
@@ -551,11 +551,27 @@ pub struct WholeAsk {
   pub question: String,
 }
 
-/// What a deep dive's whole page is reviewed with: the question, and the rulebook and its section the review is
-/// held to.
+/// What a run's document is reviewed with before it is filed (`docs/runner.md`, 「The review」): the question,
+/// and the rulebook and its section the document is judged against, and how many times a document finding
+/// faults is sent back for a rewrite.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewAsk {
+  pub question: String,
+  /// What the document's writer is asked with when the review sends it back, `{findings}` set to the list.
+  pub rewrite: String,
+  pub rulebook: String,
+  pub section: String,
+  pub sends: usize,
+  /// The pages a reviewer may open to settle what the document states.
+  pub pages: u64,
+}
+
+/// What a deep dive's whole page is checked with: the question, and the rulebook and its section the check is
+/// held to.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CheckAsk {
   pub question: String,
   pub rulebook: String,
   pub section: String,

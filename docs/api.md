@@ -179,9 +179,9 @@ the one to read.
   Korean first: `["en"]` until the Korean side is had, `["ko", "en"]` after, empty before a document is
   filed; 「The page」), `narrations` (the languages whose narration the page plays, Korean first), `pending`
   (what the page still lacks before its report is told: `korean` for its Korean side, `narration-ko` and
-  `narration-en` for each narration its script allows, `review` for its review and `review-fixes` for the
-  review's fixes not yet applied; empty where it lacks nothing), `pendingRetryAt` (when
-  that is asked again, null where nothing is pending), `fit`, `touches` (the hosts and repositories an
+  `narration-en` for each narration its script allows, `check` for its page check and `check-fixes` for the
+  check's fixes not yet applied; empty where it lacks nothing), `pendingRetryAt` (when that is asked again,
+  null where nothing is pending), `fit`, `touches` (the hosts and repositories an
   advisory names), `plan` (the heading of the document's plan section, as the document holds it),
   `jobItemId` (the job item the chat agent filed for it), `repairItemId` (the job item filed for the repair worker
   while it is stuck, 「The repair」; null where none was), `error` (why its latest try failed or was
@@ -322,13 +322,13 @@ the one to read.
 
 | Method | Path | Does |
 |---|---|---|
-| POST | `/research-runs` | Ask a research: a search at a depth or a browse, for the owner its headers name; 202 with the run. |
+| POST | `/research-runs` | Ask a research: a search at a depth, for the owner its headers name; 202 with the run. |
 | GET | `/research-runs/{runId}` | One research run. |
 | GET | `/research-runs/{runId}/log-lines` | A research run's log, oldest first. |
 | POST | `/branches` | Open a branch of a research run and answer once it ends. |
 
-- **An ask** (`docs/runner.md`) names `key` (`search:basic`, `search:thorough`, `search:exhaustive`,
-  `browse` or `references`) and `query`, and may name `asker`, `options` (text for a search, an object for a
+- **An ask** (`docs/runner.md`) names `key` (`search:basic`, `search:thorough`, `search:exhaustive` or
+  `references`) and `query`, and may name `asker`, `options` (text for a search, an object for a
   `references` run; 「The references dossier」), `roomId` (the room the result is told to; the owner's private
   room where none is named), `provider` and `model` (the road it goes out on: a `model` alone goes out on
   the provider an agent of its role holds it under, and where neither is named the run goes out on its slot's
@@ -355,8 +355,9 @@ the one to read.
 - **The ask is answered at once,** 202 with `runId`, `key`, `state` (`waiting` while its slot waits for its
   place, `running` once let in), `provider` and `model`, the road its slot stands on as it is answered — the
   one the ask named, else the one it was let in on where it is let in at once — each empty while a slot
-  whose ask named none waits: the run's road stands on the run once its slot is let in. The run goes on in
-  the background to its end, with no clock (`docs/runner.md`, 「Nothing of a run is clocked」); a session
+  whose ask named none waits: the run's road stands on the run once its slot is let in. Nothing the
+  research brings back stands in this answer: the reviewed document, its spoken narration and its share link
+  reach the room the run names once the run has ended (「The room」). The run goes on in the background to its end, with no clock (`docs/runner.md`, 「Nothing of a run is clocked」); a session
   agency does not start for it ends it `cut` or `failed` (`docs/runner.md`, 「One run, step by step」).
 - **A research run** is `runId`, `key`, `query`, `asker`, `roomId`, `provider`, `model`, `state` (`waiting`,
   `running` or `closed`), `outcome` (`answered`, `failed`, `skipped` where an advisory's fixed builds predate
@@ -364,17 +365,18 @@ the one to read.
   `startedAt`, `finishedAt`, `documentId` and `link` (the filed document and its share link, null where none
   was filed), `error` (why it failed, or the floor a skipped advisory was judged against), `branches` (how
   many it opened), `turns` (the names of the agency turns it went out under, its first answer's, each
-  round's and its page's review's, by which its tool calls are read in agency's log), `narrations` (the
-  languages whose narration its document plays) and `pending` (what its document still lacks, as a page's
+  round's, each review's and rewrite's and its page's check's, by which its tool calls are read in
+  agency's log), `narrations` (the languages whose narration its document plays) and `pending` (what its document still lacks, as a page's
   `pending` names it: for a run told to its room, `narration-<code>` until its sound is attached, its room
   told once it lacks nothing, `docs/runner.md`, 「The narration's sound」; empty where it lacks nothing or no
   document was filed).
 - **Its log** answers `items`, each `id`, `runId`, `at`, `kind` (`asked`, `admitted`, `answer`, `round`,
-  `branch`, `whole`, `narration`, `filed`, `review`, `told` or `ended`) and `text`, the run's own notes from
-  the ask to its end, and how its document was finished after it (「The page」): every narration sound the
+  `branch`, `whole`, `review`, `narration`, `filed`, `check`, `told` or `ended`) and `text`, the run's own
+  notes from the ask to its end, and how its document was finished after it (「The page」): every narration sound the
   document was given or not, and why, under `narration`; why a deep dive's Korean side is pending, and what
-  its report or its room's telling waits on each time that changes, under `filed`; what a deep dive's review
-  answered and each fix applied, left out or still pending, under `review`; and when its report was told, or
+  its report or its room's telling waits on each time that changes, under `filed`; what each review of the
+  document asked and what its rewrites were told to settle, under `review`; what a deep dive's page check
+  answered and each fix applied, left out or still pending, under `check`; and when its report was told, or
   its room, under `told`.
 - **A branch** is asked with the token the run's record names, `run` (the run's id) and `angle`, and
   answered 200 once it ends with `index` (counted from 1 per run), `state` (`completed` or `failed`),
@@ -476,9 +478,9 @@ the one to read.
   `finishing`, or with a part pending, is asked again on its retry wait as any pending page is (「The page」).
 - **A filed document's page is finished before it is told** (「The page」): its items are filed `finishing`
   first, the page read from the run's result as the ledger keeps it (`written`, drawn as the runner drew
-  it), then its Korean side and its narrations are asked, then its review and the review's fixes
-  (`docs/runner.md`, 「The review」), and the page drawn again with what was had. Once the page is whole and
-  reviewed its items are `reported` or `fit` and the recipients are told; until then its pending parts are
+  it), then its Korean side and its narrations are asked, then its page check and the check's fixes
+  (`docs/runner.md`, 「The page check」), and the page drawn again with what was had. Once the page is whole and
+  checked its items are `reported` or `fit` and the recipients are told; until then its pending parts are
   asked again on every retry wait, each alone.
 - **A try asked again continues from the run before it** where that run wrote a result for the same
   question (`docs/runner.md`, 「A run that continues」): the try before it that asked a run names it, and
@@ -717,7 +719,7 @@ search runner applies it, and the run writes its document in English, the questi
   synthesis kept, to be read again on the next try.
 - **Each synthesis is asked under a key,** `research:<documentId>:<language>`, and `:<n>` after it once the
   narration was asked anew `n` times (`docs/store.md`, `narration_asks`): the count goes up when a synthesis
-  ends without its sound, failed or gone, and when the review rewrites the narration, so the voice unit
+  ends without its sound, failed or gone, and when the page check rewrites the narration, so the voice unit
   answers a repeat of the same ask with the synthesis it holds for it, and a narration asked anew on purpose
   is never answered with the sound made before.
 - **Each sound is attached** to the document with `POST /documents/{id}/attachments`: the Korean sound as `narration-ko.ogg`
@@ -732,10 +734,10 @@ search runner applies it, and the run writes its document in English, the questi
   address. A page drawn again, from the daemon's start or `bmo-research redraw`, draws the same pictures from
   the attachments the document keeps.
 - **The Korean narration's words are kept** as they are translated (`docs/store.md`, `page_texts`), so the
-  review reads what was spoken and a sound made again speaks them without translating them again.
+  check reads what was spoken and a sound made again speaks them without translating them again.
 - **Every filed page is drawn as this binary draws it.** As the daemon starts, and on `bmo-research
   redraw`, the page of every item holding a document, for the item its document's run was asked for, is
-  drawn again from what is had of it — the run's result, or the English body its review rewrote
+  drawn again from what is had of it — the run's result, or the English body its page check rewrote
   (`docs/store.md`, `page_texts`), the Korean side kept (`renderings`) where its page holds one, and the
   narrations it plays, each by the name its sound is kept under — and compared with the page as the
   archive keeps it, read with `GET /documents/{id}/content?download=true`, its labels with the ones the
@@ -761,11 +763,11 @@ search runner applies it, and the run writes its document in English, the questi
   aside is said in the log.
 - **A page is whole** once it holds its Korean side and every narration its result's script allows: both
   sounds where the result has a `LISTEN:` script, none where it has none, so a page whose result has no
-  script is whole with its Korean side. A whole page whose items stand `finishing` is then reviewed once
-  (`docs/runner.md`, 「The review」): the review is pending until it answers, and its fixes until each is
+  script is whole with its Korean side. A whole page whose items stand `finishing` is then checked once
+  (`docs/runner.md`, 「The page check」): the check is pending until it answers, and its fixes until each is
   applied. A fix's English section and narration, and the Korean they bring, are kept (`page_texts`,
-  `renderings`), and the page is drawn from what is kept: the English side from the reviewed English
-  body where the review rewrote one, else from the run's result. A fix is counted applied once the page
+  `renderings`), and the page is drawn from what is kept: the English side from the checked English
+  body where the check rewrote one, else from the run's result. A fix is counted applied once the page
   holding it is set in the archive.
 - **A narration that cannot be made** — no voice, a translation refused, a synthesis refused (the voice unit's
   422 `unconverted-run` for spoken words it could not clear among them) or failed — leaves the
@@ -775,7 +777,7 @@ search runner applies it, and the run writes its document in English, the questi
   sound」): its document's page kept as a deep dive's (`docs/store.md`, `pages`), holding the question's
   language alone, its one narration spoken as the script is written, with no translation, under the same
   key, kept and followed the same way, and attached as `narration-<code>.ogg` with `role` `head`, the
-  document's labels `languages` and `pending` set as a page's are. It has no Korean side and no review, and
+  document's labels `languages` and `pending` set as a page's are. It has no Korean side and no page check, and
   its room is told, once, as the sound is attached. Its run answers its `narrations` and `pending`
   (「research runs」).
 - **What is pending is asked again on every retry wait,** `retry_minutes` after its last try, until it is
@@ -883,12 +885,15 @@ daemon's settings name, read under the data root the session record's `BMO_DATA_
   its connection breaking, or its caller going away.
 - **`research/run` sends a research out** and is answered at once with the run's id, its state and its road,
   or why it cannot go out now. Its manual says the depth is the key — `search:basic` for a question after one
-  value or one fact, `search:thorough` for a question with a few angles, `search:exhaustive` for a deep dive,
-  `browse` for a task that must open and click through pages — and the question is written whole, as the owner
+  value or one fact, `search:thorough` for a question with a few angles, `search:exhaustive` for a deep dive;
+  the question is written whole, as the owner
   means it; `roomId` is the room the turn answers, so the result comes back there; a `model`, with its
   `provider` where one is meant, is named only where the owner named one for this research, and none
-  otherwise, so the role's own road carries it; the result comes back to the room as an instruction once the
-  run ends, the answer in a line or two with its document's link.
+  otherwise, so the role's own road carries it. What the research brings back comes to that room as an
+  instruction once the run ends, and never before: a reviewed document page, its narration spoken at the
+  page's head, its share link, and the answer in a line or two before the link. A research asked by any other
+  way — a role, a queue job, a subagent, a plain session of searching — files, speaks and links nothing, so
+  this entry is the way a research runs.
 - **`research/ask` says why and from what:** `because` is the ask's words, and `follows` the item or
   `document` the document an ask made from an earlier research follows from (「queue」).
 - **`research/rulebook` answers one rulebook whole,** the skill of that name read from
@@ -929,8 +934,8 @@ of these units, and reads each one's address and token from that unit's own file
 
 - **agency:** `POST /slot-requests` with `requestKey`, `owner`, `role` and `source`, and `provider` and
   `model` together where the slot's road is named — a run's where its ask names a model, a place's its
-  road's, a branch's, a review's and one a run takes again the run's road — a run's, a place's, a branch's or
-  a review's slot, or one a run takes again once agency gave its own back under it (`docs/runner.md`, 「A seat
+  road's, a branch's, a page check's and one a run takes again the run's road — a run's, a place's, a branch's
+  or a page check's slot, or one a run takes again once agency gave its own back under it (`docs/runner.md`, 「A seat
   taken again」),
   answered with its `token` and `state` and,
   once let in, the `provider`, `model` and `effort` it goes out on, or 422 once its key was spent; a notice's
@@ -942,7 +947,7 @@ of these units, and reads each one's address and token from that unit's own file
   itself (`docs/runner.md`, 「The slots' children」); an admission of a slot whose place, run or branch holds
   a card names `demandId`, that card's demand id, the slot standing on it with no card of its own asked. `POST
   /sessions` with `scope` `role` and `slot`, the token of the active slot the session runs on, and beside them
-  `line`, `systemPrompt`, `labels` and `toolsAllowed` for a run's, a branch's or a review's, and `demandId`
+  `line`, `systemPrompt`, `labels` and `toolsAllowed` for a run's, a branch's or a page check's, and `demandId`
   where its run or branch holds a card; never a role, a provider, a model, a folder or `boundMs`, the session
   running as the slot's role on its road at its path, and agency binding the slot to it where the slot is
   bound to no session yet. Answered with the session's `id`, `<role>@run:<n>`, or 422 `slot-not-active` or

@@ -32,13 +32,16 @@ Queue a thing for the daemon; its report comes back to the room as an instructio
 
 ## research/run
 
-Send a web research out. It answers at once; the result comes back to the room as an instruction when the run
-ends: the answer in a line or two and its document's link.
+Send a web research out. It answers at once with the run's id; the work goes on behind the call. What comes
+back to the room when the run ends is a reviewed document page, its spoken briefing at the page's head and its
+share link, with the answer in a line or two before the link. A research asked any other way — a role, a queue
+job, a subagent or a plain session of searching — brings none of those back, so this entry is the only way a
+research runs.
 
     bmo use research/run --json '{"key": "search:thorough", "query": "<the question, whole>", "roomId": <this room id>, "asker": "<their name>"}'
 
 - `key` (required): the depth. `search:basic` for one value or one fact, `search:thorough` for a question with a
-  few angles, `search:exhaustive` for a deep dive, `browse` for a task that must open and click through pages.
+  few angles, `search:exhaustive` for a deep dive.
 - `query` (required): the question, written whole as the owner means it, in English. One in another language is
   put into English through the gate's translator before the run's model reads it; the result still comes back in
   the language it was asked in.
@@ -46,7 +49,8 @@ ends: the answer in a line or two and its document's link.
 - `asker`: who asked, as the room knows them; default: the owner. `options`: such as a brief, a table or the
   full document.
 - `model`, `provider`: pass them only where the owner named a model for this research; default: the role's own.
-- Answer: `Research run <id> on <key> is <state> on <provider> · <model>.`
+- Answer: `Research run <id> on <key> is <state> on <provider> · <model>.` That is all this call answers: the
+  reviewed document, its briefing and its link arrive in the room on their own, minutes later.
 
 ## research/skill
 

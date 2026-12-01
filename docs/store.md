@@ -1,12 +1,14 @@
 # The store
 
 One SQLite file, `research.db`, in the folder the settings' `store` names under the data root. Its schema
-starts at the 1.0.0 baseline, version 20 in the file's own `user_version`, and is at version 21 now: the
+starts at the 1.0.0 baseline, version 20 in the file's own `user_version`, and is at version 22 now: the
 daemon, and `bmo-research migrate`, make the baseline's tables as they start where the file has none, with
 the three first categories (`docs/api.md`, 「categories」), and then take each step after the baseline, each in
 a transaction of its own that records its version. Version 21 keeps the owner an item and a research run are
 asked for (`owner_account` and `owner_unit` on `queue` and `research_runs`), every row standing before it
-the platform's own. An install from the last release before 1.0.0 holds version 20 and the baseline's schema,
+the platform's own. Version 22 gives the finished page's consistency check the names of its own, the review
+being the work over a document before it is filed: `page_reviews` is `page_checks` with its `checked_at`,
+`research_runs.check_asks` counts its asks, and a page waits under `check` and `check-fixes`. An install from the last release before 1.0.0 holds version 20 and the baseline's schema,
 and takes the steps after it. A store of an older version is refused, with its version named: the last
 release before 1.0.0 brings it up first. One newer than the binary is refused too. A write that finds
 the file locked by another process waits for the lock to be let go, however long that takes. Times are epoch
@@ -128,7 +130,7 @@ for the item its run was asked for, and the document of a run told to its room, 
 | `document_id` | The document; the primary key |
 | `item_id` | The item the page is finished for, or null for the document of a run told to its room, finished for the run that filed it |
 | `languages`, `narrations` | The languages the page holds, and those whose narration it plays, JSON lists, Korean first |
-| `pending` | What it still lacks before its report or its room is told — `korean`, `narration-ko`, `narration-en`, `review`, `review-fixes` — a JSON list, empty where it lacks nothing |
+| `pending` | What it still lacks before its report or its room is told — `korean`, `narration-ko`, `narration-en`, `check`, `check-fixes` — a JSON list, empty where it lacks nothing |
 | `pending_retry_at` | When what it still lacks may be asked again, or null where nothing is pending |
 | `translation_tries`, `narration_tries` | The Korean sides and the narrations asked for it |
 | `gone_at` | When the archive answered 404 for the document, closing the page as failed, or null while the document stands; a closed page is never drawn or asked again |
@@ -167,12 +169,12 @@ agrees with its English part (`docs/api.md`, 「The page」).
 
 ## `page_texts`
 
-What a deep dive's page holds beside the run's result: the review's rewrites and the Korean narration's
+What a deep dive's page holds beside the run's result: the page check's rewrites and the Korean narration's
 words.
 
 | Column | Holds |
 |---|---|
-| `document_id`, `name` | The page's document and the text's name; the primary key together: `body-en` the English body as the review rewrote it, `narration-en` the English script as the review rewrote it, `narration-ko` the Korean narration's words as they were last spoken or rewritten |
+| `document_id`, `name` | The page's document and the text's name; the primary key together: `body-en` the English body as the page check rewrote it, `narration-en` the English script as the page check rewrote it, `narration-ko` the Korean narration's words as they were last spoken or rewritten |
 | `text` | The text |
 
 ## `narration_asks`
@@ -183,19 +185,19 @@ How often each narration of a page was asked anew, which its synthesis's key car
 | Column | Holds |
 |---|---|
 | `document_id`, `language` | The page's document and the narration's language; the primary key together |
-| `renewed` | How many times it was asked anew: after a synthesis that ended without its sound, or a review that rewrote it |
+| `renewed` | How many times it was asked anew: after a synthesis that ended without its sound, or a page check that rewrote it |
 
-## `page_reviews`
+## `page_checks`
 
-A deep dive's page's one review (`docs/runner.md`, 「The review」).
+A deep dive's page's one check (`docs/runner.md`, 「The page check」).
 
 | Column | Holds |
 |---|---|
 | `document_id` | The page's document; the primary key |
-| `answer` | What the review wrote |
+| `answer` | What the check wrote |
 | `applied` | The indices of its fixes applied or left out, a JSON list |
-| `remade` | The languages whose narration the review had made again, a JSON list |
-| `reviewed_at` | When it answered |
+| `remade` | The languages whose narration the check had made again, a JSON list |
+| `checked_at` | When it answered |
 
 ## `recipients`
 
@@ -252,10 +254,10 @@ The runner's ledger (`docs/runner.md`): one row per research run.
 | `record` | The run's research record, the JSON object its sessions carry under `labels.research` |
 | `tells` | 1 where its end is told to its room, 0 for a run the deep dive asked |
 | `turns` | The names of the agency turns it went out under, a JSON list |
-| `written` | The answer it wrote last, kept for a cut run's room and for a run that continues from it |
+| `written` | The result its writer's turns last wrote — a first answer, a round, a fill, a whole document, a rewrite or a narration. A turn that judges what was written, a scope marker or a review, stands in `turns` and never here. Kept for a cut run's room and for a run that continues from it |
 | `continues` | The run whose result it continues from (`docs/runner.md`, 「A run that continues」), or null |
 | `answered` | The rounds that answered, in the order they were asked, a JSON list |
-| `review_asks` | How many times its page's review asked agency for a slot, which the review's request key carries (`docs/runner.md`, 「The review」) |
+| `check_asks` | How many times its page's check asked agency for a slot, which the check's request key carries (`docs/runner.md`, 「The page check」) |
 | `document_id`, `title`, `description`, `link` | The document it filed, its head, and its share link |
 
 ## `research_log`
@@ -268,7 +270,7 @@ The runner's ledger (`docs/runner.md`): one row per research run.
 
 ## `research_holds`
 
-What a research run, its page's review, or a notice to an agent holds of agency while it stands, so a
+What a research run, its page's check, or a notice to an agent holds of agency while it stands, so a
 restart knows whose owner to give back and which sessions to end (`docs/runner.md`, 「A restart」): a slot's
 row names the run or the item whose owner asked it, and a session's row the session agency may not have
 ended with the owner's release, one bound to no slot or still in a turn.
@@ -277,7 +279,7 @@ ended with the owner's release, one bound to no slot or still in a turn.
 |---|---|
 | `id` | The hold's key |
 | `run_id` | The research run; for a notice's hold, the item the notice is about |
-| `kind`, `value` | `slot` and the slot request's token, or `session` and the session's id, for a run or its review; `notice-slot` or `notice-session` and the same for a notice |
+| `kind`, `value` | `slot` and the slot request's token, or `session` and the session's id, for a run or its page check; `notice-slot` or `notice-session` and the same for a notice |
 
 ## `demands`
 

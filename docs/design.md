@@ -27,8 +27,8 @@ research feature; agency supplies it slots and sessions and nothing more.
 ## Principles
 
 - **It calls other units through their documented APIs alone** and depends on no other unit's code:
-  - agency, for a slot of the voyager or the seeker role and a session of that role on its search or
-    browse line, and the turns into it (「Where the runner lives」);
+  - agency, for a slot of the voyager role and a session of that role on its search line, and the turns
+    into it (「Where the runner lives」);
   - the tool host, for the web namespace's listing a search's instructions carry and for the web tools'
     search engines' state;
   - explorer, for the web, through the tool host's `web` namespace in the runs it asks for; the daemon's
@@ -225,11 +225,11 @@ A source is a registration: a category, a kind, an address and, where the kind t
 
 ## Where the runner lives
 
-- **The research runner is this unit's** (`docs/runner.md`): the search, browse and reference instructions,
+- **The research runner is this unit's** (`docs/runner.md`): the search and reference instructions,
   composed with the rulebooks, which are skills of the skills repository the deployment places beside it, the
   request, the research settings, the rounds, the branch allowance, the filing of the
   document and the room's instruction, and the run's ledger and log. Agency supplies a slot of the role a
-  run holds — `voyager` on its search line, `seeker` on its browse line — whose road is that of the agent of that role it is let in on,
+  run holds — `voyager`, the one its search line is kept on — whose road is that of the agent of that role it is let in on,
   and sessions of that role, whose system prompt this unit hands in whole and whose record carries the run's
   settings under the labels this unit names; it runs nothing of research on its own.
 - **Every research goes through the one runner:** the chat agent's `research/run`, any caller of
@@ -278,7 +278,7 @@ A source is a registration: a category, a kind, an address and, where the kind t
   demand as its run's for the whole run, and gives it back when the run ends; the daemon gives back, at its
   start, every demand its store holds.
 - **This unit uses at most one card of each engine,** the engine watch's `cards` (`docs/settings.md`), whoever
-  in it asks: the daemon's places, a room's research, a review, a branch. Every demand it asks, directly or through
+  in it asks: the daemon's places, a room's research, a page check, a branch. Every demand it asks, directly or through
   agency's slots and sessions, stands in the watch's `pool`, and the arbiter's master holds that pool to its limit
   (the arbiter's `docs/placement.md`, 「A pool」). A demand beyond it waits in the master's line with the limit as
   its reason, holding nothing.
@@ -322,12 +322,15 @@ A source is a registration: a category, a kind, an address and, where the kind t
   deep dive」; `docs/runner.md`, 「A cut run」).
 - **A try that fails on its own content waits a short while,** `retry_minutes`, and is counted.
 - **Only what failed is made again.** A report is never thrown away and researched again from its start
-  because one part of it failed or its review found a fault; the part that failed, or the part a fix names,
+  because one part of it failed or its page check found a fault; the part that failed, or the part a fix names,
   is made again alone and everything already had is kept:
   - a translation part that failed is asked again alone, the parts already translated kept (`docs/api.md`,
     「The page」);
   - a narration missing is asked alone, the other kept;
-  - a review's fix redraws only the section or the narration it names (`docs/runner.md`, 「The review」);
+  - a page check's fix redraws only the section or the narration it names (`docs/runner.md`, 「The page
+    check」);
+  - a document its review sent back is rewritten on everything the run already established, and the review runs
+    again over the rewrite; only a document that never passed files nothing (`docs/runner.md`, 「The review」);
   - a try asked again after a try whose run wrote a result continues from that result: its first answer and
     the rounds already answered are not asked again (`docs/runner.md`, 「A run that continues」). A try is
     researched from its start only where no run before it wrote anything, or where its question is no
@@ -397,12 +400,17 @@ take; so its own area stays the research and the measurement, however many categ
   names, acronyms and figures as written; the voice unit derives the spoken words from it, the same words as a
   Korean reader says them aloud, and checks them before it speaks. Spoken words it refuses, or a synthesis that
   fails, leave that narration pending like any other part the page lacks.
-- **A report is told only once its page is whole and reviewed:** its Korean side had, every narration its
+- **A research always goes through the runner, and the runner always reviews.** A research is one tool, not a
+  role, a queue job or a session of searching: the document a run writes is judged by a second session of its
+  own model before it is filed, and only what passes is filed, narrated and linked (`docs/runner.md`, 「The
+  review」). A run that spends its sends without passing files nothing, so a room is never handed a document its
+  own review would not stand behind.
+- **A report is told only once its page is whole and checked:** its Korean side had, every narration its
   script allows attached, and then the page read once whole by the run's own model, which answers that it
-  passes or names the fixes it needs, each applied to the part it names alone (`docs/runner.md`, 「The
-  review」). The review is asked once; its fixes are not reviewed again. A translation that cannot be had
+  passes or names the fixes it needs, each applied to the part it names alone (`docs/runner.md`, 「The page
+  check」). The check is asked once; its fixes are not checked again. A translation that cannot be had
   (no road carries the translate line, a part refused as too long after cutting), a narration that cannot
-  be made, a review that does not answer or a fix that cannot be applied yet leaves that part pending, and
+  be made, a check that does not answer or a fix that cannot be applied yet leaves that part pending, and
   the daemon asks it again on every retry wait until it has it; no count of tries gives it up. Until then
   the recipients hear nothing of the item, and its state in the queue says what it waits on.
 - **A narration has one synthesis living at a time.** The synthesis asked for it is kept in the store until

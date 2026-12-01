@@ -64,7 +64,7 @@ async fn a_korean_question_reaches_the_model_in_english_and_the_run_keeps_it_as_
   let base = support::serve(research_server::routes::router(ground.app.clone())).await;
   let run = client(&base)
     .ask_research(&ResearchRunAsk {
-      key: "browse".into(),
+      key: "search:basic".into(),
       query: KOREAN.into(),
       ..ResearchRunAsk::default()
     })

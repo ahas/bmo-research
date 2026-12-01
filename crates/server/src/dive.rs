@@ -1,7 +1,7 @@
 //! The deep dive and its notices (`docs/api.md`, 「The deep dive」, 「The page」 and 「The notices」): the next
 //! try on a place's road picked among the running categories, asked of the runner on the place's slot and
 //! card, read until it closes, its result read and its items filed, its page finished with its Korean
-//! side and its narrations, then reviewed once and each of the review's fixes applied to the part it names
+//! side and its narrations, then checked once and each of the check's fixes applied to the part it names
 //! alone, and every recipient told once the page is whole; what a page still lacks asked again on every retry
 //! wait until it is had, each part alone; a try asked again continuing from what the run before it wrote, or
 //! taking up the document it filed; an interrupted try put back uncounted and asked again at once, a failed
@@ -23,12 +23,12 @@ use crate::App;
 use crate::document::{self, Drawn};
 use crate::engine;
 use crate::page::{self, Figure, Side, Sound};
+use crate::pagecheck::{self, Answer, Part, Shown};
 use crate::peers::{Peers, Synthesis};
 use crate::pull::{self, Road};
 use crate::reading::{self, Exposure};
-use crate::review::{self, Answer, Part, Shown};
 use crate::runner::{self, Filing, Handed, PageAsk, Refused};
-use crate::store::{Filed, Review, Store, now_ms};
+use crate::store::{Filed, PageCheck, Store, now_ms};
 use crate::translation::{self, English, Rendering};
 use crate::words::{self, fill};
 
@@ -41,9 +41,9 @@ const LANGUAGES: [&str; 2] = ["ko", "en"];
 /// The name the queue gives a page's pending Korean side; a pending narration is named `narration-<code>`.
 const KOREAN: &str = document::PENDING_KOREAN;
 
-/// The names the queue gives a page's pending review, and its review's fixes not yet applied.
-const REVIEW: &str = "review";
-const REVIEW_FIXES: &str = "review-fixes";
+/// The names the queue gives a page's pending check, and its check's fixes not yet applied.
+const CHECK: &str = "check";
+const CHECK_FIXES: &str = "check-fixes";
 
 /// The names a page's texts are kept under beside its run's result (`docs/store.md`, `page_texts`).
 const ENGLISH_BODY: &str = "body-en";
@@ -114,8 +114,8 @@ fn lacking_said(pending: &[String]) -> String {
     .iter()
     .map(|part| match (part.as_str(), part.strip_prefix("narration-")) {
       (_, Some(code)) => format!("the {code} narration"),
-      (REVIEW, None) => "its review".to_string(),
-      (REVIEW_FIXES, None) => "its review's fixes".to_string(),
+      (CHECK, None) => "its check".to_string(),
+      (CHECK_FIXES, None) => "its check's fixes".to_string(),
       _ => "the Korean side".to_string(),
     })
     .collect();
@@ -803,16 +803,16 @@ pub fn sound_name(code: &str) -> String {
   format!("narration-{code}.ogg")
 }
 
-/// The file a narration's sound the review had made again is kept under, the archive keeping one file under
-/// a name.
-pub fn reviewed_sound_name(code: &str) -> String {
+/// The file a narration's sound the page check had made again is kept under. The archive keeps one file under
+/// each name and a page's listen band names this one, so the name is fixed.
+pub fn checked_sound_name(code: &str) -> String {
   format!("narration-reviewed-{code}.ogg")
 }
 
-/// The file the page's narration in `code` is kept under now: the review's where it had it made again.
-fn sound_of(review: Option<&Review>, code: &str) -> String {
-  match review.is_some_and(|review| review.remade.iter().any(|had| had == code)) {
-    true => reviewed_sound_name(code),
+/// The file the page's narration in `code` is kept under now: the check's where it had it made again.
+fn sound_of(check: Option<&PageCheck>, code: &str) -> String {
+  match check.is_some_and(|check| check.remade.iter().any(|had| had == code)) {
+    true => checked_sound_name(code),
     false => sound_name(code),
   }
 }
@@ -941,7 +941,7 @@ pub async fn narration(
   app.store.forget_synthesis(document_id, code)
 }
 
-/// The page's English body: the review's rewrite where it rewrote one, else the run's result drawn as the
+/// The page's English body: the check's rewrite where it rewrote one, else the run's result drawn as the
 /// page holds it.
 fn english_body(app: &App, lead: &Item, document_id: i64, source: &Source) -> String {
   match app.store.page_text(document_id, ENGLISH_BODY).ok().flatten() {
@@ -950,7 +950,7 @@ fn english_body(app: &App, lead: &Item, document_id: i64, source: &Source) -> St
   }
 }
 
-/// The page's English script: the review's rewrite where it rewrote it, else the run's result's, or none
+/// The page's English script: the check's rewrite where it rewrote it, else the run's result's, or none
 /// where the result has none.
 fn english_script(app: &App, document_id: i64, source: &Source) -> Option<String> {
   let script = source.drawn.narration.clone().filter(|script| !script.trim().is_empty())?;
@@ -1069,11 +1069,11 @@ async fn redraw(
 }
 
 /// The narrations a page plays, each by the name its sound is kept under now.
-fn played<'a>(sounds: &[String], review: Option<&Review>) -> Vec<(&'a str, String)> {
+fn played<'a>(sounds: &[String], check: Option<&PageCheck>) -> Vec<(&'a str, String)> {
   LANGUAGES
     .into_iter()
     .filter(|code| sounds.iter().any(|had| had == code))
-    .map(|code| (code, sound_of(review, code)))
+    .map(|code| (code, sound_of(check, code)))
     .collect()
 }
 
@@ -1170,7 +1170,7 @@ struct DrawnAgain {
   set_aside: bool,
 }
 
-/// An item's filed page drawn again from what is had of it — its English body as its review left it, its
+/// An item's filed page drawn again from what is had of it — its English body as its check left it, its
 /// Korean side kept and its narrations by the names their sounds are kept under — and set where its HTML or
 /// its labels differ from what the archive keeps. A Korean side that does not agree with its English is set
 /// aside first, the parts of it that still agree kept, and the page drawn without it, its labels saying it
@@ -1210,8 +1210,8 @@ async fn drawn_again(
       set_aside = true;
     }
   }
-  let review = app.store.review(document_id)?;
-  let narrations = played(&item.narrations, review.as_ref());
+  let check = app.store.check(document_id)?;
+  let narrations = played(&item.narrations, check.as_ref());
   let kept = document::kept_pictures(app, owner, document_id, &source.drawn).await;
   let figures = document::figures(&source.drawn, &kept);
   let drawn = drawing(app, &item, (&source, &english), rendering.as_ref(), &narrations, &figures);
@@ -1237,7 +1237,7 @@ async fn make_sounds(
   app: &App,
   owner: Owner,
   (run, lead, document_id): (i64, &Item, i64),
-  (script, review): (Option<&str>, Option<&Review>),
+  (script, check): (Option<&str>, Option<&PageCheck>),
   asked: &[&str],
   sounds: &mut Vec<String>,
 ) -> bool {
@@ -1248,7 +1248,7 @@ async fn make_sounds(
   let lacking: Vec<&str> =
     asked.iter().copied().filter(|code| !sounds.iter().any(|had| had == code)).collect();
   for code in lacking {
-    let name = sound_of(review, code);
+    let name = sound_of(check, code);
     // The Korean narration is the English script translated, and the one heard at the page's head.
     let (speech, role) = match code {
       "en" => (Speech::Written(script), None),
@@ -1277,19 +1277,19 @@ async fn make_sounds(
   heard
 }
 
-/// The page's one review asked (`docs/runner.md`, 「The review」): the finished page handed to the run's own
-/// model, and what it wrote kept. Answers the review kept, or none where it did not answer, the run's log
-/// saying why under `review`.
-async fn ask_review(
+/// The page's one check asked (`docs/runner.md`, 「The page check」): the finished page handed to the run's
+/// own model, and what it wrote kept. Answers the check kept, or none where it did not answer, the run's log
+/// saying why under `check`.
+async fn ask_check(
   app: &App,
   (run, lead, document_id): (i64, &Item, i64),
   source: &Source,
   english: &str,
   korean: &Rendering,
   script: Option<&str>,
-) -> Option<Review> {
+) -> Option<PageCheck> {
   let words = app.store.page_text(document_id, KOREAN_WORDS).ok().flatten();
-  let page = review::page(
+  let page = pagecheck::page(
     &Shown {
       title: &source.title,
       description: source.drawn.description.as_deref(),
@@ -1302,71 +1302,71 @@ async fn ask_review(
     },
     [script, words.as_deref()],
   );
-  let answer = match runner::review(app, run, &runner::review_prompt(&page)).await {
+  let answer = match runner::check(app, run, &runner::check_prompt(&page)).await {
     Ok(answer) => answer,
     Err(why) => {
-      eprintln!("bmo-research: item {}'s review is pending: {why}", lead.id);
-      let _ = app.store.log_research(run, "review", &format!("The review is pending: {why}"));
+      eprintln!("bmo-research: item {}'s page check is pending: {why}", lead.id);
+      let _ = app.store.log_research(run, "check", &format!("The page check is pending: {why}"));
       return None;
     }
   };
-  let said = match review::read(&answer) {
-    Answer::Pass => "The review passed the page.".to_string(),
-    Answer::Fixes(fixes) => format!("The review asked for {} fixes.", fixes.len()),
-    Answer::Unread => "The review wrote neither PASS nor a fix, so it asks for none.".to_string(),
+  let said = match pagecheck::read(&answer) {
+    Answer::Pass => "The page check passed the page.".to_string(),
+    Answer::Fixes(fixes) => format!("The page check asked for {} fixes.", fixes.len()),
+    Answer::Unread => "The page check wrote neither PASS nor a fix, so it asks for none.".to_string(),
   };
-  let _ = app.store.log_research(run, "review", &said);
-  if let Err(why) = app.store.keep_review(document_id, &answer) {
-    eprintln!("bmo-research: item {}'s review was not kept: {why}", lead.id);
+  let _ = app.store.log_research(run, "check", &said);
+  if let Err(why) = app.store.keep_check(document_id, &answer) {
+    eprintln!("bmo-research: item {}'s page check was not kept: {why}", lead.id);
     return None;
   }
-  app.store.review(document_id).ok().flatten()
+  app.store.check(document_id).ok().flatten()
 }
 
-/// How many of a review's fixes are neither applied nor left out.
-fn unapplied(review: &Review) -> usize {
-  match review::read(&review.answer) {
-    Answer::Fixes(fixes) => (0..fixes.len()).filter(|at| !review.applied.contains(at)).count(),
+/// How many of a check's fixes are neither applied nor left out.
+fn unapplied(check: &PageCheck) -> usize {
+  match pagecheck::read(&check.answer) {
+    Answer::Fixes(fixes) => (0..fixes.len()).filter(|at| !check.applied.contains(at)).count(),
     _ => 0,
   }
 }
 
 /// A fix done with without a change to the page, or a narration's fix applied: kept as applied at once.
-fn settle(app: &App, document_id: i64, review: &mut Review, at: usize) {
-  review.applied.push(at);
-  let _ = app.store.keep_review_applied(document_id, &review.applied, &review.remade);
+fn settle(app: &App, document_id: i64, check: &mut PageCheck, at: usize) {
+  check.applied.push(at);
+  let _ = app.store.keep_check_applied(document_id, &check.applied, &check.remade);
 }
 
-/// The review's fixes not yet applied, each applied to the part it names alone (`docs/runner.md`, 「The
-/// review」): a section's set in place of its own on `english` and `korean`, an English one's Korean
+/// The check's fixes not yet applied, each applied to the part it names alone (`docs/runner.md`, 「The page
+/// check」): a section's set in place of its own on `english` and `korean`, an English one's Korean
 /// translated from it alone; a narration's kept and its sounds dropped from `sounds`, to be made again under
-/// the review's names. A fix that cannot be placed is left out; one whose translation cannot be had stays
+/// the check's names. A fix that cannot be placed is left out; one whose translation cannot be had stays
 /// pending. Answers the fixes whose change stands on the page drawn next, kept as applied once it is set.
 async fn apply_fixes(
   app: &App,
   (run, lead, document_id): (i64, &Item, i64),
-  review: &mut Review,
+  check: &mut PageCheck,
   english: &mut String,
   korean: &mut Rendering,
   sounds: &mut Vec<String>,
 ) -> Vec<usize> {
-  let Answer::Fixes(fixes) = review::read(&review.answer) else {
+  let Answer::Fixes(fixes) = pagecheck::read(&check.answer) else {
     return Vec::new();
   };
   let log = |said: String| {
-    let _ = app.store.log_research(run, "review", &said);
+    let _ = app.store.log_research(run, "check", &said);
   };
   let mut drawn = Vec::new();
-  let open: Vec<usize> = (0..fixes.len()).filter(|at| !review.applied.contains(at)).collect();
+  let open: Vec<usize> = (0..fixes.len()).filter(|at| !check.applied.contains(at)).collect();
   for (at, fix) in open.into_iter().map(|at| (at, &fixes[at])) {
     let why = fix.why.as_deref().map(|why| format!(" ({why})")).unwrap_or_default();
     match &fix.part {
       Part::English(heading) => {
-        let Some(place) = review::place(english, heading) else {
+        let Some(place) = pagecheck::place(english, heading) else {
           log(format!(
             "The fix of the English section {heading} was left out: no section has that heading."
           ));
-          settle(app, document_id, review, at);
+          settle(app, document_id, check, at);
           continue;
         };
         let translated = match translation::section(app, &lead.name, &fix.text).await {
@@ -1378,11 +1378,11 @@ async fn apply_fixes(
             continue;
           }
         };
-        let korean_at = review::korean_place(english, &korean.body, heading, None);
-        if let Some(fixed) = review::replaced(english, place, &fix.text) {
+        let korean_at = pagecheck::korean_place(english, &korean.body, heading, None);
+        if let Some(fixed) = pagecheck::replaced(english, place, &fix.text) {
           *english = fixed;
         }
-        match korean_at.and_then(|place| review::replaced(&korean.body, place, &translated)) {
+        match korean_at.and_then(|place| pagecheck::replaced(&korean.body, place, &translated)) {
           Some(fixed) => korean.body = fixed,
           None => log(format!(
             "The Korean side holds no section at the place of {heading}, so only the English took its fix."
@@ -1392,8 +1392,8 @@ async fn apply_fixes(
         drawn.push(at);
       }
       Part::Korean(heading) => {
-        let place = review::korean_place(english, &korean.body, heading, Some(&fix.text));
-        match place.and_then(|place| review::replaced(&korean.body, place, &fix.text)) {
+        let place = pagecheck::korean_place(english, &korean.body, heading, Some(&fix.text));
+        match place.and_then(|place| pagecheck::replaced(&korean.body, place, &fix.text)) {
           Some(fixed) => {
             korean.body = fixed;
             log(format!("The Korean section under {heading} was fixed{why}."));
@@ -1403,7 +1403,7 @@ async fn apply_fixes(
             log(format!(
               "The fix of the Korean section under {heading} was left out: it could not be placed."
             ));
-            settle(app, document_id, review, at);
+            settle(app, document_id, check, at);
           }
         }
       }
@@ -1420,8 +1420,8 @@ async fn apply_fixes(
           }
         };
         for code in remade {
-          if !review.remade.iter().any(|had| had == code) {
-            review.remade.push((*code).to_string());
+          if !check.remade.iter().any(|had| had == code) {
+            check.remade.push((*code).to_string());
           }
           let _ = app.store.forget_synthesis(document_id, code);
           let _ = app.store.renew_narration(document_id, code);
@@ -1429,7 +1429,7 @@ async fn apply_fixes(
         sounds.retain(|had| !remade.contains(&had.as_str()));
         let _ = app.store.keep_narrations(document_id, sounds);
         log(format!("The {code} narration was fixed{why}, and its sounds are made again."));
-        settle(app, document_id, review, at);
+        settle(app, document_id, check, at);
       }
     }
   }
@@ -1438,7 +1438,7 @@ async fn apply_fixes(
 
 /// An item's page finished as far as it can be now: its Korean side asked where it lacks one, the parts had
 /// before kept; each narration its script allows asked and attached where it lacks it; once whole, its one
-/// review asked while its items stand `finishing`, and each of the review's fixes not yet applied applied to
+/// check asked while its items stand `finishing`, and each of the check's fixes not yet applied applied to
 /// the part it names alone, the narrations a fix had made again made; the page drawn again with what was had,
 /// and what it still lacks kept, to be asked again `retry_minutes` from now. Answers how it stands, or none
 /// where the store could not be read. The archive is called for `owner`, the run's.
@@ -1453,8 +1453,8 @@ async fn finish(
   let document_id = filed.document_id;
   let unread = |why: String| eprintln!("bmo-research: item {}'s page could not be read: {why}", lead.id);
   let state = app.store.page_state(document_id).map_err(unread).ok()?;
-  let mut review = app.store.review(document_id).map_err(unread).ok()?;
-  let reviewing = app.store.item(lead.id).is_ok_and(|item| item.state == ItemState::Finishing);
+  let mut check = app.store.check(document_id).map_err(unread).ok()?;
+  let checking = app.store.item(lead.id).is_ok_and(|item| item.state == ItemState::Finishing);
   let had = state.languages.iter().any(|code| code == LANGUAGES[0]);
   let mut rendering = if had { app.store.rendering(document_id).ok().flatten() } else { None };
   let ask_korean = rendering.is_none();
@@ -1488,19 +1488,19 @@ async fn finish(
   let page = (run, lead, document_id);
   let mut sounds: Vec<String> = state.narrations.clone();
   let mut heard =
-    make_sounds(app, owner, page, (script.as_deref(), review.as_ref()), &LANGUAGES, &mut sounds).await;
+    make_sounds(app, owner, page, (script.as_deref(), check.as_ref()), &LANGUAGES, &mut sounds).await;
   let whole = script.is_none() || LANGUAGES.iter().all(|code| sounds.iter().any(|had| had == code));
-  if reviewing
-    && review.is_none()
+  if checking
+    && check.is_none()
     && whole
     && let Some(korean) = rendering.as_ref()
   {
-    review = ask_review(app, page, source, &english, korean, script.as_deref()).await;
+    check = ask_check(app, page, source, &english, korean, script.as_deref()).await;
   }
   let before = rendering.clone();
   let mut fixed = Vec::new();
   let fixing = sounds.clone();
-  if let (Some(had), Some(korean)) = (review.as_mut(), rendering.as_mut()) {
+  if let (Some(had), Some(korean)) = (check.as_mut(), rendering.as_mut()) {
     fixed = apply_fixes(app, page, had, &mut english, korean, &mut sounds).await;
   }
   // A narration a fix had made again is made now, its words the fix's.
@@ -1509,9 +1509,9 @@ async fn finish(
     .filter(|code| fixing.iter().any(|had| had == code) && !sounds.iter().any(|had| had == code))
     .collect();
   let script = english_script(app, document_id, source);
-  heard |= make_sounds(app, owner, page, (script.as_deref(), review.as_ref()), &dropped, &mut sounds).await;
+  heard |= make_sounds(app, owner, page, (script.as_deref(), check.as_ref()), &dropped, &mut sounds).await;
   if fresh || heard || !fixed.is_empty() {
-    let names = played(&sounds, review.as_ref());
+    let names = played(&sounds, check.as_ref());
     match redraw(app, owner, lead, document_id, (source, &english), rendering.as_ref(), &names).await {
       Ok(()) => {
         if let Some(korean) = rendering.as_ref().filter(|_| fresh || !fixed.is_empty()) {
@@ -1520,12 +1520,12 @@ async fn finish(
         if heard {
           let _ = app.store.keep_narrations(document_id, &sounds);
         }
-        if let Some(had) = review.as_mut().filter(|_| !fixed.is_empty()) {
+        if let Some(had) = check.as_mut().filter(|_| !fixed.is_empty()) {
           if english != english_body(app, lead, document_id, source) {
             let _ = app.store.keep_page_text(document_id, ENGLISH_BODY, &english);
           }
           had.applied.extend(fixed.iter().copied());
-          let _ = app.store.keep_review_applied(document_id, &had.applied, &had.remade);
+          let _ = app.store.keep_check_applied(document_id, &had.applied, &had.remade);
         }
       }
       Err(why) => {
@@ -1548,9 +1548,9 @@ async fn finish(
       pending.push(format!("narration-{code}"));
     }
   }
-  match review.as_ref() {
-    None if reviewing => pending.push(REVIEW.to_string()),
-    Some(had) if unapplied(had) > 0 => pending.push(REVIEW_FIXES.to_string()),
+  match check.as_ref() {
+    None if checking => pending.push(CHECK.to_string()),
+    Some(had) if unapplied(had) > 0 => pending.push(CHECK_FIXES.to_string()),
     _ => {}
   }
   let retry = (!pending.is_empty()).then(|| now_ms() + app.settings.retry_minutes * 60_000);

@@ -65,9 +65,8 @@ How a research run goes out (`docs/runner.md`).
 
 | Key | Default | Meaning |
 |---|---|---|
-| `search_role` | `voyager` | The role a run on the search line holds: its own slot and its review's are asked under it |
-| `browse_role` | `seeker` | The role a run on the browse line holds: its own slot and its review's are asked under it |
-| `capabilities` | `room.chat`, `room.tools`, `web.read`, `web.sites`, `web.branches`, `web.rulebooks` | The capabilities a run's session record keeps, handed as `toolsAllowed`: `web.branches` is left out where the run may open no branch, `web.rulebooks` where it is handed no rulebook |
+| `search_role` | `voyager` | The role every run holds: its own slot, its branches' and its page check's are asked under it (`docs/runner.md`, 「The keys」) |
+| `capabilities` | `room.chat`, `room.tools`, `web.read`, `web.sites`, `web.branches`, `web.rulebooks` | The capabilities a run's session record keeps, handed as `toolsAllowed`: `web.branches` is left out where the run may open no branch, `web.rulebooks` where it is handed no rulebook. A review's session is handed only `web.read` and `web.rulebooks` of them, and no capability the settings leave out reaches it (`docs/runner.md`, 「The review」) |
 | `skills` | empty | The folder the skills a run is composed of are read from, a folder a skill under its name; empty reads `prompts/skills/` in the release the running binary stands in, where the release build places them (`docs/runner.md`, 「The line's instructions」) |
 
 ## A person's own rules: `research/people.toml`
@@ -103,7 +102,6 @@ What every research run is held to where the owner changed nothing through `PUT 
 | `search:basic` | 0 | 3 | none |
 | `search:thorough` | 2 | 8 | 4 |
 | `search:exhaustive` | 5 | 20 | 6 |
-| `browse` | 0 | none | none |
 | `references` | 0 | 30 | none |
 
 A file naming `keys` names every key it keeps; the five above are the research keys, and a key a file leaves

@@ -15,6 +15,7 @@ pub mod english;
 pub mod fill;
 pub mod openapi;
 pub mod page;
+pub mod pagecheck;
 pub mod peers;
 pub mod pull;
 pub mod reading;

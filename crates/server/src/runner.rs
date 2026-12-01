@@ -1,8 +1,9 @@
-//! The research runner (`docs/runner.md`): a search at a depth or a browse, composed here — its line's
-//! instructions with the web namespace's listing and the rulebooks, its request, the record its sessions
-//! carry — sent out on a slot of its line's role in a session of that role agency starts, asked its rounds
-//! in a second session, its result filed as a document and told to its room, every step kept in the run's
-//! ledger and log. The research settings it is held to are kept here too.
+//! The research runner (`docs/runner.md`): a search at one of three depths, composed here — its instructions
+//! with the web namespace's listing and the rulebooks, its request, the record its sessions carry — sent out
+//! on a slot of the search line's role in a session of that role agency starts, asked its rounds in a second
+//! session, its document reviewed and sent back to its writer until the review passes, then filed and told to
+//! its room, every step kept in the run's ledger and log. The research settings it is held to are kept here
+//! too.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -22,13 +23,16 @@ use crate::document;
 use crate::english;
 use crate::peers::{Ending, Fault, Peers};
 use crate::references::{self, ReferenceAsk};
+use crate::review;
 use crate::store::{NewResearchRun, ResearchRunRow, RunDocument, Store, now_ms};
 use crate::tool_host::ToolHost;
-use crate::words::{self, FINAL, fill};
+use crate::words::{self, FINAL, Rounds, fill};
 
 /// The research keys, in the order the settings answer them.
-pub const KEYS: [&str; 5] =
-  ["search:basic", "search:thorough", "search:exhaustive", "browse", "references"];
+pub const KEYS: [&str; 4] = ["search:basic", "search:thorough", "search:exhaustive", "references"];
+
+/// The line every research goes out on, which agency keeps its role and its sessions under.
+pub const LINE: &str = "search";
 
 /// How the web tools may read a page.
 pub const STRATEGIES: [&str; 3] = ["direct-then-browser", "browser-first", "direct-only"];
@@ -36,19 +40,18 @@ pub const STRATEGIES: [&str; 3] = ["direct-then-browser", "browser-first", "dire
 /// The capability that shows a run the branch tool.
 const BRANCHES: &str = "web.branches";
 
-/// The capability that shows a run the rulebook reader.
+/// The capability that shows a session the rulebook reader.
 const RULEBOOKS: &str = "web.rulebooks";
+
+/// The capabilities a review session holds: reading the pages a document cites, and reading the rulebooks it
+/// judges against. It holds nothing else, since it files nothing and tells no one.
+const READER: [&str; 2] = ["web.read", RULEBOOKS];
 
 /// How often a slot still waiting is asked for its place.
 pub const LOOK_EVERY: Duration = Duration::from_millis(500);
 
 /// How often an end answered busy is asked again.
 const END_EVERY: Duration = Duration::from_secs(2);
-
-/// The line a research key goes out on.
-pub fn line_of(key: &str) -> &'static str {
-  if key == "browse" { "browse" } else { "search" }
-}
 
 // The depth a search key names, as the request words it.
 fn depth_of(key: &str) -> &str {
@@ -292,11 +295,6 @@ pub fn branch_instructions(tools: &str) -> Result<String, String> {
   Ok([fill(words::SEARCH_BRANCH, &[("tools", tools)]).trim().to_string(), guard()].join("\n\n"))
 }
 
-/// A browse's instructions.
-pub fn browse_instructions() -> Result<String, String> {
-  Ok([words::BROWSE_TASK.trim().to_string(), guard()].join("\n\n"))
-}
-
 /// A references run's instructions: the references task with the web namespace's listing, the references
 /// rulebook whole, then plain writing and self-preservation. It is handed that one rulebook, and no search
 /// rulebook binds it.
@@ -327,11 +325,8 @@ pub fn budget_line(kept: KeyDefaults) -> String {
   )
 }
 
-/// The request a run is put to, its line's template filled with the ask.
+/// The request a run is put to, the search request template filled with the ask.
 pub fn request(ask: &ResearchRunAsk, question: &str, kept: KeyDefaults) -> String {
-  if line_of(&ask.key) == "browse" {
-    return fill(words::BROWSE_REQUEST, &[("task", question.trim())]).trim().to_string();
-  }
   let branches = match kept.branches {
     0 => "no branches".to_string(),
     1 => "one branch".to_string(),
@@ -398,7 +393,7 @@ pub struct Recorded<'a> {
 pub fn record(app: &App, made: &Recorded<'_>) -> Value {
   let mut record = json!({
     "run": made.run,
-    "source": line_of(&made.ask.key),
+    "source": LINE,
     "role": made.held.branch_role,
     "branches": made.kept.branches,
     "chat": made.ask.room_id.unwrap_or(0),
@@ -889,6 +884,9 @@ struct Going {
   /// Its slot as it was asked, whose token it is given back by.
   slot: Slot,
   system: String,
+  /// The review's instructions, composed with the run's, which is what its reviewer sits under. Empty for a
+  /// references run, which is reviewed by no one.
+  review: String,
   prompt: String,
   held: Held,
   kept: KeyDefaults,
@@ -1002,7 +1000,7 @@ async fn sent_out(
   } else {
     None
   };
-  let line = line_of(&ask.key);
+  let line = LINE;
   let (held, _) = held(&app).map_err(Refused::Failed)?;
   let kept = held.key(&ask.key);
   let (system, rulebooks) = if reference.is_some() {
@@ -1013,7 +1011,7 @@ async fn sent_out(
       references_instructions(&tools).map_err(Refused::Failed)?,
       vec![words::runner().search.references.clone()],
     )
-  } else if line == "search" {
+  } else {
     let tools = ToolHost::new(&app.settings)
       .listing("web")
       .await
@@ -1022,8 +1020,12 @@ async fn sent_out(
       search_instructions(&tools).map_err(Refused::Failed)?,
       words::runner().search.on_request.clone(),
     )
-  } else {
-    (browse_instructions().map_err(Refused::Failed)?, Vec::new())
+  };
+  // A review whose rulebook is not placed, or lacks the section it is read by, is a broken prompt: the run
+  // is refused before anything is asked rather than researched and then found unreviewable.
+  let review = match reference {
+    Some(_) => String::new(),
+    None => review_instructions().map_err(Refused::Failed)?,
   };
   // The model is handed the question in English; a room's result is written in the language it was asked in, so
   // that language follows it, while a page's and a dossier's languages are their own.
@@ -1083,7 +1085,7 @@ async fn sent_out(
       handed.slot
     }
     None => {
-      let role = app.settings.runner.role(line).to_owned();
+      let role = app.settings.runner.role().to_owned();
       let named = match named_road(&app, &role, &ask).await {
         Ok(named) => named,
         Err(fault) => {
@@ -1115,6 +1117,7 @@ async fn sent_out(
     line,
     slot,
     system,
+    review,
     prompt,
     held,
     kept,
@@ -1226,13 +1229,73 @@ async fn on_road(app: &App, going: &Going, slot: Slot) -> Result<Road, String> {
   Ok(Road { model, record })
 }
 
+/// What a seat is filled with: the instructions its session is composed of, the record it carries and the
+/// capabilities it holds. A session started again after agency gave the run's slot back is filled with the
+/// same as the session it replaces, so a review's session never comes back holding the search's instructions
+/// (`docs/runner.md`, 「A seat taken again」).
+#[derive(Clone)]
+struct Seating {
+  system: String,
+  record: Value,
+  capabilities: Vec<String>,
+}
+
+impl Seating {
+  /// The run's own standing: its instructions, its record whole, and every capability it was given. The
+  /// first answer, a document sent back for its rewrite and the run's branches all go out on it.
+  fn of(road: &Road, going: &Going) -> Seating {
+    Seating {
+      system: going.system.clone(),
+      record: road.record.clone(),
+      capabilities: going.capabilities.clone(),
+    }
+  }
+
+  /// The same standing opening no branch and reading no rulebook, which is what a round, the fill and a
+  /// result asked again whole go out on.
+  fn bounded(&self) -> Seating {
+    Seating {
+      system: self.system.clone(),
+      record: round_record(&self.record),
+      capabilities: self
+        .capabilities
+        .iter()
+        .filter(|c| c.as_str() != BRANCHES && c.as_str() != RULEBOOKS)
+        .cloned()
+        .collect(),
+    }
+  }
+
+  /// A review's standing: the review's instructions, the run's record opening no branch, and the reading
+  /// capabilities the settings grant alone — the reviewer opens the pages a document cites and reads its
+  /// rulebooks, and holds nothing that files or tells.
+  fn review(app: &App, going: &Going, road: &Road) -> Seating {
+    let mut reader = Seating {
+      system: going.review.clone(),
+      record: round_record(&road.record),
+      capabilities: app
+        .settings
+        .runner
+        .capabilities
+        .iter()
+        .filter(|c| READER.contains(&c.as_str()))
+        .cloned()
+        .collect(),
+    };
+    if let Some(fields) = reader.record.as_object_mut() {
+      fields.insert("pages".into(), json!(words::runner().review.pages));
+    }
+    reader
+  }
+}
+
 /// What the run stands on in agency now (`docs/runner.md`, 「The slots' children」, 「A seat taken again」): the
 /// slot, the session bound to it, what that session was started with, and how many slots the run took again
 /// once agency gave its slot back under it.
 struct Seat {
   slot: String,
   session: Option<String>,
-  started: Option<(Value, Vec<String>)>,
+  started: Option<Seating>,
   taken_again: u32,
 }
 
@@ -1247,28 +1310,22 @@ impl Seat {
   }
 }
 
-/// A session started on the seat's slot with `record` and `capabilities`, which moves the slot's lease onto it,
-/// and the session the slot was bound to before then ended (`docs/runner.md`, 「The slots' children」).
-async fn seated(
-  app: &App,
-  going: &Going,
-  seat: &mut Seat,
-  record: &Value,
-  capabilities: &[String],
-) -> Result<String, Fault> {
+/// A session started on the seat's slot with `seating`, which moves the slot's lease onto it, and the session
+/// the slot was bound to before then ended (`docs/runner.md`, 「The slots' children」).
+async fn seated(app: &App, going: &Going, seat: &mut Seat, seating: &Seating) -> Result<String, Fault> {
   let start = Start {
     line: going.line,
     slot: &seat.slot,
-    system: &going.system,
-    record,
-    capabilities,
+    system: &seating.system,
+    record: &seating.record,
+    capabilities: &seating.capabilities,
     demand: going.demand,
   };
   let session = start_session(app, going.run, &start).await?;
   if let Some(before) = seat.session.replace(session.clone()) {
     end_session(app, going.run, &before).await;
   }
-  seat.started = Some((record.clone(), capabilities.to_vec()));
+  seat.started = Some(seating.clone());
   Ok(session)
 }
 
@@ -1278,17 +1335,15 @@ async fn seated_again(
   app: &App,
   going: &Going,
   seat: &mut Seat,
-  (record, capabilities): (&Value, &[String]),
+  seating: &Seating,
   what: &str,
 ) -> Result<String, String> {
-  let fault = match seated(app, going, seat, record, capabilities).await {
+  let fault = match seated(app, going, seat, seating).await {
     Ok(session) => return Ok(session),
     Err(fault) => fault,
   };
   match taken_again(app, going, seat).await {
-    Ok(true) => seated(app, going, seat, record, capabilities)
-      .await
-      .map_err(|fault| going.met(fault, what)),
+    Ok(true) => seated(app, going, seat, seating).await.map_err(|fault| going.met(fault, what)),
     Ok(false) => Err(going.met(fault, what)),
     Err(why) => Err(format!("{}; {why}", going.met(fault, what))),
   }
@@ -1323,7 +1378,7 @@ async fn taken_again(app: &App, going: &Going, seat: &mut Seat) -> Result<bool, 
   let row = app.store.research_run(run).map_err(|why| why.to_string())?;
   let named = Some((row.provider.as_str(), row.model.as_str()))
     .filter(|(provider, model)| !provider.is_empty() && !model.is_empty());
-  let role = app.settings.runner.role(going.line);
+  let role = app.settings.runner.role();
   let slot = take_slot(app, run, &slot_ask(&key, run, role, going.line, named))
     .await
     .map_err(|fault| going.met(fault, "agency gave the run no new slot"))?;
@@ -1337,12 +1392,6 @@ async fn taken_again(app: &App, going: &Going, seat: &mut Seat) -> Result<bool, 
   Ok(true)
 }
 
-/// The first answer's session: the run's record and its every capability, on the run's slot.
-async fn first_session(app: &App, going: &Going, road: &Road, seat: &mut Seat) -> Result<String, String> {
-  let record = (&road.record, going.capabilities.as_slice());
-  seated_again(app, going, seat, record, "agency started no session for the run").await
-}
-
 /// What a run's work came to: the result written, or an advisory the scope check judged older than the
 /// platform's age floor, which files no document and tells no one.
 enum Finished {
@@ -1352,26 +1401,49 @@ enum Finished {
 
 /// The run's work on its slot, each session started on it before the one before is ended: the scope check an
 /// advisory's deep dive gets before any research, the first answer, or the earlier result a continuing run
-/// takes as its own, then the rounds, the whole document and the narration. Answers the run's outcome.
+/// takes as its own, then the rounds, the whole document, the review and the narration. Answers the run's
+/// outcome.
 async fn carried(app: &App, going: &Going, road: &Road, seat: &mut Seat) -> Result<Finished, String> {
+  let writer = Seating::of(road, going);
   let first = match &going.continued {
     Some(earlier) => earlier.written.clone(),
     None => {
-      first_session(app, going, road, seat).await?;
+      seated_again(app, going, seat, &writer, "agency started no session for the run").await?;
       if let Some(floor) = scope_skip(app, going, seat).await {
         return Ok(Finished::Skipped(floor));
       }
       first_answer(app, going, seat).await?
     }
   };
-  if words::runner().rounds.contains_key(&going.ask.key) {
-    return Ok(Finished::Written(rounds(app, going, road, first, seat).await));
+  let result = match words::runner().rounds.get(&going.ask.key) {
+    Some(process) => rounds(app, going, &writer, process, first, seat).await?,
+    None => {
+      if seat.session.is_none() {
+        seated_again(app, going, seat, &writer, "agency started no session for the run").await?;
+      }
+      whole(app, going, seat, first).await
+    }
+  };
+  Ok(Finished::Written(finished(app, going, road, seat, &writer, result).await?))
+}
+
+/// The run's result taken to its document: the review over it, each finding sent back to the run's own
+/// standing until the review passes or its sends are spent, and the narration its script lacks. A references
+/// run is reviewed by no one and narrated by none, its dossier being read by the drawing service. Answers the
+/// document, or why it was never filed (`docs/runner.md`, 「The review」, 「The narration」).
+async fn finished(
+  app: &App,
+  going: &Going,
+  road: &Road,
+  seat: &mut Seat,
+  writer: &Seating,
+  result: String,
+) -> Result<String, String> {
+  let document = reviewed(app, going, road, seat, writer, result).await?;
+  if going.reference.is_some() {
+    return Ok(document);
   }
-  if seat.session.is_none() {
-    first_session(app, going, road, seat).await?;
-  }
-  let answer = whole(app, going, seat, first).await;
-  Ok(Finished::Written(narrated(app, going, seat, answer).await))
+  Ok(narrated(app, going, seat, &writer.bounded(), document).await)
 }
 
 /// The floor an advisory's run is judged older than before its research begins, where its scope turn answers
@@ -1389,7 +1461,7 @@ async fn scope_skip(app: &App, going: &Going, seat: &mut Seat) -> Option<String>
   let question = fill(&ask.question, &[("outside", &ask.outside), ("inside", &ask.inside)]);
   let prompt = format!("{question}\n\n## The task\n\n{}", going.question);
   let name = format!("research-{}-scope", going.run);
-  match turn(app, going, seat, &name, &prompt).await {
+  match turn(app, going, seat, &name, &prompt, Kept::Named).await {
     Ok(text) if scope_marker(&text, &ask.outside) => Some(floor.to_owned()),
     Ok(_) => None,
     Err(why) => {
@@ -1414,15 +1486,27 @@ pub fn scope_marker(text: &str, marker: &str) -> bool {
     .is_some_and(|line| line.starts_with(marker))
 }
 
+/// What a turn leaves in the ledger beside its name (`docs/store.md`, `research_runs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kept {
+  /// The run wrote its result: its text stands as what the run wrote, which a later try continues from.
+  Result,
+  /// The turn judged what the run wrote — a scope marker, a review's verdict: only its name stands, and what
+  /// the run had written stays the result.
+  Named,
+}
+
 /// One turn into the seat's session, answered once it ends however long that takes (`docs/runner.md`, 「A
 /// turn's send」): what it wrote, or why it wrote nothing. A turn answered lost is sent once more on a session
 /// started again the same way, on a slot taken anew where agency gave the run's back (「A seat taken again」).
+/// `keeps` says whether its text is what the run wrote or its judging of it.
 async fn turn(
   app: &App,
   going: &Going,
   seat: &mut Seat,
   name: &str,
   prompt: &str,
+  keeps: Kept,
 ) -> Result<String, String> {
   let title = format!("{} research {}", going.line, going.run);
   let body = turn_body(
@@ -1438,12 +1522,11 @@ async fn turn(
   let answered = match sent_turn(app, going.run, &session, &body).await {
     Ok(answered) => answered,
     Err(fault) if fault.lost && !fault.away => {
-      let Some((record, capabilities)) = seat.started.clone() else {
+      let Some(started) = seat.started.clone() else {
         return Err(going.met(fault, &what));
       };
-      let started = (&record, capabilities.as_slice());
       let session = match taken_again(app, going, seat).await {
-        Ok(_) => seated_again(app, going, seat, started, "agency started no session again").await,
+        Ok(_) => seated_again(app, going, seat, &started, "agency started no session again").await,
         Err(why) => Err(why),
       };
       let session = session.map_err(|why| format!("{}; {why}", going.met(fault.clone(), &what)))?;
@@ -1460,11 +1543,11 @@ async fn turn(
     Err(fault) => return Err(going.met(fault, &what)),
   };
   let text = written(&answered);
-  let _ = app.store.keep_research_turn(
-    going.run,
-    name,
-    Some(&text).filter(|t| !t.trim().is_empty()).map(String::as_str),
-  );
+  let wrote = (keeps == Kept::Result)
+    .then_some(&text)
+    .filter(|t| !t.trim().is_empty())
+    .map(String::as_str);
+  let _ = app.store.keep_research_turn(going.run, name, wrote);
   if text.trim().is_empty() {
     let outcome = answered["outcome"].as_str().unwrap_or("no outcome");
     return Err(format!("the turn {name} wrote nothing ({outcome})"));
@@ -1474,7 +1557,7 @@ async fn turn(
 
 async fn first_answer(app: &App, going: &Going, seat: &mut Seat) -> Result<String, String> {
   let name = format!("research-{}", going.run);
-  let answer = turn(app, going, seat, &name, &going.prompt).await;
+  let answer = turn(app, going, seat, &name, &going.prompt, Kept::Result).await;
   match &answer {
     Ok(_) => note(app, going.run, "answer", "The first answer came back."),
     Err(why) => note(app, going.run, "answer", &format!("The first answer did not come: {why}")),
@@ -1490,23 +1573,20 @@ pub fn round_prompt(question: &str, task: &str, last: &str) -> String {
 
 /// The key's rounds after the first answer, in a session of their own started on the run's slot, the session
 /// before it then ended, each asked in turn to the last; a round that does not answer leaves the last answer
-/// standing. A deep dive's whole document and its narration are asked of the same session, which the slot
-/// stays bound to until the run's end. Answers the run's result.
-async fn rounds(app: &App, going: &Going, road: &Road, first: String, seat: &mut Seat) -> String {
+/// standing. The fill and a result asked again whole go out on the same standing, which the slot stays bound
+/// to until the review takes the seat. Answers the run's result, or why the run ends without one.
+async fn rounds(
+  app: &App,
+  going: &Going,
+  writer: &Seating,
+  process: &Rounds,
+  first: String,
+  seat: &mut Seat,
+) -> Result<String, String> {
   let run = going.run;
   let runner = words::runner();
-  let Some(process) = runner.rounds.get(&going.ask.key) else {
-    return first;
-  };
-  let record = round_record(&road.record);
-  let capabilities: Vec<String> = going
-    .capabilities
-    .iter()
-    .filter(|c| c.as_str() != BRANCHES && c.as_str() != RULEBOOKS)
-    .cloned()
-    .collect();
-  let started = (&record, capabilities.as_slice());
-  match seated_again(app, going, seat, started, "agency started no session for the rounds").await {
+  let rounds = writer.bounded();
+  match seated_again(app, going, seat, &rounds, "agency started no session for the rounds").await {
     Ok(_) => {}
     Err(why) => {
       note(
@@ -1515,7 +1595,7 @@ async fn rounds(app: &App, going: &Going, road: &Road, first: String, seat: &mut
         "round",
         &format!("The rounds' session did not start, so the first answer stands: {why}"),
       );
-      return first;
+      return Ok(first);
     }
   }
   let mut last = first;
@@ -1527,7 +1607,7 @@ async fn rounds(app: &App, going: &Going, road: &Road, first: String, seat: &mut
       continue;
     };
     let prompt = round_prompt(question, &going.prompt, &last);
-    match turn(app, going, seat, &format!("research-{run}-{name}"), &prompt).await {
+    match turn(app, going, seat, &format!("research-{run}-{name}"), &prompt, Kept::Result).await {
       Ok(answer) => {
         note(app, run, "round", &format!("The round {name} answered."));
         let _ = app.store.keep_round_answered(run, name);
@@ -1546,26 +1626,20 @@ async fn rounds(app: &App, going: &Going, road: &Road, first: String, seat: &mut
   let last = if going.reference.is_some() {
     last
   } else {
-    filled(app, going, (&record, capabilities.as_slice()), seat, last).await
+    filled(app, going, &rounds, seat, last).await
   };
   let last = whole(app, going, seat, last).await;
   if going.reference.is_some() {
-    return reference_whole(app, going, seat, last).await;
+    return Ok(reference_whole(app, going, seat, last).await);
   }
-  narrated(app, going, seat, last).await
+  Ok(last)
 }
 
 /// A search's result checked for what it left unfilled (`docs/runner.md`, 「The fill」): where it carries product
 /// entries and leaves cells `unchecked`, rows without their product's page or no picture, a session of its own
 /// on the run's slot, with the fill's page budget, is asked to fill them, again while each answer leaves fewer,
 /// at most the fill's rounds; the answer leaving the fewest is the result.
-async fn filled(
-  app: &App,
-  going: &Going,
-  (record, capabilities): (&Value, &[String]),
-  seat: &mut Seat,
-  result: String,
-) -> String {
+async fn filled(app: &App, going: &Going, rounds: &Seating, seat: &mut Seat, result: String) -> String {
   let run = going.run;
   let ask = &words::runner().fill;
   let mut best = result;
@@ -1573,8 +1647,8 @@ async fn filled(
   if gaps.is_empty() {
     return best;
   }
-  let mut fill_record = record.clone();
-  if let Some(fields) = fill_record.as_object_mut() {
+  let mut filler = rounds.clone();
+  if let Some(fields) = filler.record.as_object_mut() {
     fields.insert("pages".into(), json!(ask.pages));
   }
   for asked in 1..=ask.rounds {
@@ -1589,8 +1663,7 @@ async fn filled(
       ),
     );
     if let Err(why) =
-      seated_again(app, going, seat, (&fill_record, capabilities), "agency started no session for the fill")
-        .await
+      seated_again(app, going, seat, &filler, "agency started no session for the fill").await
     {
       note(
         app,
@@ -1602,13 +1675,14 @@ async fn filled(
     }
     let question = fill(&ask.question, &[("gaps", &gaps.join("; "))]);
     let prompt = round_prompt(&question, &going.prompt, &best);
-    let answer = match turn(app, going, seat, &format!("research-{run}-fill-{asked}"), &prompt).await {
-      Ok(answer) => answer,
-      Err(why) => {
-        note(app, run, "fill", &format!("The fill did not answer, so the result stands: {why}"));
-        break;
-      }
-    };
+    let answer =
+      match turn(app, going, seat, &format!("research-{run}-fill-{asked}"), &prompt, Kept::Result).await {
+        Ok(answer) => answer,
+        Err(why) => {
+          note(app, run, "fill", &format!("The fill did not answer, so the result stands: {why}"));
+          break;
+        }
+      };
     let left = crate::fill::gaps(&answer);
     if left.len() >= gaps.len() {
       note(
@@ -1653,7 +1727,7 @@ async fn reference_whole(app: &App, going: &Going, seat: &mut Seat, result: Stri
   let question = fill(&words::runner().references.whole, &[("problems", &problems)]);
   let prompt = round_prompt(&question, &going.prompt, &result);
   let name = format!("research-{run}-whole");
-  match turn(app, going, seat, &name, &prompt).await {
+  match turn(app, going, seat, &name, &prompt, Kept::Result).await {
     Ok(text) => {
       note(app, run, "whole", "The whole dossier was asked again and came back.");
       text
@@ -1680,14 +1754,20 @@ pub fn narration_script(text: &str) -> String {
 }
 
 /// A run's result with its narration (`docs/runner.md`, 「The narration」): where it carries no `LISTEN:`
-/// script, `session` is asked one more turn for the narration alone, and its text set after the result as
-/// the script and kept as what the run wrote. A result that has its script, or a turn that writes none,
-/// leaves the result as it stands.
-async fn narrated(app: &App, going: &Going, seat: &mut Seat, result: String) -> String {
+/// script, a session of the standing `writer` names is asked one more turn for the narration alone, and its
+/// text set after the result as the script and kept as what the run wrote. A result that has its script, or a
+/// turn that writes none, leaves the result as it stands.
+async fn narrated(app: &App, going: &Going, seat: &mut Seat, writer: &Seating, result: String) -> String {
   let run = going.run;
   let drawn = document::draw(&result, words::search_document(document::language_of(&going.ask.query)));
   if drawn.narration.is_some() {
     return result;
+  }
+  // The narration is the document writer's own work, and the review's session stood on the seat before it.
+  if let Err(why) =
+    seated_again(app, going, seat, writer, "agency started no session for the narration").await
+  {
+    note(app, run, "narration", &format!("The narration's session did not start: {why}"));
   }
   let prompt = match narration_prompt(&going.prompt, &result) {
     Ok(prompt) => prompt,
@@ -1697,7 +1777,8 @@ async fn narrated(app: &App, going: &Going, seat: &mut Seat, result: String) -> 
     }
   };
   let name = format!("research-{run}-narration");
-  let script = match turn(app, going, seat, &name, &prompt).await {
+  // A script alone is not the run's result: what the ledger keeps is set below, the script after the document.
+  let script = match turn(app, going, seat, &name, &prompt, Kept::Named).await {
     Ok(text) => narration_script(&text),
     Err(why) => {
       note(app, run, "narration", &format!("The narration did not come: {why}"));
@@ -1717,25 +1798,111 @@ async fn narrated(app: &App, going: &Going, seat: &mut Seat, result: String) -> 
   whole
 }
 
-/// The instructions a deep dive's review session is started with: the deep-dive rulebook's section on the
-/// review, and the rulebook against destroying the system.
+/// The instructions a review session is started with: the search-kinds rulebook's section on the shape of a
+/// body, which is the shape the document is judged against, and the rulebook against destroying the system.
 pub fn review_instructions() -> Result<String, String> {
   let ask = &words::runner().review;
   let rule = rulebook_sections(&ask.rulebook, std::slice::from_ref(&ask.section))?;
   Ok(format!("{rule}\n\n{}", guard()))
 }
 
-/// The prompt a deep dive's review is asked with: the review question, then the finished page.
-pub fn review_prompt(page: &str) -> String {
-  format!("{}\n\n{page}", words::runner().review.question)
+/// The prompt a document is reviewed with: the review question, the task the run was asked with, and the
+/// document as it stands.
+pub fn review_prompt(task: &str, document: &str) -> String {
+  format!(
+    "{}\n\n## The task it was asked with\n\n{task}\n\n## The document under review\n\n{document}",
+    words::runner().review.question
+  )
 }
 
-/// One review of a run's finished page (`docs/runner.md`, 「The review」): what the closed run still holds of
+/// The prompt a document the review sent back is rewritten with: the rewrite question with the findings set
+/// in, the task as the run was given it, and the document as the review left it.
+pub fn rewrite_prompt(findings: &str, task: &str, document: &str) -> String {
+  let question = fill(&words::runner().review.rewrite, &[("findings", findings)]);
+  round_prompt(&question, task, document)
+}
+
+/// A run's document reviewed (`docs/runner.md`, 「The review」): the run's own slot carries the review's
+/// session, whose answer is `PASS` or the faults that send the document back. Each finding sends the whole
+/// document to a session of the run's own standing for a whole rewrite, at most `[review]` `sends` times;
+/// once those are spent the run ends with the faults its review still names, and nothing is filed. A
+/// references run is read by the drawing service and reviewed by no one. Answers the document to file, or why
+/// there is none.
+async fn reviewed(
+  app: &App,
+  going: &Going,
+  road: &Road,
+  seat: &mut Seat,
+  writer: &Seating,
+  result: String,
+) -> Result<String, String> {
+  if going.reference.is_some() {
+    return Ok(result);
+  }
+  let (run, sends) = (going.run, words::runner().review.sends);
+  let reader = Seating::review(app, going, road);
+  let mut document = result;
+  let mut ask = 0;
+  loop {
+    ask += 1;
+    seated_again(app, going, seat, &reader, "agency started no session for the review").await?;
+    let name = format!("research-{run}-review-{ask}");
+    let answer =
+      turn(app, going, seat, &name, &review_prompt(&going.prompt, &document), Kept::Named).await?;
+    let found = match review::read(&answer) {
+      review::Answer::Pass => {
+        note(app, run, "review", &format!("The review passed the document, on its ask {ask}."));
+        return Ok(document);
+      }
+      review::Answer::Unread => {
+        note(app, run, "review", "The review wrote neither PASS nor a finding, so it names no fault.");
+        return Ok(document);
+      }
+      review::Answer::Findings(found) => found,
+    };
+    let said = review::list(&found);
+    if ask > sends {
+      let left: String = said.chars().take(1500).collect();
+      return Err(format!("the review still names faults after {sends} rewrites: {left}"));
+    }
+    note(app, run, "review", &format!("The review sent the document back, {said}"));
+    seated_again(app, going, seat, writer, "agency started no session for the rewrite").await?;
+    let rewrite = format!("research-{run}-rewrite-{ask}");
+    let rewritten = turn(
+      app,
+      going,
+      seat,
+      &rewrite,
+      &rewrite_prompt(&said, &going.prompt, &document),
+      Kept::Result,
+    )
+    .await?;
+    document = whole(app, going, seat, rewritten).await;
+    if let Err(why) = app.store.keep_research_written(run, &document) {
+      eprintln!("bmo-research: research {run}'s rewritten result was not kept: {why}");
+    }
+  }
+}
+
+/// The instructions a deep dive's page-check session is started with: the deep-dive rulebook's section on the
+/// review of a page, and the rulebook against destroying the system.
+pub fn check_instructions() -> Result<String, String> {
+  let ask = &words::runner().check;
+  let rule = rulebook_sections(&ask.rulebook, std::slice::from_ref(&ask.section))?;
+  Ok(format!("{rule}\n\n{}", guard()))
+}
+
+/// The prompt a deep dive's page check is asked with: the check question, then the finished page.
+pub fn check_prompt(page: &str) -> String {
+  format!("{}\n\n{page}", words::runner().check.question)
+}
+
+/// One check of a run's finished page (`docs/runner.md`, 「The page check」): what the closed run still holds of
 /// agency given back by its owner first, then a slot of the run's role on the run's road and, once it is let
 /// in, a session of its own, both held under the run, the slot waited on for its place however long that
 /// takes, one turn asked with `prompt` and waited on until it ends, the session ended and the slot given back.
 /// Answers what the turn wrote, or why it wrote nothing.
-pub async fn review(app: &App, run: i64, prompt: &str) -> Result<String, String> {
+pub async fn check(app: &App, run: i64, prompt: &str) -> Result<String, String> {
   let row = app.store.research_run(run).map_err(|why| why.to_string())?;
   // An earlier ask whose admission or give-back was lost stands in the role's line until it is given back.
   app
@@ -1743,26 +1910,26 @@ pub async fn review(app: &App, run: i64, prompt: &str) -> Result<String, String>
     .release_owner(&format!("research:{run}"))
     .await
     .map_err(|fault| format!("what the run still held of agency was not given back: {fault}"))?;
-  let line = line_of(&row.key);
-  let role = app.settings.runner.role(line);
-  let system = review_instructions()?;
+  let line = LINE;
+  let role = app.settings.runner.role();
+  let system = check_instructions()?;
   // A key is spent once its request is given back, and a stop stands over a turn's name until it is taken
   // back, so each ask goes under a count of its own: its slot's key and its turn's name alike.
   let ask = app
     .store
-    .count_review_ask(run)
-    .map_err(|why| format!("the review's ask was not counted: {why}"))?;
+    .count_check_ask(run)
+    .map_err(|why| format!("the page check's ask was not counted: {why}"))?;
   let named = Some((row.provider.as_str(), row.model.as_str()))
     .filter(|(provider, model)| !provider.is_empty() && !model.is_empty());
-  let asked = slot_ask(&format!("research:{run}:review:{ask}"), run, role, line, named);
+  let asked = slot_ask(&format!("research:{run}:check:{ask}"), run, role, line, named);
   let mut slot = take_slot(app, run, &asked)
     .await
-    .map_err(|fault| format!("agency gave the review no slot: {fault}"))?;
+    .map_err(|fault| format!("agency gave the page check no slot: {fault}"))?;
   let mut session = None;
   let answered = async {
     while !slot.admitted() {
       if slot.ended() {
-        return Err(slot.given_back("the review's slot request"));
+        return Err(slot.given_back("the page check's slot request"));
       }
       tokio::time::sleep(LOOK_EVERY).await;
       let said = app
@@ -1771,7 +1938,7 @@ pub async fn review(app: &App, run: i64, prompt: &str) -> Result<String, String>
         .await;
       match said {
         Ok(said) => slot = slot.admission(&said),
-        Err(fault) => return Err(format!("the review's slot could not be let in: {fault}")),
+        Err(fault) => return Err(format!("the page check's slot could not be let in: {fault}")),
       }
     }
     let start = Start {
@@ -1784,10 +1951,10 @@ pub async fn review(app: &App, run: i64, prompt: &str) -> Result<String, String>
     };
     let started = start_session(app, run, &start)
       .await
-      .map_err(|fault| format!("agency started no session for the review: {fault}"))?;
+      .map_err(|fault| format!("agency started no session for the page check: {fault}"))?;
     let started: &str = session.insert(started);
-    let name = format!("research-{run}-review-{ask}");
-    let title = format!("{line} research {run} review");
+    let name = format!("research-{run}-check-{ask}");
+    let title = format!("{line} research {run} page check");
     let body = turn_body(
       prompt,
       &Turn {
@@ -1851,7 +2018,7 @@ async fn whole(app: &App, going: &Going, seat: &mut Seat, result: String) -> Str
   );
   let prompt = whole_prompt(&short, &going.prompt, &result);
   let name = format!("research-{run}-whole");
-  match turn(app, going, seat, &name, &prompt).await {
+  match turn(app, going, seat, &name, &prompt, Kept::Result).await {
     Ok(text) => {
       note(app, run, "whole", "The whole document was asked again and came back.");
       text

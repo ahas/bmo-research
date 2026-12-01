@@ -534,7 +534,7 @@ async fn a_result_with_no_narration_asks_its_session_for_one_before_it_is_filed(
     .iter()
     .rposition(|a| {
       a.path.ends_with("/turns")
-        && !a.body["name"].as_str().is_some_and(|name| name.starts_with("research-1-review"))
+        && !a.body["name"].as_str().is_some_and(|name| name.starts_with("research-1-check"))
     })
     .unwrap();
   assert_eq!(turns[last].body["name"], "research-1-narration", "it is the session's last turn");
@@ -615,11 +615,11 @@ async fn a_report_waits_while_a_narration_is_pending_and_is_told_once_it_is_atta
     (ItemState::Finishing, vec!["ko".to_string(), "en".to_string()])
   );
   assert!(waiting.narrations.is_empty());
-  assert_eq!(waiting.pending, ["narration-ko", "narration-en", "review"]);
+  assert_eq!(waiting.pending, ["narration-ko", "narration-en", "check"]);
   let marked = ground.label_sets(501);
   assert_eq!(
     (marked.last().unwrap()["pending"].as_str(), marked.last().unwrap()["category"].as_str()),
-    (Some("narration-ko,narration-en,review"), Some("manual")),
+    (Some("narration-ko,narration-en,check"), Some("manual")),
     "the archive marks the page in progress with what it lacks"
   );
   assert!(waiting.pending_retry_at.is_some(), "the narrations are asked again");
@@ -629,7 +629,7 @@ async fn a_report_waits_while_a_narration_is_pending_and_is_told_once_it_is_atta
   let waits = logged(&ground, "filed");
   assert!(
     waits.iter().any(
-      |text| text.contains("waits") && text.contains("the ko narration, the en narration and its review")
+      |text| text.contains("waits") && text.contains("the ko narration, the en narration and its check")
     ),
     "the run's log says what the report waits on: {waits:?}"
   );
@@ -746,7 +746,7 @@ async fn a_narration_goes_to_the_voice_as_its_written_words_and_a_refusal_leaves
   assert!(ground.world.lock().unwrap().attachments.is_empty());
   let waiting = ground.app.store.item(item.id).unwrap();
   assert_eq!(waiting.state, ItemState::Finishing);
-  assert_eq!(waiting.pending, ["narration-ko", "narration-en", "review"]);
+  assert_eq!(waiting.pending, ["narration-ko", "narration-en", "check"]);
   let narrated = logged(&ground, "narration");
   assert!(
     narrated
@@ -785,7 +785,7 @@ async fn a_missing_english_sound_is_logged_and_retried_on_the_retry_wait() {
   assert_eq!(waiting.narrations, ["ko"]);
   assert_eq!(
     (waiting.state, waiting.pending.clone()),
-    (ItemState::Finishing, vec!["narration-en".to_string(), "review".to_string()])
+    (ItemState::Finishing, vec!["narration-en".to_string(), "check".to_string()])
   );
   let state = page_of(&ground, item.id);
   assert_eq!(state.narration_tries, 1);
@@ -1531,8 +1531,8 @@ async fn a_korean_side_no_road_carries_holds_the_report_until_a_retry_draws_it_i
   );
   assert_eq!(
     pending.pending,
-    ["korean", "review"],
-    "a result with no script waits for no narration, and its review waits for the Korean side"
+    ["korean", "check"],
+    "a result with no script waits for no narration, and its check waits for the Korean side"
   );
   let state = page_of(&ground, item.id);
   assert_eq!(state.translation_tries, 1);
@@ -2392,9 +2392,9 @@ async fn a_finishing_item_whose_document_is_gone_waits_for_a_try_of_its_own() {
   assert!(ground.app.store.pages_due(i64::MAX).unwrap().is_empty(), "the page is not asked again");
 }
 
-/// The review turns agency was sent for research run `run`.
-fn review_turns(ground: &Ground, run: i64) -> Vec<Value> {
-  let stem = format!("research-{run}-review");
+/// The page-check turns agency was sent for research run `run`.
+fn check_turns(ground: &Ground, run: i64) -> Vec<Value> {
+  let stem = format!("research-{run}-check");
   ground
     .asked("agency")
     .into_iter()
@@ -2413,7 +2413,7 @@ fn plan_heading() -> String {
 }
 
 #[tokio::test]
-async fn a_whole_page_is_reviewed_once_on_a_slot_of_its_own_and_its_report_told_once_it_passes() {
+async fn a_whole_page_is_checked_once_on_a_slot_of_its_own_and_its_report_told_once_it_passes() {
   let ground = support::ground(|_| {}).await;
   give_owner_room(&ground.app).await;
   let item = ground
@@ -2425,10 +2425,10 @@ async fn a_whole_page_is_reviewed_once_on_a_slot_of_its_own_and_its_report_told_
 
   settle(&ground).await;
 
-  let slots = ground.review_slots();
-  assert_eq!(slots.len(), 1, "one review");
+  let slots = ground.check_slots();
+  assert_eq!(slots.len(), 1, "one page check");
   for (field, value) in [
-    ("requestKey", "research:1:review:1"),
+    ("requestKey", "research:1:check:1"),
     ("owner", "research:1"),
     ("role", "voyager"),
     ("source", "search"),
@@ -2444,32 +2444,35 @@ async fn a_whole_page_is_reviewed_once_on_a_slot_of_its_own_and_its_report_told_
     .collect();
   let session = &sessions.last().unwrap().body;
   let system = session["systemPrompt"].as_str().unwrap();
-  assert!(system.contains("## The review"), "the review's rules are its instructions: {system}");
-  assert_eq!(session["toolsAllowed"], serde_json::json!([]), "the review reads no tool");
-  assert!(session.get("demandId").is_none(), "agency asks the review's card");
+  assert!(
+    system.contains("## The review"),
+    "the page check's rules are its instructions: {system}"
+  );
+  assert_eq!(session["toolsAllowed"], serde_json::json!([]), "the page check reads no tool");
+  assert!(session.get("demandId").is_none(), "agency asks the page check's card");
   assert_eq!(session["scope"], "role");
-  assert!(session.get("role").is_none(), "the review's session runs as its slot's role");
+  assert!(session.get("role").is_none(), "the check's session runs as its slot's role");
   let moved = ground.asked_path("agency", "PATCH", "/slot-requests/");
   assert!(moved.iter().all(|a| a.body["state"] != "bound"), "this unit binds no slot: {moved:?}");
-  let review_slot = ground
+  let check_slot = ground
     .world
     .lock()
     .unwrap()
     .slot_keys
     .iter()
-    .find(|(key, _)| key.contains(":review:"))
+    .find(|(key, _)| key.contains(":check:"))
     .map(|(_, (token, _))| Value::String(token.clone()));
   assert_eq!(
-    review_slot,
+    check_slot,
     Some(session["slot"].clone()),
-    "the review's session runs on the review's own slot"
+    "the check's session runs on the check's own slot"
   );
-  let asked = review_turns(&ground, 1);
+  let asked = check_turns(&ground, 1);
   assert_eq!(asked.len(), 1);
   let prompt = asked[0]["prompt"].as_str().unwrap();
-  let review = &words::runner().review;
-  assert!(prompt.starts_with(&review.question), "{prompt}");
-  for part in [&review.english, &review.korean, &review.english_narration, &review.korean_narration] {
+  let check = &words::runner().check;
+  assert!(prompt.starts_with(&check.question), "{prompt}");
+  for part in [&check.english, &check.korean, &check.english_narration, &check.korean_narration] {
     assert!(prompt.contains(&format!("==== {part} ====")), "{part} is handed: {prompt}");
   }
   assert!(
@@ -2480,24 +2483,24 @@ async fn a_whole_page_is_reviewed_once_on_a_slot_of_its_own_and_its_report_told_
     prompt.contains(SCRIPT) && prompt.contains(&translated(SCRIPT)),
     "both narrations: {prompt}"
   );
-  assert!(logged(&ground, "review").iter().any(|text| text == "The review passed the page."));
+  assert!(logged(&ground, "check").iter().any(|text| text == "The page check passed the page."));
   let told = ground.app.store.item(item.id).unwrap();
   assert_eq!((told.state, told.pending.clone()), (ItemState::Fit, Vec::<String>::new()));
-  assert_eq!(orders(&ground).len(), 1, "told after the review");
+  assert_eq!(orders(&ground).len(), 1, "told after the page check");
   let asked = ground.world.lock().unwrap().asked.clone();
-  let reviewed = asked
+  let checked = asked
     .iter()
-    .position(|a| a.body["name"].as_str().is_some_and(|name| name.starts_with("research-1-review")));
+    .position(|a| a.body["name"].as_str().is_some_and(|name| name.starts_with("research-1-check")));
   let told = asked.iter().position(|a| a.unit == "receiver" && a.path == "/instructions");
-  assert!(reviewed.is_some() && reviewed < told, "the review comes before the report");
+  assert!(checked.is_some() && checked < told, "the page check comes before the report");
   assert_eq!(ground.rewrites(501).len(), 1, "a page that passes is not drawn again");
 
   settle(&ground).await;
-  assert_eq!(review_turns(&ground, 1).len(), 1, "the page is reviewed once");
+  assert_eq!(check_turns(&ground, 1).len(), 1, "the page is checked once");
 }
 
 #[tokio::test]
-async fn a_review_s_english_fix_redraws_that_section_alone_and_translates_only_its_rewrite() {
+async fn a_page_check_s_english_fix_redraws_that_section_alone_and_translates_only_its_rewrite() {
   let ground = support::ground(|_| {}).await;
   give_owner_room(&ground.app).await;
   let item = ground
@@ -2507,7 +2510,7 @@ async fn a_review_s_english_fix_redraws_that_section_alone_and_translates_only_i
     .unwrap();
   file(&ground, 1, 501, manual_document());
   let rewrite = format!("## {}\n\n- re-measure at 38.6 tokens/s on n3", plan_heading());
-  ground.world.lock().unwrap().review = Some(format!(
+  ground.world.lock().unwrap().check = Some(format!(
     "FIX: en {}\nWHY: The figure differs from its source.\n{rewrite}\n",
     plan_heading()
   ));
@@ -2533,13 +2536,13 @@ async fn a_review_s_english_fix_redraws_that_section_alone_and_translates_only_i
   let item = ground.app.store.item(item.id).unwrap();
   assert_eq!((item.state, item.pending.clone()), (ItemState::Fit, Vec::<String>::new()));
   assert_eq!(orders(&ground).len(), 1);
-  let review = ground.app.store.review(501).unwrap().unwrap();
-  assert_eq!(review.applied, [0]);
-  assert!(logged(&ground, "review").iter().any(|text| text.starts_with("The English section")));
+  let check = ground.app.store.check(501).unwrap().unwrap();
+  assert_eq!(check.applied, [0]);
+  assert!(logged(&ground, "check").iter().any(|text| text.starts_with("The English section")));
 }
 
 #[tokio::test]
-async fn a_review_s_korean_fix_keeps_the_reviewer_s_korean_and_asks_no_translation() {
+async fn a_page_check_s_korean_fix_keeps_the_checker_s_korean_and_asks_no_translation() {
   let ground = support::ground(|_| {}).await;
   give_owner_room(&ground.app).await;
   ground
@@ -2549,7 +2552,7 @@ async fn a_review_s_korean_fix_keeps_the_reviewer_s_korean_and_asks_no_translati
     .unwrap();
   file(&ground, 1, 501, manual_document());
   let rewrite = format!("## {KO}{}\n\n{KO}- re-measured by hand", plan_heading());
-  ground.world.lock().unwrap().review =
+  ground.world.lock().unwrap().check =
     Some(format!("FIX: ko {}\nWHY: It reads as machine output.\n{rewrite}\n", plan_heading()));
 
   settle(&ground).await;
@@ -2569,7 +2572,7 @@ async fn a_review_s_korean_fix_keeps_the_reviewer_s_korean_and_asks_no_translati
 }
 
 #[tokio::test]
-async fn a_review_s_narration_fix_makes_that_sound_again_under_the_review_s_name() {
+async fn a_page_check_s_narration_fix_makes_that_sound_again_under_the_check_s_name() {
   let ground = support::ground(|_| {}).await;
   give_owner_room(&ground.app).await;
   let item = ground
@@ -2579,7 +2582,7 @@ async fn a_review_s_narration_fix_makes_that_sound_again_under_the_review_s_name
     .unwrap();
   file(&ground, 1, 501, narrated(manual_document()));
   let words = format!("{KO}Thing-7B fits one card.");
-  ground.world.lock().unwrap().review =
+  ground.world.lock().unwrap().check =
     Some(format!("FIX: narration-ko\nWHY: It reads as machine output.\n{words}\n"));
 
   settle(&ground).await;
@@ -2596,7 +2599,7 @@ async fn a_review_s_narration_fix_makes_that_sound_again_under_the_review_s_name
   assert!(
     html.contains("attachment:narration-reviewed-ko.ogg") && html.contains("attachment:narration-en.ogg")
   );
-  assert!(!html.contains("attachment:narration-ko.ogg"), "the band plays the review's sound");
+  assert!(!html.contains("attachment:narration-ko.ogg"), "the band plays the check's sound");
   assert_eq!(ground.app.store.page_text(501, "narration-ko").unwrap(), Some(words));
   let told = ground.app.store.item(item.id).unwrap();
   assert_eq!(
@@ -2607,7 +2610,7 @@ async fn a_review_s_narration_fix_makes_that_sound_again_under_the_review_s_name
 }
 
 #[tokio::test]
-async fn a_review_that_does_not_answer_holds_the_report_and_is_asked_again_on_the_retry_wait() {
+async fn a_page_check_that_does_not_answer_holds_the_report_and_is_asked_again_on_the_retry_wait() {
   let ground = support::ground(|s| s.retry_minutes = 0).await;
   give_owner_room(&ground.app).await;
   let item = ground
@@ -2616,27 +2619,31 @@ async fn a_review_that_does_not_answer_holds_the_report_and_is_asked_again_on_th
     .ask("it", "example.org/thing", "Thing-7B", "https://example.org/thing", Shape::Manual)
     .unwrap();
   file(&ground, 1, 501, manual_document());
-  ground.world.lock().unwrap().review_failing = true;
+  ground.world.lock().unwrap().check_failing = true;
 
   settle(&ground).await;
 
   let waiting = ground.app.store.item(item.id).unwrap();
   assert_eq!(
     (waiting.state, waiting.pending.clone()),
-    (ItemState::Finishing, vec!["review".to_string()])
+    (ItemState::Finishing, vec!["check".to_string()])
   );
-  assert!(orders(&ground).is_empty(), "nobody is told before the review");
-  assert!(logged(&ground, "review").iter().any(|text| text.starts_with("The review is pending:")));
+  assert!(orders(&ground).is_empty(), "nobody is told before the page check");
+  assert!(
+    logged(&ground, "check")
+      .iter()
+      .any(|text| text.starts_with("The page check is pending:"))
+  );
   let asked = translations(&ground).len();
 
-  ground.world.lock().unwrap().review_failing = false;
+  ground.world.lock().unwrap().check_failing = false;
   settle(&ground).await;
 
-  let turns = review_turns(&ground, 1);
+  let turns = check_turns(&ground, 1);
   assert_eq!(turns.len(), 2);
-  assert_eq!(turns[0]["name"], "research-1-review-1", "each ask runs under a name of its own");
+  assert_eq!(turns[0]["name"], "research-1-check-1", "each ask runs under a name of its own");
   assert_eq!(
-    turns[1]["name"], "research-1-review-2",
+    turns[1]["name"], "research-1-check-2",
     "a stop over an earlier name cannot refuse this one"
   );
   assert_eq!(translations(&ground).len(), asked, "the Korean side is not asked again");
@@ -2644,17 +2651,17 @@ async fn a_review_that_does_not_answer_holds_the_report_and_is_asked_again_on_th
   assert_eq!(orders(&ground).len(), 1);
 }
 
-/// The request keys a page's review slots were asked under, in the order they were asked.
-fn review_keys(ground: &Ground) -> Vec<String> {
+/// The request keys a page's check slots were asked under, in the order they were asked.
+fn check_keys(ground: &Ground) -> Vec<String> {
   ground
-    .review_slots()
+    .check_slots()
     .iter()
     .map(|b| b["requestKey"].as_str().unwrap_or_default().to_string())
     .collect()
 }
 
 #[tokio::test]
-async fn a_review_whose_first_slot_was_given_back_asks_again_under_a_fresh_key_and_gets_a_slot() {
+async fn a_page_check_whose_first_slot_was_given_back_asks_again_under_a_fresh_key_and_gets_a_slot() {
   let ground = support::ground(|s| s.retry_minutes = 0).await;
   give_owner_room(&ground.app).await;
   let item = ground
@@ -2663,25 +2670,25 @@ async fn a_review_whose_first_slot_was_given_back_asks_again_under_a_fresh_key_a
     .ask("it", "example.org/thing", "Thing-7B", "https://example.org/thing", Shape::Manual)
     .unwrap();
   file(&ground, 1, 501, manual_document());
-  ground.world.lock().unwrap().review_failing = true;
+  ground.world.lock().unwrap().check_failing = true;
 
   settle(&ground).await;
-  assert_eq!(ground.app.store.item(item.id).unwrap().pending, ["review"]);
-  ground.world.lock().unwrap().review_failing = false;
+  assert_eq!(ground.app.store.item(item.id).unwrap().pending, ["check"]);
+  ground.world.lock().unwrap().check_failing = false;
   settle(&ground).await;
 
-  assert_eq!(review_keys(&ground), ["research:1:review:1", "research:1:review:2"]);
+  assert_eq!(check_keys(&ground), ["research:1:check:1", "research:1:check:2"]);
   assert!(
-    !logged(&ground, "review").iter().any(|text| text.contains("already finished")),
+    !logged(&ground, "check").iter().any(|text| text.contains("already finished")),
     "no ask goes under a key agency gave back"
   );
-  assert_eq!(review_turns(&ground, 1).len(), 2, "the review asked again got a slot and its turn");
+  assert_eq!(check_turns(&ground, 1).len(), 2, "the check asked again got a slot and its turn");
   assert_eq!(ground.app.store.item(item.id).unwrap().state, ItemState::Fit);
   assert_eq!(orders(&ground).len(), 1);
 }
 
 #[tokio::test]
-async fn a_review_cut_by_a_restart_asks_again_under_a_fresh_key_and_gets_a_slot() {
+async fn a_page_check_cut_by_a_restart_asks_again_under_a_fresh_key_and_gets_a_slot() {
   let ground = support::ground(|s| s.retry_minutes = 0).await;
   give_owner_room(&ground.app).await;
   let item = ground
@@ -2690,14 +2697,14 @@ async fn a_review_cut_by_a_restart_asks_again_under_a_fresh_key_and_gets_a_slot(
     .ask("it", "example.org/thing", "Thing-7B", "https://example.org/thing", Shape::Manual)
     .unwrap();
   file(&ground, 1, 501, manual_document());
-  ground.world.lock().unwrap().review_holding = true;
+  ground.world.lock().unwrap().check_holding = true;
 
   let started = tick(&ground.app).await;
-  until("the review's turn", || !review_turns(&ground, 1).is_empty()).await;
+  until("the check's turn", || !check_turns(&ground, 1).is_empty()).await;
   for handle in &started {
     handle.abort();
   }
-  ground.world.lock().unwrap().review_holding = false;
+  ground.world.lock().unwrap().check_holding = false;
   let next = restarted(&ground);
   research_server::runner::sweep(&next).await;
   {
@@ -2705,19 +2712,19 @@ async fn a_review_cut_by_a_restart_asks_again_under_a_fresh_key_and_gets_a_slot(
     assert_eq!(
       world.owners_released,
       ["research:1", "research:places", "research:1"],
-      "the review's ask gives back what its run held before it, and the restart gives back every place and \
-       the review's slot by their owners"
+      "the check's ask gives back what its run held before it, and the restart gives back every place and \
+       the check's slot by their owners"
     );
-    let review = world.slot_keys["research:1:review:1"].0.clone();
-    assert_eq!(world.given_back[&review].1, "owner");
+    let held = world.slot_keys["research:1:check:1"].0.clone();
+    assert_eq!(world.given_back[&held].1, "owner");
   }
-  assert!(next.store.closed_holds().unwrap().is_empty(), "nothing of the review is kept held");
+  assert!(next.store.closed_holds().unwrap().is_empty(), "nothing of the page check is kept held");
   for handle in tick(&next).await {
     handle.await.unwrap();
   }
 
-  assert_eq!(review_keys(&ground), ["research:1:review:1", "research:1:review:2"]);
-  assert_eq!(review_turns(&ground, 1).len(), 2, "the review asked again got a slot and its turn");
+  assert_eq!(check_keys(&ground), ["research:1:check:1", "research:1:check:2"]);
+  assert_eq!(check_turns(&ground, 1).len(), 2, "the check asked again got a slot and its turn");
   assert_eq!(next.store.item(item.id).unwrap().state, ItemState::Fit);
   assert_eq!(orders(&ground).len(), 1);
 }
@@ -2792,8 +2799,9 @@ async fn a_try_asked_again_continues_from_what_the_run_before_it_wrote() {
     .filter(|a| a.body["toolsAllowed"].as_array().is_some_and(|tools| !tools.is_empty()))
     .count();
   assert_eq!(
-    sessions, 1,
-    "the run's slot carries the rounds' session alone: no session is started for a first turn it does not ask"
+    sessions, 3,
+    "the rounds' session, the review's and the narration's: no session is started for a first turn it does not \
+     ask"
   );
   for round in &words::runner().rounds["search:exhaustive"].rounds {
     assert!(ground.turns_named(&format!("research-2-{round}")).is_empty(), "run 1 answered {round}");

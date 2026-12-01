@@ -184,12 +184,11 @@ impl Engine {
   }
 }
 
-/// The roles the runner's runs hold, by their line, and what a run's session record keeps.
+/// The role the runner's runs hold, and what a run's session record keeps.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Runner {
   pub search_role: String,
-  pub browse_role: String,
   pub capabilities: Vec<String>,
   /// The folder the skills a run is composed of are read from; empty reads the `prompts/skills` folder the
   /// deployment places in the release the executable stands in (`docs/runner.md`, 「The line's instructions」).
@@ -197,9 +196,9 @@ pub struct Runner {
 }
 
 impl Runner {
-  /// The role a run on the line holds: its own slot's and its review's.
-  pub fn role(&self, line: &str) -> &str {
-    if line == "browse" { &self.browse_role } else { &self.search_role }
+  /// The role a run holds: its own slot's, its branches' and its page check's.
+  pub fn role(&self) -> &str {
+    &self.search_role
   }
 }
 
@@ -207,7 +206,6 @@ impl Default for Runner {
   fn default() -> Self {
     Runner {
       search_role: "voyager".into(),
-      browse_role: "seeker".into(),
       capabilities: ["room.chat", "room.tools", "web.read", "web.sites", "web.branches", "web.rulebooks"]
         .map(String::from)
         .to_vec(),
@@ -254,7 +252,6 @@ impl Default for ResearchDefaults {
         ("search:basic".to_string(), key(0, Some(3), None)),
         ("search:thorough".to_string(), key(2, Some(8), Some(4))),
         ("search:exhaustive".to_string(), key(5, Some(20), Some(6))),
-        ("browse".to_string(), key(0, None, None)),
         ("references".to_string(), key(0, Some(30), None)),
       ]),
     }

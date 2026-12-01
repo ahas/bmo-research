@@ -178,12 +178,17 @@ pub struct World {
   pub scope: Option<String>,
   /// What a deep dive's whole-document turn writes; none writes the run's result again.
   pub whole: Option<String>,
-  /// What a deep dive's review turn writes; none writes `PASS`.
-  pub review: Option<String>,
-  /// While set, a review turn writes nothing.
-  pub review_failing: bool,
-  /// While set, a review turn waits.
-  pub review_holding: bool,
+  /// What each review of a run's document answers, in the order they are asked; once they run out every
+  /// review answers `PASS`.
+  pub review: VecDeque<String>,
+  /// What a rewrite turn writes; none writes the run's own result again.
+  pub rewrite: Option<String>,
+  /// What a deep dive's page-check turn writes; none writes `PASS`.
+  pub check: Option<String>,
+  /// While set, a page-check turn writes nothing.
+  pub check_failing: bool,
+  /// While set, a page-check turn waits.
+  pub check_holding: bool,
   /// Whether a research turn writes its result as two text blocks, cut before its last section, its answer
   /// holding the second alone.
   pub two_blocks: bool,
@@ -810,14 +815,15 @@ async fn research_turn(w: &Shared, name: &str) -> Response {
     return axum::Json(json!({"outcome": "answered", "answer": format!("notes of {name}")}))
       .into_response();
   }
-  let review = name.contains("-review");
+  let review = name.contains("-review-");
+  let check = name.contains("-check-");
   while {
     let world = w.lock().unwrap();
-    world.holding || world.held_runs.contains(&run) || (review && world.review_holding)
+    world.holding || world.held_runs.contains(&run) || (check && world.check_holding)
   } {
     tokio::time::sleep(std::time::Duration::from_millis(10)).await;
   }
-  let world = w.lock().unwrap();
+  let mut world = w.lock().unwrap();
   if name.ends_with("-scope") {
     let answer = world.scope.clone().unwrap_or_else(|| "IN SCOPE".into());
     return axum::Json(json!({"outcome": "answered", "answer": answer})).into_response();
@@ -826,13 +832,21 @@ async fn research_turn(w: &Shared, name: &str) -> Response {
     let script = world.narration.clone().unwrap_or_default();
     return axum::Json(json!({"outcome": "answered", "answer": script})).into_response();
   }
-  if review {
-    if world.review_failing {
+  if check {
+    if world.check_failing {
       return axum::Json(json!({"state": "ended", "outcome": "failed", "answer": null, "text": []}))
         .into_response();
     }
-    let answer = world.review.clone().unwrap_or_else(|| "PASS".into());
+    let answer = world.check.clone().unwrap_or_else(|| "PASS".into());
     return axum::Json(json!({"outcome": "answered", "answer": answer})).into_response();
+  }
+  if review {
+    let answer = world.review.pop_front().unwrap_or_else(|| "PASS".into());
+    return axum::Json(json!({"outcome": "answered", "answer": answer})).into_response();
+  }
+  if name.contains("-rewrite-") {
+    let result = world.rewrite.clone().unwrap_or_else(|| result_of(&world, run));
+    return axum::Json(json!({"outcome": "answered", "answer": result})).into_response();
   }
   if world.turns_lost.contains(&run) {
     return (
@@ -1709,7 +1723,7 @@ impl Ground {
       .collect()
   }
 
-  /// The research runs' own slots asked of agency, a branch's and a review's left out, in the order they
+  /// The research runs' own slots asked of agency, a branch's and a page check's left out, in the order they
   /// were asked.
   pub fn run_slots(&self) -> Vec<Value> {
     self
@@ -1718,18 +1732,18 @@ impl Ground {
       .map(|a| a.body)
       .filter(|b| {
         let key = b["requestKey"].as_str().unwrap_or_default();
-        !key.contains(":branch:") && !key.contains(":review:") && !key.starts_with("research:notice:")
+        !key.contains(":branch:") && !key.contains(":check:") && !key.starts_with("research:notice:")
       })
       .collect()
   }
 
-  /// The slots asked of agency for a page's review, in the order they were asked.
-  pub fn review_slots(&self) -> Vec<Value> {
+  /// The slots asked of agency for a page's check, in the order they were asked.
+  pub fn check_slots(&self) -> Vec<Value> {
     self
       .asked_path("agency", "POST", "/slot-requests")
       .into_iter()
       .map(|a| a.body)
-      .filter(|b| b["requestKey"].as_str().unwrap_or_default().contains(":review:"))
+      .filter(|b| b["requestKey"].as_str().unwrap_or_default().contains(":check:"))
       .collect()
   }
 

@@ -286,6 +286,11 @@ async fn a_references_run_is_asked_filed_as_a_dossier_and_told_to_no_room() {
     ground.turns_named("research-1-narration").is_empty(),
     "a references run asks no narration"
   );
+  assert!(
+    run.turns.iter().all(|turn| !turn.contains("-review-")),
+    "a dossier is read by the drawing service, which checks every candidate itself: {:?}",
+    run.turns
+  );
 
   let filed = ground.run_documents();
   assert_eq!(filed.len(), 1);

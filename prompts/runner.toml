@@ -33,9 +33,6 @@ rounds = ["what", "sources", "facts", "coverage", "establish", "final"]
 [rounds."search:exhaustive"]
 rounds = ["what", "sources", "facts", "coverage", "establish", "final"]
 
-[rounds.browse]
-rounds = ["what", "sources", "facts", "coverage", "establish", "final"]
-
 # A reference dossier is held to fields read from each source, its licence lines recorded as metadata, and the
 # subject record it leads is the drawing service's to write, so the run checks coverage and writes the
 # dossier without writing the brain.
@@ -78,10 +75,22 @@ question = "The answer you wrote last is not the whole document: {missing}. Writ
 [references]
 whole = "The answer you wrote last is not the reference dossier: {problems}. Write the whole answer again, in the dossier's language, as one fenced code block holding the JSON object and nothing else: every field the task and the references rulebook ask for, every candidate read from its source, every licence as the source states it, and the reasons under `unresolved` for what was left out. Write no prose before or after the block."
 
-# What a deep dive's page is reviewed with once it is whole (docs/runner.md, 「The review」): the question, and
-# the rulebook and its section the review is held to, which stand as the review session's instructions.
+# What a run's document is reviewed with before it is filed (docs/runner.md, 「The review」): the question,
+# and the rulebook and its section the document is judged against. The reviewer names faults and rewrites
+# nothing; `sends` is how many times a document is sent back to the session that wrote it for a whole
+# rewrite, and `pages` is how many pages a reviewer may open.
 [review]
-question = "Review the finished page below by the rules you were given: its English side, its Korean side and its two narrations. Where nothing needs fixing, write the line PASS and nothing else. Otherwise write each fix as a block of its own: first a line FIX: followed by the side and the part, which is en or ko and then the section's heading exactly as the English side writes it, or narration-en, or narration-ko; then a line WHY: followed by the fault in one sentence; then the part rewritten whole, a section with its heading line first. Write nothing before the first block and nothing between two blocks: each block is applied as it stands."
+question = "The document below is a research result about to be filed. Judge it as its reader will, by the shape rule you were given and by the task it was asked with. Name what is wrong; never rewrite it, never widen it and never soften it into a suggestion. Look for these faults and no others: the question, or a part of it, left unanswered. A claim, a figure or a quotation the sources at its end do not carry, or that rests on no page the research read; where the document's own words do not settle one, open the source it cites and read it. A figure, a price, a rate or a version with no date or as-of time beside it. Something left standing as known that the document could not confirm, which belongs in its unconfirmed part. A verdict its own sections do not deliver. Taste is never a fault: a sentence that could be shorter, an order you would have chosen and a section another writer would split another way all stay as they are. Where nothing must be sent back, write the line PASS and nothing else. Otherwise write each fault as a block of its own: first a line FINDING: followed by the fault in one line, naming the part of the document it lies in; then a line WHY: followed by what makes it a fault in one or two sentences, naming the source, the rule or the part of the question it fails against. Write nothing before the first block and nothing after the last."
+rewrite = "The review sent the document below back without filing it. It found these faults: {findings}. Settle each one where it lies: read the page that settles it and cite it, give the figure the date it was read on, mark what you cannot confirm as unconfirmed, and answer the part of the question that was left. Change nothing the faults do not touch and add nothing the question did not ask. Then write the whole document again from its head, every section in order: the ANSWERED and TITLE lines and the rest of the head, VERDICT with the answer, then every section, through UNCONFIRMED and the sources. Write it whole in this one answer, never as a continuation of what you wrote before: this turn's text is taken whole as the result."
+rulebook = "bmo-research-kinds"
+section = "The shape of the body"
+sends = 2
+pages = 6
+
+# What a deep dive's page is checked with once it is whole (docs/runner.md, 「The page check」): the question,
+# and the rulebook and its section the check is held to, which stand as the check session's instructions.
+[check]
+question = "Check the finished page below by the rules you were given: its English side, its Korean side and its two narrations. Where nothing needs fixing, write the line PASS and nothing else. Otherwise write each fix as a block of its own: first a line FIX: followed by the side and the part, which is en or ko and then the section's heading exactly as the English side writes it, or narration-en, or narration-ko; then a line WHY: followed by the fault in one sentence; then the part rewritten whole, a section with its heading line first. Write nothing before the first block and nothing between two blocks: each block is applied as it stands."
 rulebook = "bmo-research-deep-dives"
 section = "The review"
 # The names the finished page's parts are handed under, each on a line of its own between the marks, and the

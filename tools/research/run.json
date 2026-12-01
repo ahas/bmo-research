@@ -6,12 +6,11 @@
       "type": "string"
     },
     "key": {
-      "description": "The depth: search:basic for one value or one fact, search:thorough for a question with a few angles, search:exhaustive for a deep dive, browse for a task that must open and click through pages.",
+      "description": "The depth: search:basic for one value or one fact, search:thorough for a question with a few angles, search:exhaustive for a deep dive.",
       "enum": [
         "search:basic",
         "search:thorough",
-        "search:exhaustive",
-        "browse"
+        "search:exhaustive"
       ],
       "type": "string"
     },

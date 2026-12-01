@@ -113,8 +113,7 @@ pub fn wanted(app: &App, road: &Road) -> bool {
 /// that no place already waiting covers, while the places held and waited for stay under the cap. Answers the
 /// places started, each carrying the try it takes to its end.
 pub async fn pull(app: &Arc<App>) -> Vec<JoinHandle<()>> {
-  let line = runner::line_of(&app.settings.road.key);
-  let role = app.settings.runner.role(line).to_owned();
+  let role = app.settings.runner.role().to_owned();
   let cap = match app.peers.role(&role).await {
     Ok(held) => {
       app.places.reached();
@@ -247,12 +246,11 @@ async fn acquired(app: &App, road: &Road) -> Option<Handed> {
 /// A place's slot asked and asked for its place every half second until it is let in, however long the
 /// role's line takes; or why not — none where its road had no try due any longer and it was given back.
 async fn admitted(app: &App, road: &Road, key: &str, demand: Option<i64>) -> Result<Slot, Option<String>> {
-  let line = runner::line_of(&app.settings.road.key);
   let asked = json!({
     "requestKey": format!("research:place:{key}"),
     "owner": OWNER,
-    "role": app.settings.runner.role(line),
-    "source": line,
+    "role": app.settings.runner.role(),
+    "source": runner::LINE,
     "provider": road.0,
     "model": road.1,
   });

@@ -85,8 +85,9 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
   let rounds = &words::runner().rounds["search:thorough"].rounds;
   let mut turns = vec!["research-1".to_string()];
   turns.extend(rounds.iter().map(|round| format!("research-1-{round}")));
+  turns.push("research-1-review-1".to_string());
   turns.push("research-1-narration".to_string());
-  assert_eq!(run.turns, turns, "a result with no script is asked for its narration");
+  assert_eq!(run.turns, turns, "a result with no script is reviewed, then asked for its narration");
   assert!(
     run.pending.is_empty() && run.narrations.is_empty(),
     "a turn that wrote none leaves no sound"
@@ -101,7 +102,7 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
   );
 
   let started = sessions(&ground);
-  assert_eq!(started.len(), 2, "the first answer's session and the rounds'");
+  assert_eq!(started.len(), 4, "the first answer's, the rounds', the review's and the narration's");
   let first = &started[0];
   assert_eq!(
     (first["scope"].as_str(), first["slot"].as_str(), first["line"].as_str()),
@@ -208,7 +209,7 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
     .into_iter()
     .map(|a| a.path)
     .collect();
-  assert_eq!(ended.len(), 2, "both sessions ended");
+  assert_eq!(ended.len(), 4, "every session the run sat through was ended");
   let started: Vec<Value> = ground
     .asked_path("agency", "POST", "/sessions")
     .into_iter()
@@ -217,8 +218,8 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
     .collect();
   assert_eq!(
     started.iter().map(|s| s["slot"].clone()).collect::<Vec<_>>(),
-    [json!("slot-1"), json!("slot-1")],
-    "the rounds' session starts on the run's slot, which its start moves onto it"
+    [json!("slot-1"), json!("slot-1"), json!("slot-1"), json!("slot-1")],
+    "every session the run sits through starts on its one slot, which its start moves onto it"
   );
   let order: Vec<String> = ground
     .asked("agency")
@@ -236,11 +237,15 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
       "POST /sessions",
       "POST /sessions",
       "DELETE /sessions/voyager@run:1",
-      "PATCH /slot-requests/slot-1",
+      "POST /sessions",
       "DELETE /sessions/voyager@run:2",
+      "POST /sessions",
+      "DELETE /sessions/voyager@run:3",
+      "PATCH /slot-requests/slot-1",
+      "DELETE /sessions/voyager@run:4",
     ],
-    "the first session is ended once the rounds' session stands on the slot, and the slot is given back \
-     before the session it is bound to then is ended"
+    "each session starts before the one the slot was bound to is ended, and the slot is given back before the \
+     session it is bound to at the end is ended"
   );
 
   let filed = ground.run_documents();
@@ -323,12 +328,12 @@ async fn a_slot_s_admission_answered_past_half_a_minute_still_lets_its_run_in() 
 }
 
 #[tokio::test]
-async fn a_run_naming_its_road_and_no_room_is_told_to_none_and_a_browse_carries_no_rulebook() {
+async fn a_run_naming_its_road_and_no_room_is_told_to_none() {
   let (ground, _base, client) = served().await;
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "browse".into(),
-      query: "Open the shop's page.".into(),
+      key: "search:basic".into(),
+      query: "What does it cost?".into(),
       provider: Some("deepseek".into()),
       model: Some("deepseek-flash".into()),
       ..ResearchRunAsk::default()
@@ -338,11 +343,11 @@ async fn a_run_naming_its_road_and_no_room_is_told_to_none_and_a_browse_carries_
   closed(&ground, asked.run_id).await;
   assert_eq!(
     ground.run_slots()[0],
-    json!({"requestKey": "research:1", "owner": "research:1", "role": "seeker", "source": "browse", "provider": "deepseek", "model": "deepseek-flash"}),
-    "a browse's slot of the browse line's role, on the road its ask names"
+    json!({"requestKey": "research:1", "owner": "research:1", "role": "voyager", "source": "search", "provider": "deepseek", "model": "deepseek-flash"}),
+    "the run's slot of the settings' role, on the road its ask names"
   );
   let first = &sessions(&ground)[0];
-  assert_eq!((first["slot"].as_str(), first["line"].as_str()), (Some("slot-1"), Some("browse")));
+  assert_eq!((first["slot"].as_str(), first["line"].as_str()), (Some("slot-1"), Some("search")));
   assert_eq!(
     (
       first["labels"]["research"]["provider"].as_str(),
@@ -357,10 +362,15 @@ async fn a_run_naming_its_road_and_no_room_is_told_to_none_and_a_browse_carries_
       .unwrap()
       .contains("RULEBOOK prompts/rules/self-preservation.md")
   );
-  assert_eq!(first["labels"]["research"]["rulebooks"], json!([]));
+  assert_ne!(
+    first["labels"]["research"]["rulebooks"],
+    json!([]),
+    "a search is handed rulebooks to read"
+  );
   let allowed: Vec<&str> =
     first["toolsAllowed"].as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
-  assert!(!allowed.contains(&"web.branches") && !allowed.contains(&"web.rulebooks"), "{allowed:?}");
+  assert!(!allowed.contains(&"web.branches"), "the basic depth opens no branch: {allowed:?}");
+  assert!(allowed.contains(&"web.rulebooks"), "a search reads the rulebooks its record names");
   let told = ground.asked_path("receiver", "POST", "/instructions");
   assert!(told[0].body["room"].is_null(), "the receiver hands it the owner's private room");
 }
@@ -445,7 +455,10 @@ async fn a_turn_that_holds_is_waited_on_until_it_answers() {
 
   let run = closed(&ground, 1).await;
   assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
-  assert_eq!(run.turns, ["research-1", "research-1-final", "research-1-narration"]);
+  assert_eq!(
+    run.turns,
+    ["research-1", "research-1-final", "research-1-review-1", "research-1-narration"]
+  );
   let started = sessions(&ground);
   assert!(!started.is_empty() && started.iter().all(|s| s.get("boundMs").is_none()), "{started:?}");
   assert!(started.iter().all(|s| s["labels"]["research"].get("closesAt").is_none()), "{started:?}");
@@ -684,7 +697,7 @@ async fn the_research_settings_are_read_changed_and_refused_where_they_do_not_st
     ("default", "voyager", "direct-then-browser")
   );
   let keys: Vec<&str> = read.keys.iter().map(|k| k.key.as_str()).collect();
-  assert_eq!(keys, ["search:basic", "search:thorough", "search:exhaustive", "browse", "references"]);
+  assert_eq!(keys, ["search:basic", "search:thorough", "search:exhaustive", "references"]);
   assert_eq!(read.engines.unwrap()[0].name, "example-engine");
   let issued = &ground.asked_path("tool-host", "POST", "/tool-sessions")[0].body;
   assert_eq!(issued["namespaces"], json!(["explorer"]));
@@ -722,7 +735,7 @@ async fn the_research_settings_are_read_changed_and_refused_where_they_do_not_st
     json!({"strategy": "guess"}),
     json!({"engineIntervalMs": -1}),
     json!({"keys": [{"key": "search:deep", "branches": 1}]}),
-    json!({"keys": [{"key": "browse", "branches": -1}]}),
+    json!({"keys": [{"key": "browse", "branches": 1}]}),
   ] {
     let (status, said) = raw(&base, reqwest::Method::PUT, "/research-settings", body.clone()).await;
     assert_eq!(
@@ -1039,8 +1052,8 @@ async fn a_run_naming_a_model_alone_asks_its_slot_on_the_provider_an_agent_of_it
   let (ground, _base, client) = served().await;
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "browse".into(),
-      query: "Open the shop's page.".into(),
+      key: "search:basic".into(),
+      query: "What does it cost?".into(),
       model: Some("deepseek-flash".into()),
       ..ResearchRunAsk::default()
     })
@@ -1048,7 +1061,7 @@ async fn a_run_naming_a_model_alone_asks_its_slot_on_the_provider_an_agent_of_it
     .unwrap();
   assert_eq!((asked.provider.as_str(), asked.model.as_str()), ("deepseek", "deepseek-flash"));
   assert_eq!(
-    ground.asked_path("agency", "GET", "/roles/seeker").len(),
+    ground.asked_path("agency", "GET", "/roles/voyager").len(),
     1,
     "the role's agents are read"
   );
@@ -1063,8 +1076,8 @@ async fn a_run_naming_a_model_alone_asks_its_slot_on_the_provider_an_agent_of_it
   // A model no agent of the role names goes out on the provider the role stands on now.
   let other = client
     .ask_research(&ResearchRunAsk {
-      key: "browse".into(),
-      query: "Open the shop's other page.".into(),
+      key: "search:basic".into(),
+      query: "What does the other one cost?".into(),
       model: Some("other-model".into()),
       ..ResearchRunAsk::default()
     })
@@ -1076,13 +1089,13 @@ async fn a_run_naming_a_model_alone_asks_its_slot_on_the_provider_an_agent_of_it
 
 #[tokio::test]
 async fn a_run_whose_role_agency_does_not_hold_is_refused_before_any_slot_is_asked() {
-  let ground = support::ground(|s| s.runner.browse_role = "nobody".into()).await;
+  let ground = support::ground(|s| s.runner.search_role = "nobody".into()).await;
   let base = support::serve(research_server::routes::router(ground.app.clone())).await;
   let (status, said) = raw(
     &base,
     reqwest::Method::POST,
     "/research-runs",
-    json!({"key": "browse", "query": "Open the page.", "model": "deepseek-flash"}),
+    json!({"key": "search:basic", "query": "What does it cost?", "model": "deepseek-flash"}),
   )
   .await;
   assert_eq!(status, StatusCode::BAD_GATEWAY, "{said}");
@@ -1373,8 +1386,8 @@ async fn agency_restarting_after_a_turn_takes_a_new_slot_for_the_rounds() {
   assert_eq!(keys, [json!("research:1"), json!("research:1:seat:1")]);
   assert_eq!(
     started_on(&ground),
-    ["slot-1", "slot-1", "slot-2"],
-    "the rounds' session stands on the new slot"
+    ["slot-1", "slot-1", "slot-2", "slot-2", "slot-2"],
+    "the rounds' session, the review's and the narration's all stand on the new slot"
   );
   let rounds = sessions(&ground);
   assert_eq!(rounds[1]["labels"], rounds[2]["labels"], "the session is started again the same way");
@@ -1395,7 +1408,7 @@ async fn agency_restarting_between_turns_sends_the_turn_again_on_a_new_slot() {
 
   let run = closed(&ground, 1).await;
   assert_eq!((run.outcome.as_deref(), run.error.as_deref()), (Some("answered"), None));
-  assert_eq!(started_on(&ground), ["slot-1", "slot-1", "slot-2"]);
+  assert_eq!(started_on(&ground), ["slot-1", "slot-1", "slot-2", "slot-2", "slot-2"]);
   let finals = ground
     .asked_path("agency", "POST", "/sessions/")
     .into_iter()
@@ -1439,4 +1452,228 @@ async fn a_product_result_left_unfilled_is_asked_to_fill_it_and_a_fill_no_better
     asked.text
   );
   assert_eq!(run.outcome.as_deref(), Some("answered"), "the result before the fill is filed");
+}
+
+// The review every research's document passes before it is filed (`docs/runner.md`, 「The review」).
+
+/// What a review answers when it sends a document back: one fault and what it rests on.
+fn sent_back(fault: &str) -> String {
+  format!(
+    "FINDING: {fault}\nWHY: The page the document cites states otherwise, and this is no matter of taste."
+  )
+}
+
+/// The whole document a rewrite answers with, marked so a test can tell it from the first.
+fn rewritten(run: i64) -> String {
+  format!(
+    "ANSWERED: yes :: the run\nTITLE: Research {run}\nTOPIC: What the rewrite settled\n\nVERDICT:\nRun \
+     {run} answered, at 12,000 won as of 2026-11-20, which the review sent back for.\n\nUNCONFIRMED:\n1. \
+     Nothing.\nSOURCE [1]: https://example.org/{run} :: the answer\n"
+  )
+}
+
+fn review_sessions(ground: &support::Ground) -> Vec<Value> {
+  sessions(ground)
+    .into_iter()
+    .filter(|s| {
+      s["systemPrompt"]
+        .as_str()
+        .unwrap_or_default()
+        .contains("SKILL bmo-research-kinds (sections: The shape of the body)")
+    })
+    .collect()
+}
+
+#[tokio::test]
+async fn a_document_the_review_sends_back_is_rewritten_and_passed_on_the_next_review() {
+  let ground = support::ground(|_| {}).await;
+  let base = support::serve(research_server::routes::router(ground.app.clone())).await;
+  let client = ResearchClient::new(&base).with_token("test-token");
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.review = std::collections::VecDeque::from(vec![
+      sent_back("The verdict prices the engine with no date."),
+      "PASS".into(),
+    ]);
+    world.rewrite = Some(rewritten(1));
+  }
+  let asked = client
+    .ask_research(&ResearchRunAsk {
+      key: "search:basic".into(),
+      query: "What does it cost?".into(),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+  let run = closed(&ground, asked.run_id).await;
+  assert_eq!(
+    (run.state, run.outcome.as_deref()),
+    (ResearchRunState::Closed, Some("answered")),
+    "{:?}",
+    run.error
+  );
+  assert_eq!(ground.turns_named("research-1-review-1").len(), 1, "the first document is reviewed");
+  assert_eq!(ground.turns_named("research-1-rewrite-1").len(), 1, "its faults are sent to its writer");
+  assert_eq!(ground.turns_named("research-1-review-2").len(), 1, "the rewrite is reviewed again");
+  assert!(ground.turns_named("research-1-review-3").is_empty(), "the second review passed it");
+
+  let first = &ground.turns_named("research-1-review-1")[0];
+  let prompt = first["prompt"].as_str().unwrap();
+  assert!(prompt.starts_with(&words::runner().review.question), "{prompt}");
+  assert!(prompt.contains("## The task it was asked with"), "the reviewer reads what was asked");
+  assert!(prompt.contains("TITLE: Research 1"), "the reviewer reads the document: {prompt}");
+
+  let rewrite = &ground.turns_named("research-1-rewrite-1")[0];
+  let said = rewrite["prompt"].as_str().unwrap();
+  assert!(
+    said.contains("The verdict prices the engine with no date."),
+    "the faults are handed over: {said}"
+  );
+  assert!(said.contains("states otherwise"), "with what each rests on: {said}");
+  assert!(said.contains("TITLE: Research 1"), "and the document as the review left it");
+
+  let filed = ground.run_documents()[0].clone();
+  assert!(
+    filed["body"].as_str().unwrap().contains("as of 2026-11-20"),
+    "the document filed is the rewrite: {}",
+    filed["body"]
+  );
+  let log = ground.app.store.research_log(1).unwrap();
+  assert!(
+    log.iter().any(|l| l.kind == "review" && l.text.contains("sent the document back")),
+    "{log:?}"
+  );
+  assert!(
+    log.iter().any(|l| l.kind == "review" && l.text.contains("passed the document")),
+    "{log:?}"
+  );
+}
+
+#[tokio::test]
+async fn a_document_the_review_never_passes_files_nothing_and_names_the_faults_it_still_holds() {
+  let ground = support::ground(|_| {}).await;
+  let base = support::serve(research_server::routes::router(ground.app.clone())).await;
+  let client = ResearchClient::new(&base).with_token("test-token");
+  let sends = words::runner().review.sends;
+  ground.world.lock().unwrap().review = std::collections::VecDeque::from(
+    (0..sends + 1).map(|_| sent_back("No source carries the verdict.")).collect::<Vec<_>>(),
+  );
+  let asked = client
+    .ask_research(&ResearchRunAsk {
+      key: "search:basic".into(),
+      query: "What does it cost?".into(),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+  let run = closed(&ground, asked.run_id).await;
+  assert_eq!((run.state, run.outcome.as_deref()), (ResearchRunState::Closed, Some("failed")));
+  assert_eq!(run.document_id, None, "a document its review never passed is not filed");
+  assert!(ground.run_documents().is_empty());
+  let error = run.error.unwrap_or_default();
+  assert!(error.contains(&format!("after {sends} rewrites")), "{error}");
+  assert!(error.contains("No source carries the verdict"), "its faults are the error: {error}");
+  assert_eq!(
+    ground.turns_named("research-1-review-1").len() + ground.turns_named("research-1-review-2").len(),
+    2,
+    "one review before each rewrite"
+  );
+  assert_eq!(ground.turns_named("research-1-rewrite-1").len(), 1);
+  assert_eq!(
+    ground.turns_named("research-1-rewrite-2").len(),
+    1,
+    "so many rewrites as `[review]` sends"
+  );
+  assert!(ground.turns_named("research-1-rewrite-3").is_empty(), "no rewrite past the sends");
+  assert_eq!(
+    ground.turns_named("research-1-review-3").len(),
+    1,
+    "and one review past the last rewrite"
+  );
+  assert!(
+    ground.turns_named("research-1-narration").is_empty(),
+    "nothing is narrated for a document unfiled"
+  );
+}
+
+#[tokio::test]
+async fn the_review_sits_on_the_run_s_own_slot_reads_alone_and_is_told_no_web_listing() {
+  let (ground, _base, client) = served().await;
+  let asked = client
+    .ask_research(&ResearchRunAsk {
+      key: "search:basic".into(),
+      query: "What does it cost?".into(),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+  closed(&ground, asked.run_id).await;
+  let review = &review_sessions(&ground)[0];
+  assert_eq!(review["slot"], "slot-1", "the reviewer sits where the writer sat");
+  assert_eq!(ground.run_slots().len(), 1, "a review asks no slot of its own");
+  assert_eq!(
+    review["toolsAllowed"],
+    json!(["web.read", "web.rulebooks"]),
+    "it reads the pages a document cites and its rulebooks, and holds nothing else"
+  );
+  let record = &review["labels"]["research"];
+  assert_eq!(record["branches"], 0, "a review opens no branch");
+  assert_eq!(
+    record["pages"],
+    json!(words::runner().review.pages),
+    "it reads the pages a document cites, on a ceiling of its own"
+  );
+  assert!(record.get("branchesAt").is_none() && record.get("branchesToken").is_none(), "{record}");
+  assert_eq!(record["run"], 1, "it is the run's own record");
+  let system = review["systemPrompt"].as_str().unwrap();
+  assert!(system.contains("## The shape of the body"), "{system}");
+  assert!(system.contains("RULEBOOK prompts/rules/self-preservation.md"), "{system}");
+  assert!(!system.contains("- web_search"), "the reviewer is shown no web listing: {system}");
+  assert!(!system.contains("ANSWERED:"), "and no search task: {system}");
+}
+
+#[tokio::test]
+async fn the_review_passes_before_a_document_is_narrated_or_filed() {
+  let (ground, _base, client) = served().await;
+  let asked = client
+    .ask_research(&ResearchRunAsk {
+      key: "search:basic".into(),
+      query: "What does it cost?".into(),
+      room_id: Some(5),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+  let run = closed(&ground, asked.run_id).await;
+  let at = |name: &str| run.turns.iter().position(|turn| turn == name);
+  let (reviewed, narrated) = (at("research-1-review-1"), at("research-1-narration"));
+  assert!(
+    reviewed.is_some() && narrated.is_some() && reviewed < narrated,
+    "the script is written from the document that passed: {:?}",
+    run.turns
+  );
+  let filed = ground.app.store.research_log(1).unwrap();
+  let filed_at = filed.iter().position(|l| l.kind == "filed").unwrap();
+  let review_at = filed.iter().position(|l| l.kind == "review" && l.text.contains("passed")).unwrap();
+  assert!(review_at < filed_at, "the review is over before the document is filed: {filed:?}");
+}
+
+#[tokio::test]
+async fn the_retired_browse_key_is_refused_and_answers_what_the_keys_are() {
+  let (ground, base, _client) = served().await;
+  let (status, said) = raw(
+    &base,
+    reqwest::Method::POST,
+    "/research-runs",
+    json!({"key": "browse", "query": "Open the page."}),
+  )
+  .await;
+  assert_eq!(
+    (status, said["code"].as_str()),
+    (StatusCode::BAD_REQUEST, Some("bad-request")),
+    "{said}"
+  );
+  assert!(said["error"].as_str().unwrap().contains("search:exhaustive"), "{}", said["error"]);
+  assert!(!said["error"].as_str().unwrap().contains("browse:"), "{}", said["error"]);
+  assert!(ground.asked_path("agency", "POST", "/slot-requests").is_empty(), "nothing is asked");
 }

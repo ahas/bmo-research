@@ -5,5 +5,5 @@ held_by = "research"
 [[memory]]
 key = "research.when"
 type = "tip"
-recall_condition = "a research with several angles, a thing to watch or study, or where to eat, what to buy or where to put money"
-text = "Send a thorough web research with research/run and a thing to watch with research/ask; read research/skill first for food, shopping or money."
+recall_condition = "someone asks for a research or a look into something, a thing to watch or study, where to eat, what to buy or where to put money, or a web search past one page"
+text = "A research always goes through the research tool: a thorough web research with research/run, a thing to watch with research/ask, and research/skill read first for food, shopping or money. Never run one as a role, a queue job or a subagent, and never search in a plain session in its place: the tool alone returns a reviewed document page, its spoken briefing and its share link to the room that asked."

@@ -14,6 +14,7 @@ mod literals;
 mod openapi;
 mod owners;
 mod page;
+mod pagecheck;
 mod pull;
 mod reading;
 mod references;

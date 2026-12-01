@@ -383,7 +383,7 @@ pub const OPERATIONS: &[Operation] = &[
     path: "/research-runs",
     id: "createResearchRun",
     tag: "research runs",
-    summary: "Ask a research: a search at a depth or a browse, for the owner its headers name, answered at once.",
+    summary: "Ask a research: a search at a depth, for the owner its headers name, answered at once; its reviewed document, its narration and its share link come back to the room.",
     params: &OWNER_HEADERS,
     body: Some("ResearchRunAsk"),
     answer: (202, Some("ResearchRun")),

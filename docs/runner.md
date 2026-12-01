@@ -1,20 +1,22 @@
 # The research runner
 
-How the research unit runs a research: a search at one of three depths, or a browse, asked of it by the chat
-agent through the tool `research/run`, by the daemon's own deep dive, or by any caller of `POST /research-runs`;
-what it is composed of, what it is held to, the slot and the sessions it goes out in, its rounds, its branches,
-and how its result is filed and told. Agency supplies the slots and the role's sessions; everything else of a
-run is this unit's.
+How the research unit runs a research: a search at one of three depths, asked of it by the chat agent through
+the tool `research/run`, by the daemon's own deep dive, or by any caller of `POST /research-runs`; what it is
+composed of, what it is held to, the slot and the sessions it goes out in, its rounds, the review its document
+passes before it is filed, its branches, and how its result is filed and told. Agency supplies the slots and the
+role's sessions; everything else of a run is this unit's.
+
+A research runs nowhere else. It is not a role a chat agent takes up, not a job on the queue and not a subagent
+started to search: a research asked outside this runner files no document, makes no briefing and opens no share
+link, because those are what the runner, and nothing else, gives a run.
 
 ## The keys
 
-- **A run is asked at a key:** `search:basic`, `search:thorough` and `search:exhaustive` go out on agency's
-  search line, `browse` on its browse line, and `references`, the drawing service's, on the search line. A
-  run holds the role the settings name for its line — `voyager` for the search line, `seeker` for the browse
-  line (`docs/settings.md`, `[runner]`) — and goes out on the provider, the model and the effort that role's
-  order gives its slot as agency lets it in, unless the ask names a road of its own (「One run, step by
-  step」). Its turns go out on the road its slot was let in on, which agency reads off the session, and
-  carry no work parts of their own.
+- **A run is asked at a key:** `search:basic`, `search:thorough` and `search:exhaustive`, and `references`, the
+  drawing service's. Every key goes out on agency's search line and holds the role the settings name for it
+  (`docs/settings.md`, `[runner]`), on the provider, the model and the effort that role's order gives its slot
+  as agency lets it in, unless the ask names a road of its own (「One run, step by step」). Its turns go out on
+  the road its slot was let in on, which agency reads off the session, and carry no work parts of their own.
 - **Each key has its settings** (「What a run is held to」) and its rounds (`prompts/runner.toml`).
 - **A references run is asked by the drawing service** through `POST /research-runs`, never by the chat
   agent's `research/run`: its options name the subject's key and kind, the dossier's language, the candidate
@@ -67,19 +69,24 @@ run is this unit's.
   each followed by the asker's own rule for its kind where the asker keeps one (`docs/settings.md`, 「A
   person's own rules」): the restaurant rulebook's filter is the asker's own where they keep one, else its
   default rule.
-- **A browse's system prompt** is the browse task (`prompts/browse/task.md`) and the rulebook against
-  destroying the system.
+- **A review's system prompt** is the search-kinds rulebook's section on the shape of a body
+  (`prompts/runner.toml`, `[review]`) and the rulebook against destroying the system, and nothing of the
+  search's task: the review judges a document and never writes one (「The review」). It is composed here from
+  the same placed skill, so a review reads the rule its document is held to in the words the writer reads it
+  in, and it is composed when the run is asked: a skill not placed, or short of that section, refuses the run
+  as a broken prompt before anything is researched. The review's question, the rewrite's and the page check's
+  are English whatever language the document under them is written in (「The request is in English」); the
+  document is handed as it stands, since that is what its reader gets.
 - **A references run's system prompt** is the references task (`prompts/references/task.md`) with the same
   listing, the references rulebook (`bmo-research-references`) whole, the plain-writing rulebook and the
   rulebook against destroying the system. The run's record names that one rulebook under `rulebooks`, so
   `research/rulebook` answers it and no search rulebook binds the run.
 - **A branch's system prompt** is the branch instructions (`prompts/search/branch.md`) with the same listing,
   and the rulebook against destroying the system. Agency puts the platform's harness opening before each.
-- **The request** is the line's request template filled with the ask: a search's the question, who asked,
-  when, the options, the depth, the branches it may open and its budget line; a browse's the task; a
-  references run's the subject, its key and kind, who asked, when, the dossier's language, the candidate
-  limit, the image engines and its budget line. None of them names a span of time: nothing of a run is
-  bounded by a clock (「Nothing of a run is clocked」).
+- **The request** is the request template filled with the ask: a search's the question, who asked, when, the
+  options, the depth, the branches it may open and its budget line; a references run's the subject, its key and
+  kind, who asked, when, the dossier's language, the candidate limit, the image engines and its budget line.
+  None of them names a span of time: nothing of a run is bounded by a clock (「Nothing of a run is clocked」).
 - **The request is in English.** The question it is filled with is handed over in English, put into English
   through the gate where it holds a letter outside the Latin script (`docs/api.md`, 「Calls this unit makes」).
   A room's research is followed by the language the question was asked in, which its result is written in; a deep
@@ -96,8 +103,9 @@ run is this unit's.
    is watched, the arbiter demand that place was granted (`docs/design.md`, 「A node pulls」 and 「The
    engine a run needs」); such a run asks no slot of its own, and its slot and sessions stand on that
    demand.
-2. **The composition:** the settings read, the system prompt and the request composed; a search with no web
-   listing is refused 503.
+2. **The composition:** the settings read, the system prompt, the review's own instructions and the request
+   composed; a search with no web listing is refused 503, and a run whose review prompt cannot be composed is
+   refused as a broken prompt before anything is asked (「The line's instructions」).
 3. **The slot:** a deep dive's run takes the slot it was handed, let in already, as its own hold, and goes
    on to its session at once; any other run asks agency's `POST /slot-requests` with `requestKey` and `owner` `research:<run>`, `role` the role
    of the run's line, `source` the line, and `provider` and `model` where the ask names a model: the road the
@@ -109,7 +117,7 @@ run is this unit's.
    names none is that of the agent of its role it is let in on, chosen as the slot is let in. A request key names one request for good, and once that request is given back agency refuses any
    ask under it, so every slot this unit asks goes under a key none of its slots was asked under before: a
    run's under its run, asked once; a branch's under its run and its index, which the allowance counts once
-   each (「Branches」); and a review's under its run and the count of its asks (「The review」). A slot or a
+   each (「Branches」); and a page check's under its run and the count of its asks (「The page check」). A slot or a
    role agency cannot be asked for — agency not reached, or answering with a failure of its own (5xx) — is
    answered 503 with agency's sentence; one agency refuses for what it asks, a role it does not hold among
    them, or a slot answered with no token, is answered 502. Either way nothing is left standing.
@@ -155,19 +163,23 @@ run is this unit's.
    the task as the run was given it and the answer written last (「The rounds」). The last answer is the run's
    result. A rounds' session that does not start, on the run's slot or on one taken again (「A seat taken
    again」), leaves the first answer standing as the result, on the session the slot is still bound to.
-9. **The whole document, the dossier and the narration:** in the session that wrote the result — the rounds'
-   session, else the first answer's where the key has no rounds, started on the run's slot for them where the
-   run asked no first turn — a deep dive's result short of its shape is asked once more for the whole
-   document (「The deep dive's page」), a references run's answer whose last fenced block is not the dossier
-   is asked once more whole (「The references dossier」), and any result that carries no `LISTEN:` script is
-   asked for one (「The narration」). A references run carries no narration.
-10. **The end:** the slot is given back (`finished`, its outcome `answered`, `skipped` or `failed: <why>`) and
+9. **The whole document and the dossier:** in the session that wrote the result — the rounds' session, else the
+   first answer's where the key has no rounds, started on the run's slot for them where the run asked no first
+   turn — a deep dive's result short of its shape is asked once more for the whole document (「The deep dive's
+   page」), and a references run's answer whose last fenced block is not the dossier is asked once more whole
+   (「The references dossier」).
+10. **The review:** the document is handed to a review session on the run's own slot, and each fault its answer
+   names sends the whole document back to a session of the run's own standing for a rewrite, until the review
+   passes or its sends are spent (「The review」). A references run is read over by no one and goes straight on.
+11. **The narration:** a document that carries no `LISTEN:` script is asked for one, of a session of the run's
+    standing that opens no branch (「The narration」). A references run carries no narration.
+12. **The end:** the slot is given back (`finished`, its outcome `answered`, `skipped` or `failed: <why>`) and
    the session it is bound to then ended (`DELETE /sessions/{id}`), every session before it ended already (「The
    slots' children」); the result is drawn into its document and filed (「The document」; a deep dive's held to
-   its shape first, 「The deep dive's page」), and the run is closed in the ledger with its outcome, the document and its link. A run closed `skipped` files
-   no document and closes with the floor it was judged against as its one line. A run told to its
-   room then has its document's narration spoken and attached, and its room is told once the sound is
-   (「The narration's sound」, 「The room」). Every step is written into the run's log.
+   its shape first, 「The deep dive's page」), and the run is closed in the ledger with its outcome, the document
+   and its link. A run closed `skipped` files no document and closes with the floor it was judged against as its
+   one line. A run told to its room then has its document's narration spoken and attached, and its room is told
+   once the sound is (「The narration's sound」, 「The room」). Every step is written into the run's log.
 
 ## Nothing of a run is clocked
 
@@ -189,15 +201,20 @@ run is this unit's.
   slot's lease onto the session it opens, the session the lease was bound to before is bound to it no longer,
   and ending the session the lease is bound to gives the slot back (agency's `docs/role-slots.md`, 「The
   line」). This unit binds no slot itself.
-- **A branch's, a review's and a notice's slot carries one session,** started once the slot is let in and
+- **A branch's, a page check's and a notice's slot carries one session,** started once the slot is let in and
   ended once its one turn is over, which gives the slot back with it.
-- **The run's slot carries the run's sessions one after another:** the first answer's, then the rounds',
-  which also asks the whole document and the narration. Each is started on the slot before the session the
-  slot is bound to is ended, so the slot is bound to the session the run works in and to no other, and no
-  session stands open for the slot's sake alone. The run's turns go out each under a run name of its own.
+- **The run's slot carries the run's sessions one after another:** the first answer's, then the rounds', which
+  also asks the whole document, then the review's, then the document writer's again for each rewrite and for the
+  narration. Each is started on the slot before the session the slot is bound to is ended, so the slot is bound
+  to the session the run works in and to no other, and no session stands open for the slot's sake alone. The run
+  never asks a second slot for its review: the reviewer sits where the writer sat, on the same road, and costs
+  the run one session start apiece. Each session is started with the instructions, the record and the
+  capabilities of its own kind, and the seat keeps what the session on it was started with, so a session
+  started again after agency gave the slot back is of the kind it replaces and never another (「A seat taken
+  again」). The run's turns go out each under a run name of its own.
 - **Each slot is still given back by this unit,** with the word its work came to. The run's is given back
   before the session it is bound to is ended, so its finish answers whether agency still held it then (「A cut
-  run」). A branch's, a review's and a notice's is given back after its session is ended, so the slot stands
+  run」). A branch's, a page check's and a notice's is given back after its session is ended, so the slot stands
   until the turn is over; agency answers that finish as no longer held, the session's end having given it
   back, and it changes nothing.
 
@@ -222,7 +239,7 @@ run is this unit's.
 ## The rounds
 
 - **Each key's list** stands in `prompts/runner.toml`: at the basic depth only the final question, at the
-  deeper ones and for a browse every question in turn — what the task must establish, the sources it needs,
+  deeper ones every question in turn — what the task must establish, the sources it needs,
   the facts checked against a second source, the coverage of the question, the facts written into the brain,
   and the final answer. A references run asks every question but the brain's, since the subject record its
   dossier leads is the drawing service's to write. A list ends in `final` and holds it nowhere else.
@@ -388,9 +405,9 @@ type before it uses one.
   the one thing to know, in plain spoken sentences in the question's language, with no heading, list or
   structure line.
 - **That turn's text is the script,** a `LISTEN:` line it wrote itself dropped, set after the result under a
-  `LISTEN:` line of its own; the result with it is the run's result and what the ledger keeps as `written`.
-  A deep dive's is asked after its whole document (「The deep dive's page」), so the script is set after the
-  result that is filed; only then is the result held to its shape and filed.
+  `LISTEN:` line of its own; the result with it is the run's result and what the ledger keeps as `written`. It
+  is asked once the document has passed its review (「The review」), of a session of the run's standing that
+  opens no branch, so the words a room hears are the words of the document that is filed.
 - **The script is written words.** It keeps names, acronyms and figures as written, since it is the
   narration's transcript as well as what is heard: the voice unit derives the spoken words from it
   (`docs/api.md`, 「The page」).
@@ -447,9 +464,11 @@ of it once the sound is attached, or without it where the sound does not come so
   answered, no round is asked; where none answered, every round is. The runs before it are the run it
   continues, the run that one continued, and so on, each run's own answered rounds read before those of the
   run it continued; the ledger keeps each run's answered rounds (`docs/store.md`, `research_runs`).
-- **Then as any run:** the whole document where the result is short of its shape, the narration where it
-  carries none, and the filing, on the new run's own slot and sessions. The run's log says which run
-  it continues and from which round.
+- **Then as any run:** the whole document where the result is short of its shape, the review over the document
+  it took over — which is the last one its writer wrote, the review's findings and all —, the narration where it
+  carries none, and the filing, on the new run's own slot and sessions. Nothing a run established is researched
+  again because a review sent its document back, and the review's own turn is what a retry runs again. The run's
+  log says which run it continues and from which round.
 - **A run before it that wrote nothing,** or that was asked another question, leaves nothing to continue
   from: the try is researched from its start.
 
@@ -501,42 +520,92 @@ daemon finishes, held first to the shape the deep dive asked for.
   what it shows and the source entry it came from.
 - **The daemon finishes it** (`docs/api.md`, 「The page」): the Korean side, with the page drawn again with
   both languages and set with `PATCH /documents/{id}`, the narration's sounds attached beside it, and then
-  the review (「The review」) and its fixes, before its report is told. The result stays in the ledger as
+  the page check (「The page check」) and its fixes, before its report is told. The result stays in the ledger as
   `written`, which the daemon draws the page from again.
 
 ## The review
 
-- **A deep dive's page is reviewed once, whole, before its report is told,** by the run's own model: once
+- **Every research's document is reviewed before it is filed,** by a session of the run's own model sitting on
+  the run's own slot: after the whole-document step and before the narration, so the script a room hears is
+  spoken from the text that passed and a rewrite never leaves a narration standing for a document nobody
+  filed. A references run is the one that is not: its dossier is read by the drawing service, which checks
+  every candidate itself (「The references dossier」).
+- **The reviewer and the writer are two sessions of two kinds,** never one session asked to mark its own
+  work: the reviewer's instructions are the review's and carry none of the search's task, and the writer's are
+  the run's own, which never sees a review question.
+- **The review's session** is started on the run's slot with the run's record opening no branch (`branches` 0
+  and no `branchesAt` or `branchesToken`) and with the capabilities the settings name that are `web.read` and
+  `web.rulebooks` and no other: it opens the pages a document cites and reads the rulebooks it judges against,
+  and holds nothing that fetches at large, opens a branch, files or tells. Its record carries `[review]` `pages`
+  in place of the run's own budget, so a reviewer reads what a document rests on rather than researching the
+  question again. Its system prompt is the
+  search-kinds rulebook's section on the shape of a body and the rulebook against destroying the system
+  (`prompts/runner.toml`, `[review]`; 「The line's instructions」). Its one turn, named
+  `research-<run>-review-<n>` on the count of the run's own asks, is waited on until it ends (「A turn's
+  send」), and the session it goes out in is ended for the next session the slot takes.
+- **The turn is handed three things:** the review question, the task as the run was given it — which carries
+  the depth, the shape a deep dive's item names and the budget line — and the document as it stands.
+- **It looks for these faults and no others:** the question, or a part of it, left unanswered; a claim, a
+  figure or a quotation the sources at the document's end do not carry, or that rests on no page the run read,
+  which the reviewer settles by opening the source the document cites; a figure, a price, a rate or a version
+  with no date or as-of time beside it; anything left standing as known that the run could not confirm, which
+  belongs in the document's unconfirmed part; and a verdict the document's own sections do not deliver. Taste
+  is never a fault: a sentence that could be shorter, an order another writer would have chosen and a section
+  split another way all stay as they are.
+- **It answers `PASS`, or its findings,** each a block opened by a `FINDING:` line naming the fault in one line
+  and the part of the document it lies in, then a `WHY:` line saying what makes it a fault against a source, a
+  rule or a part of the question. A reviewer names faults and rewrites nothing: it holds no part of the
+  document's text, and every change goes back to the session that wrote it. An answer holding neither is taken
+  as naming no fault, the run's log saying so.
+- **Each finding sends the whole document back,** to a session of the run's own standing — its instructions, its
+  record whole and every capability it was given — asked with the rewrite question (`prompts/runner.toml`,
+  `[review]`) with the findings set in, the task and the document, and named `research-<run>-rewrite-<n>`. That
+  turn's text is the document: kept as what the run wrote at once, and held to its shape again where the run is a
+  deep dive's (「The deep dive's page」), so a rewrite that loses the shape is asked whole before it goes back to
+  the reviewer.
+- **Sends are bounded** by `[review]` `sends`: so many whole rewrites, and no more. A document the review still
+  finds faults in after them files nothing and tells no room a link: the run closes `failed` with the faults it
+  still holds named in its error, and a review turn that does not come back ends the run as any turn that does
+  (「A cut run」). A deep dive's try counts that failure and its next continues from the last document written
+  (「A run that continues」), so a retried dive researches nothing twice and runs the review from where the
+  document stood; once its tries are spent the item is blocked and its repair worker is handed those faults.
+- **Every ask, finding and rewrite is written into the run's log** under `review`.
+
+## The page check
+
+- **A deep dive's page is checked once, whole, before its report is told,** by the run's own model: once
   its Korean side is had and every narration its script allows is attached, and only while its items stand
   `finishing` and its document stands; a page whose report was told before, or whose document is gone
-  (「The page」), is never reviewed.
-- **Each ask of the review first gives back what its run still holds of agency,** by its owner
+  (「The page」), is never checked again. It holds the finished page together — the two sides, their figures and
+  terms, the citations and the narrations — after the document itself passed its review and was filed, and reads
+  the page as its reader will.
+- **Each ask of the check first gives back what its run still holds of agency,** by its owner
   (`DELETE /slot-requests?owner=research:<run>`): the run is closed, so all that can stand under its owner is
-  an earlier review ask whose admission or give-back never reached agency, which agency keeps in the role's
-  line, passed over but never dropped. A page therefore holds one review request at most. A release that
-  does not go through leaves the review pending, asked again on the page's retry wait.
-- **The review is one turn on a slot and a session of its own,** asked the way a run's are (「One run, step by
-  step」): a slot with `requestKey` `research:<run>:review:<n>`, `n` the count of the review's asks the ledger
-  keeps, counted before each ask so a review asked again is never asked under a request agency gave back,
-  `owner` `research:<run>`, `role` the role of the run's line, `source` the line, and the run's provider and
+  an earlier check ask whose admission or give-back never reached agency, which agency keeps in the role's
+  line, passed over but never dropped. A page therefore holds one check request at most. A release that
+  does not go through leaves the check pending, asked again on the page's retry wait.
+- **The check is one turn on a slot and a session of its own,** asked the way a run's are (「One run, step by
+  step」): a slot with `requestKey` `research:<run>:check:<n>`, `n` the count of the check's asks the ledger
+  keeps, counted before each ask so a check asked again is never asked under a request agency gave back,
+  `owner` `research:<run>`, `role` the settings' role, `source` the line, and the run's provider and
   model; once it is let in, a session started on that slot on the run's line, its record the run's, no
   capabilities and no `boundMs`, its system prompt the deep-dive rulebook's section on the review
-  (`prompts/runner.toml`, `[review]`) and the rulebook against destroying the system. The slot waits for its
-  place however long that takes, with no clock of this unit's, and agency binds it to the review's session as
-  it starts it (「The slots' children」); the one turn, named `research-<run>-review-<n>` on the same count,
+  (`prompts/runner.toml`, `[check]`) and the rulebook against destroying the system. The slot waits for its
+  place however long that takes, with no clock of this unit's, and agency binds it to the check's session as
+  it starts it (「The slots' children」); the one turn, named `research-<run>-check-<n>` on the same count,
   is waited on until it ends (「A turn's send」); the session is then ended and the slot given back. The turn's
   name is its own per ask as its slot's key is, since a stop stands over a turn's name until it is taken
-  back and a name used again would be refused by it: a review asked again never runs under a name an earlier
+  back and a name used again would be refused by it: a check asked again never runs under a name an earlier
   ask's stop still stands over. Its slot and its session are held under the run, so a restart gives them
   back. Agency asks the card its model needs for them, as for any slot that names no demand.
-- **The turn is handed the finished page:** the review question, then the English side and the Korean side,
+- **The turn is handed the finished page:** the check question, then the English side and the Korean side,
   each its title, its description and its body as the page holds them, then the English narration's script
   and the Korean narration's words as they were spoken.
 - **It answers `PASS`, or its fixes,** each a block opened by a `FIX:` line naming the side — `en` or `ko`
   with the section's heading as the English side writes it, or `narration-en` or `narration-ko` — then a
   `WHY:` line, then the part rewritten whole: a section with its heading line first, a narration whole.
   An answer holding neither is taken as no fix, the run's log saying so; a turn that writes nothing, or a
-  slot or session agency cannot give, leaves the review pending, asked again on the page's retry wait.
+  slot or session agency cannot give, leaves the check pending, asked again on the page's retry wait.
 - **Each fix redraws the part it names alone,** every other part kept as it is:
   - **an English section** is set in place of the section under that heading on the English side, and the
     rewritten section alone is translated (`docs/api.md`, 「The page」) and set in place of the Korean
@@ -553,8 +622,8 @@ daemon finishes, held first to the shape the deep dive asked for.
   keeps one file under a name, and the listen band refers to it in place of the first.
 - **A fix that cannot be placed** — no section under its heading — is left out, the run's log saying so; one
   whose translation or sound cannot be had yet stays pending, asked again on the page's retry wait. Once
-  every fix is applied, or left out, the review is done: it is never asked again, and the page is not
-  reviewed a second time.
+  every fix is applied, or left out, the check is done: it is never asked again, and the page is not
+  checked a second time.
 
 ## The page
 
@@ -623,7 +692,7 @@ daemon finishes, held first to the shape the deep dive asked for.
 - **A page whose document is gone is closed as failed.** Before a page is drawn again or asked for what it
   lacks — a deep dive's or the document of a run told to its room — its document is read with the artifact
   service's `GET /documents/{id}`. Where the archive answers 404, the document no longer stands: the page is
-  closed (`docs/store.md`, `pages`), lacking nothing, and is never drawn, asked for a part or reviewed again;
+  closed (`docs/store.md`, `pages`), lacking nothing, and is never drawn, asked for a part or checked again;
   its run's log says so under `filed`. Every item the document was filed for keeps the document's being gone
   as its `error`, and one still `finishing`, whose report nobody was told, waits for a try of its own after
   the retry wait, as after a failed try, so a fresh run researches it again. A run told to its room whose room
@@ -672,7 +741,7 @@ daemon finishes, held first to the shape the deep dive asked for.
 
 - **A call into agency that agency does not answer is asked again until it does:** the call not going
   through, its connection refused or reset, its answer breaking off, or agency answering 503 `stopping` while
-  it drains for its stop. This covers every call a run, a branch, a review, a notice and a place make for
+  it drains for its stop. This covers every call a run, a branch, a page check, a notice and a place make for
   their slots and sessions: a slot asked, its place asked for, a slot given back, a session started, read or
   ended, a turn sent, and an owner's release.
 - **The waits grow:** the first is `away_first_ms`, each next twice the one before up to `away_most_ms`
@@ -726,7 +795,7 @@ daemon finishes, held first to the shape the deep dive asked for.
   answering is answered, a branch's ask among them, and a run under way goes on towards its close.
 - **What has not ended by then is handed back before the process ends,** as a start would hand it back
   (「A restart」): each open run is closed `cut`, its error saying the unit stopped while the run was under
-  way, and its room told what it had written; then everything each open run and each closed run's review
+  way, and its room told what it had written; then everything each open run and each closed run's page check
   held of agency is given back by its owner, every place by the places' owner, and every arbiter demand the
   store holds is given back. A run is closed before what it held is given back, so its own work, which goes
   on until the process ends, finds it closed and tells no room a second time. A session agency did not end
@@ -743,11 +812,11 @@ daemon finishes, held first to the shape the deep dive asked for.
 - **A run is this unit's process's own.** A daemon that starts closes every run its store holds open as `cut`
   before its routes stand, and gives back everything the run held of agency by its owner, and every place
   the daemon had asked by the places' owner, `research:places` (`docs/design.md`, 「A node pulls」): one
-  `DELETE /slot-requests?owner=research:<run>` gives back each slot the run, its branches and its review
+  `DELETE /slot-requests?owner=research:<run>` gives back each slot the run, its branches and its page check
   asked, waiting or let in, and ends each session agency bound one of them to; each session the run held that
   agency did not end is then ended once its turn is over. Its room is told what it had written, as a cut run's
   is. A closed run whose review held a slot or a session at the restart is given back the same way, under its
-  run's owner, and the review stays pending, asked again on its page's retry wait. A notice to an agent under
+  run's owner, and the check stays pending, asked again on its page's retry wait. A notice to an agent under
   way at the restart is given back too: its session is ended once its turn is over, and then everything its
   owner `research:notice:<itemId>` holds is given back, so the checkout is never let go under a turn still
   going (`docs/api.md`, 「The notices」); it is not told again.
