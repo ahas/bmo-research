@@ -108,6 +108,10 @@ pub async fn open(app: Arc<App>, ask: BranchAsk) -> Result<BranchEnd, Refusal> {
     }
     Err(why) => return Ok(failed(0, &why)),
   };
+  // Put into English before any card or slot is held for it, so neither waits on the gate.
+  let english =
+    crate::english::english(&app.peers, angle, &format!("the angle of branch {index} of run {}", row.id))
+      .await;
   let mut held = Held {
     app: app.clone(),
     run: row.id,
@@ -159,7 +163,7 @@ pub async fn open(app: Arc<App>, ask: BranchAsk) -> Result<BranchEnd, Refusal> {
       }
     }
   }
-  let end = match let_in(&app, &row, &mut held, &slot, index, angle).await {
+  let end = match let_in(&app, &row, &mut held, &slot, index, &english).await {
     Ok(notes) => BranchEnd {
       index,
       state: BranchState::Completed,

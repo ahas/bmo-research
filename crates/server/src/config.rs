@@ -36,6 +36,7 @@ pub struct Settings {
   pub voice: Voice,
   pub calendar: Calendar,
   pub job: Job,
+  pub gate: Gate,
   pub stack: Stack,
   /// The data root, read from the environment as the settings are loaded; never a key of the file.
   #[serde(skip)]
@@ -67,6 +68,7 @@ impl Default for Settings {
       voice: Voice::default(),
       calendar: Calendar::default(),
       job: Job::default(),
+      gate: Gate::default(),
       stack: Stack::default(),
       data_root: data_root(),
     }
@@ -340,6 +342,22 @@ impl Default for Voice {
     Voice {
       settings: "voice.toml".into(),
       name: String::new(),
+    }
+  }
+}
+
+/// The gate whose translator puts a text a model is handed into English: its own settings file, whose `address` is
+/// where it answers and whose `token_file` names the file under `env/` holding its token.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Gate {
+  pub settings: String,
+}
+
+impl Default for Gate {
+  fn default() -> Self {
+    Gate {
+      settings: "gate.toml".into(),
     }
   }
 }

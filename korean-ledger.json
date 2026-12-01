@@ -1,4 +1,6 @@
 {
   "crates/server/src/document.rs": 1,
+  "crates/server/src/english.rs": 3,
+  "tests/english.rs": 1,
   "tests/literals.rs": 2
 }

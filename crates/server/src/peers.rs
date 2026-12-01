@@ -169,6 +169,18 @@ struct VoiceFile {
   token_file: Option<String>,
 }
 
+/// The gate's own settings file, the parts the daemon reads: where it answers and the file under `env/` its token
+/// stands in.
+#[derive(Deserialize)]
+struct GateFile {
+  address: String,
+  #[serde(default)]
+  token_file: Option<String>,
+}
+
+/// The longest the gate is waited on for one reading; its translator works through a queue.
+pub const GATE_CEILING: Duration = Duration::from_secs(120);
+
 /// A file a document keeps: its number, the name it is kept under, its type, and what it is read as where
 /// the archive says.
 #[derive(Debug, Clone, Deserialize)]
@@ -305,6 +317,36 @@ impl Peers {
       address: file.address,
       token,
     })
+  }
+
+  /// The gate at the address its own settings file names, with the token of the file it names.
+  pub fn gate(&self) -> Result<Peer, String> {
+    let path = self.settings.env_file(&self.settings.gate.settings);
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let file: GateFile = toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let token = match file.token_file.as_deref().map(str::trim).filter(|name| !name.is_empty()) {
+      Some(name) => Some(token_file(&self.settings.env_file(name))?),
+      None => None,
+    };
+    Ok(Peer {
+      name: "the gate",
+      address: file.address,
+      token,
+    })
+  }
+
+  /// One text read into English by the gate's translator (its `docs/api.md`, 「Translations」), waited on for at
+  /// most [`GATE_CEILING`]: the reading, and whether it is whole.
+  pub async fn english_reading(&self, text: &str) -> Result<(String, bool), String> {
+    let gate = self.gate()?;
+    let request = self
+      .request(&gate, reqwest::Method::POST, "/translations")
+      .json(&json!({ "language": "en", "originals": [text] }))
+      .timeout(GATE_CEILING);
+    let read = self.call(&gate, request, "POST /translations").await?;
+    let reading = &read["readings"][0];
+    let english = reading["text"].as_str().ok_or_else(|| "the gate answered no reading".to_string())?;
+    Ok((english.to_owned(), reading["whole"].as_bool().unwrap_or(false)))
   }
 
   /// The job service at the address its own settings file listens on, the loopback where it listens on every

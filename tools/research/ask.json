@@ -23,7 +23,7 @@
       "type": "integer"
     },
     "name": {
-      "description": "The thing's name.",
+      "description": "The thing's name, in English; one in another language is put into English through the gate's translator before the deep dive's model reads it.",
       "minLength": 1,
       "type": "string"
     },

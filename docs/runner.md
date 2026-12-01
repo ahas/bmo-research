@@ -80,6 +80,12 @@ run is this unit's.
   references run's the subject, its key and kind, who asked, when, the dossier's language, the candidate
   limit, the image engines and its budget line. None of them names a span of time: nothing of a run is
   bounded by a clock (「Nothing of a run is clocked」).
+- **The request is in English.** The question it is filled with is handed over in English, put into English
+  through the gate where it holds a letter outside the Latin script (`docs/api.md`, 「Calls this unit makes」).
+  A room's research is followed by the language the question was asked in, which its result is written in; a deep
+  dive's page and a references dossier have languages of their own and are followed by none. The run keeps the
+  question as asked, which decides its document's language. The rounds and the scope check are handed the same
+  English, and a branch's angle is put into English the same way before its card or slot is asked.
 
 ## One run, step by step
 

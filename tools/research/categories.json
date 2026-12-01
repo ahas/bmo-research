@@ -40,7 +40,7 @@
       "description": "How often a topic is gathered, or a category's sources are read."
     },
     "instruction": {
-      "description": "A topic's own instruction: what to gather and how to write it up.",
+      "description": "A topic's own instruction: what to gather and how to write it up, in English; one in another language is put into English through the gate's translator before the deep dive's model reads it.",
       "type": "string"
     },
     "model": {

@@ -19,6 +19,7 @@ use crate::App;
 use crate::config::KeyDefaults;
 use crate::dive::{self, Speech};
 use crate::document;
+use crate::english;
 use crate::peers::{Ending, Fault, Peers};
 use crate::references::{self, ReferenceAsk};
 use crate::store::{NewResearchRun, ResearchRunRow, RunDocument, Store, now_ms};
@@ -327,9 +328,9 @@ pub fn budget_line(kept: KeyDefaults) -> String {
 }
 
 /// The request a run is put to, its line's template filled with the ask.
-pub fn request(ask: &ResearchRunAsk, kept: KeyDefaults) -> String {
+pub fn request(ask: &ResearchRunAsk, question: &str, kept: KeyDefaults) -> String {
   if line_of(&ask.key) == "browse" {
-    return fill(words::BROWSE_REQUEST, &[("task", ask.query.trim())]).trim().to_string();
+    return fill(words::BROWSE_REQUEST, &[("task", question.trim())]).trim().to_string();
   }
   let branches = match kept.branches {
     0 => "no branches".to_string(),
@@ -341,7 +342,7 @@ pub fn request(ask: &ResearchRunAsk, kept: KeyDefaults) -> String {
   fill(
     words::SEARCH_REQUEST,
     &[
-      ("query", ask.query.trim()),
+      ("query", question.trim()),
       ("asker", said(&ask.asker).unwrap_or("the owner")),
       ("askedAt", &asked_at),
       ("options", &options),
@@ -355,12 +356,17 @@ pub fn request(ask: &ResearchRunAsk, kept: KeyDefaults) -> String {
 }
 
 /// The request a references run is put to, its template filled with the ask and the options it names.
-pub fn references_request(ask: &ResearchRunAsk, reference: &ReferenceAsk, kept: KeyDefaults) -> String {
+pub fn references_request(
+  ask: &ResearchRunAsk,
+  question: &str,
+  reference: &ReferenceAsk,
+  kept: KeyDefaults,
+) -> String {
   let asked_at = chrono::Utc::now().to_rfc3339();
   fill(
     words::REFERENCE_REQUEST,
     &[
-      ("query", ask.query.trim()),
+      ("query", question.trim()),
       ("subjectKey", &reference.subject_key),
       ("kind", &reference.kind),
       ("asker", said(&ask.asker).unwrap_or("the owner")),
@@ -876,6 +882,8 @@ fn continued(app: &App, ask: &ResearchRunAsk, filing: &Filing) -> Option<Continu
 struct Going {
   run: i64,
   ask: ResearchRunAsk,
+  /// The question as its model is handed it, in English (「The request」).
+  question: String,
   filing: Filing,
   line: &'static str,
   /// Its slot as it was asked, whose token it is given back by.
@@ -1017,9 +1025,16 @@ async fn sent_out(
   } else {
     (browse_instructions().map_err(Refused::Failed)?, Vec::new())
   };
+  // The model is handed the question in English; a room's result is written in the language it was asked in, so
+  // that language follows it, while a page's and a dossier's languages are their own.
+  let what = format!("the question of a {} research", ask.key);
+  let question = match &filing {
+    Filing::Room => english::question(&app.peers, &ask.query, &what).await,
+    Filing::Page(_) | Filing::References => english::english(&app.peers, &ask.query, &what).await,
+  };
   let prompt = match &reference {
-    Some(reference) => references_request(&ask, reference, kept),
-    None => request(&ask, kept),
+    Some(reference) => references_request(&ask, &question, reference, kept),
+    None => request(&ask, &question, kept),
   };
   let options = options_text(&ask.options);
   let run = app
@@ -1095,6 +1110,7 @@ async fn sent_out(
   let going = Going {
     run,
     ask,
+    question,
     filing,
     line,
     slot,
@@ -1371,7 +1387,7 @@ async fn scope_skip(app: &App, going: &Going, seat: &mut Seat) -> Option<String>
   let floor = page.floor.as_deref()?;
   let ask = &words::runner().scope;
   let question = fill(&ask.question, &[("outside", &ask.outside), ("inside", &ask.inside)]);
-  let prompt = format!("{question}\n\n## The task\n\n{}", going.ask.query);
+  let prompt = format!("{question}\n\n## The task\n\n{}", going.question);
   let name = format!("research-{}-scope", going.run);
   match turn(app, going, seat, &name, &prompt).await {
     Ok(text) if scope_marker(&text, &ask.outside) => Some(floor.to_owned()),

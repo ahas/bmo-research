@@ -11,7 +11,8 @@ Queue a thing for the daemon; its report comes back to the room as an instructio
 
     bmo use research/ask --json '{"name": "<the thing>", "address": "<its maker page>", "category": "it", "because": "<why it is asked, one line>"}'
 
-- `name` (required): the thing's name. `address` (required): its maker's own page.
+- `name` (required): the thing's name, in English; one in another language is put into English through the
+  gate's translator before the deep dive's model reads it. `address` (required): its maker's own page.
 - `category`: default: `it`. `shape`: `manual` or `investigation`, only for a `manual-or-investigation` category;
   default: `manual`.
 - `because`: why it is asked, in the asker's words.
@@ -38,7 +39,9 @@ ends: the answer in a line or two and its document's link.
 
 - `key` (required): the depth. `search:basic` for one value or one fact, `search:thorough` for a question with a
   few angles, `search:exhaustive` for a deep dive, `browse` for a task that must open and click through pages.
-- `query` (required): the question, written whole as the owner means it.
+- `query` (required): the question, written whole as the owner means it, in English. One in another language is
+  put into English through the gate's translator before the run's model reads it; the result still comes back in
+  the language it was asked in.
 - `roomId`: the room the result comes back to; pass the room this turn answers.
 - `asker`: who asked, as the room knows them; default: the owner. `options`: such as a brief, a table or the
   full document.
@@ -88,7 +91,8 @@ Read one rulebook this search run was handed, whole, once its deciding section s
     bmo use research/rooms --json '{"action": "add", "category": "security", "room": <room id>}'
 
 - `categories`: `add` needs `name`, `purpose` and `shape` (`manual-or-investigation`, `advisory`, `brief`,
-  `topic`), and takes `cadenceMinutes`, `gatherMinutes`, `instruction` (a topic's own), `calendar`
+  `topic`), and takes `cadenceMinutes`, `gatherMinutes`, `instruction` (a topic's own, in English: one in another language is put into English through the gate's
+  translator before the model reads it), `calendar`
   (`{"realm": ..., "calendarId": ...}`, for a topic's dated findings), `provider` and `model`. `change` needs
   `name` and takes the same fields: an empty `provider` or `model` gives the settings' road back, and
   `"calendar": null` takes the calendar away. `remove` needs `name`.

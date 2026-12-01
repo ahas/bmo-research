@@ -1002,6 +1002,17 @@ of these units, and reads each one's address and token from that unit's own file
   second until its `state` is `done` or `failed`, however long that takes, its `waitingOn` read as it
   stands, a 404 the synthesis gone, an unanswered read or a 5xx read again; and
   `GET /syntheses/{synthesisId}/sound`, the sound, OGG/Opus.
+- **the gate:** at the address and with the token its own settings file under `env/` names
+  (`docs/settings.md`, 「Peers」): `POST /translations` with `language` `en` and `originals` the one text, answered
+  with `readings`, each `text` and `whole`, for every text a model is handed that holds a letter outside the Latin
+  script: a run's question as its request is composed, whatever asked it (a room's research, a deep dive's question
+  carrying an item's name or a topic's instruction, a references run), and a branch's angle before its card or
+  slot is asked (`docs/runner.md`, 「The request」). A text of Latin letters alone is handed over as written with
+  no call. The call is waited on for at most 120 seconds, since the gate's translator works through a queue, and
+  nothing is refused for its language: a reading the gate gives whole goes on in English, one it gives in part
+  goes on as given, and with no gate file, no answer within the ceiling, a refusal or an answer that does not read
+  the text goes on as written; the journal says once which it was. The text as written is what the run keeps and
+  what decides the language its result is written in.
 - **the job service:** at the address and with the token its own settings file under `env/` names
   (`docs/settings.md`, 「Peers」): `POST /items` with `title`, `brief`, `queueName`, `assigneeName` and
   `labels` — the settings' and `research-item`, the lead item's number — a stuck item's repair for the

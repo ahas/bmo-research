@@ -28,7 +28,7 @@
       "type": "string"
     },
     "query": {
-      "description": "The question, written whole as the owner means it.",
+      "description": "The question, written whole as the owner means it, in English; one in another language is put into English through the gate's translator before the run's model reads it, and the result still comes back in the language it was asked in.",
       "minLength": 1,
       "type": "string"
     },
