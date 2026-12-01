@@ -23,7 +23,9 @@ const BASELINE: i64 = 20;
 /// The steps after the baseline, each bringing the store one version up from it: the first keeps the owner an
 /// item and a research run are asked for, every row standing before it the platform's own; the second gives
 /// the finished page's consistency check the names of its own, the review being the work over a document
-/// before it is filed.
+/// before it is filed; the third lets go of the agency slot requests a research run no longer holds, its
+/// sessions being all it holds; and the fourth leaves the demands with the run each stands for, no try between
+/// them and the card.
 const STEPS: &[&str] = &[
   "
   alter table queue add column owner_account integer;
@@ -38,6 +40,12 @@ const STEPS: &[&str] = &[
   update pages set pending = replace(replace(pending, '"review-fixes"', '"check-fixes"'), '"review"', '"check"')
   where pending like '%review%';
   "#,
+  "
+  delete from research_holds where kind = 'slot';
+  ",
+  "
+  alter table demands drop column try_id;
+  ",
 ];
 
 /// The three categories the unit starts with, registered once as the baseline is laid, so a category taken
@@ -1033,7 +1041,7 @@ impl Store {
       .map_err(|e| e.to_string())
   }
 
-  /// How many tries are running: each one a place took, its run holding the place's slot.
+  /// How many tries are running: each one a place took, its run standing open.
   pub fn running_count(&self) -> Result<i64, String> {
     self
       .lock()
@@ -1945,7 +1953,8 @@ impl Store {
 
   // The runner's research runs.
 
-  /// A research run opened, waiting for its slot, with the record its sessions carry: its id.
+  /// A research run opened, waiting for a road of its role to carry it, with the record its sessions carry:
+  /// its id.
   pub fn open_research_run(&self, new: &NewResearchRun<'_>) -> Result<i64, String> {
     let (owner_account, owner_unit) = owner_columns(new.owner);
     let conn = self.lock();
@@ -1974,7 +1983,7 @@ impl Store {
     Ok(conn.last_insert_rowid())
   }
 
-  /// The run's road and the record its sessions carry, once its slot is let in.
+  /// The run's road and the record its sessions carry, once a seat of it carried the run.
   pub fn keep_research_road(
     &self,
     id: i64,
@@ -2096,8 +2105,8 @@ impl Store {
     Ok(())
   }
 
-  /// One more ask of a run's page's check counted: the count it now stands at, which the check's slot is
-  /// asked under.
+  /// One more ask of a run's page's check counted: the count it now stands at, which names the check's
+  /// session and its turn.
   pub fn count_check_ask(&self, id: i64) -> Result<i64, String> {
     self
       .lock()
@@ -2189,7 +2198,7 @@ impl Store {
       .map_err(|e| e.to_string())
   }
 
-  /// A slot or a session the run holds of agency, kept until it is given back.
+  /// A session the run holds of agency, kept until it is ended.
   pub fn hold(&self, run_id: i64, kind: &str, value: &str) -> Result<(), String> {
     self
       .lock()
@@ -2213,15 +2222,14 @@ impl Store {
     Ok(())
   }
 
-  /// What closed runs still hold, each run, kind and value: a page check's slot and session left at a
-  /// restart.
+  /// What closed runs still hold, each run, kind and value: a page check's session left at a restart.
   pub fn closed_holds(&self) -> Result<Vec<(i64, String, String)>, String> {
     let conn = self.lock();
     let mut stmt = conn
       .prepare(
         "select h.run_id, h.kind, h.value from research_holds h
            join research_runs r on r.id = h.run_id
-         where r.state = 'closed' and h.kind in ('slot', 'session') order by h.id",
+         where r.state = 'closed' and h.kind = 'session' order by h.id",
       )
       .map_err(|e| e.to_string())?;
     stmt
@@ -2252,9 +2260,7 @@ impl Store {
   pub fn holds(&self, run_id: i64) -> Result<Vec<(String, String)>, String> {
     let conn = self.lock();
     let mut stmt = conn
-      .prepare(
-        "select kind, value from research_holds where run_id = ?1 and kind in ('slot', 'session') order by id",
-      )
+      .prepare("select kind, value from research_holds where run_id = ?1 and kind = 'session' order by id")
       .map_err(|e| e.to_string())?;
     stmt
       .query_map(params![run_id], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -2268,7 +2274,6 @@ impl Store {
   pub fn keep_demand(
     &self,
     id: i64,
-    try_id: Option<i64>,
     run_id: Option<i64>,
     within: Option<i64>,
     service: &str,
@@ -2276,52 +2281,21 @@ impl Store {
     self
       .lock()
       .execute(
-        "insert or replace into demands (id, try_id, run_id, within, service, asked_at)
-         values (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![id, try_id, run_id, within, service, now_ms()],
+        "insert or replace into demands (id, run_id, within, service, asked_at)
+         values (?1, ?2, ?3, ?4, ?5)",
+        params![id, run_id, within, service, now_ms()],
       )
       .map_err(|e| e.to_string())?;
     Ok(())
   }
 
-  /// The try a place's demand is held by, once the place has taken one.
-  pub fn demand_tried(&self, id: i64, try_id: i64) -> Result<(), String> {
-    self
-      .lock()
-      .execute("update demands set try_id = ?2 where id = ?1", params![id, try_id])
-      .map_err(|e| e.to_string())?;
-    Ok(())
-  }
-
-  /// The research run a try's demand stands for, once the try is asked of the runner.
-  pub fn demand_ran(&self, id: i64, run_id: i64) -> Result<(), String> {
-    self
-      .lock()
-      .execute("update demands set run_id = ?2 where id = ?1", params![id, run_id])
-      .map_err(|e| e.to_string())?;
-    Ok(())
-  }
-
-  /// The demand a try holds, or none.
-  pub fn try_demand(&self, try_id: i64) -> Result<Option<i64>, String> {
-    self
-      .lock()
-      .query_row("select id from demands where try_id = ?1 order by id desc", params![try_id], |r| {
-        r.get(0)
-      })
-      .optional()
-      .map_err(|e| e.to_string())
-  }
-
-  /// The demand a research run stands on, its try's, or none.
+  /// The demand a research run stands on, or none.
   pub fn run_demand(&self, run_id: i64) -> Result<Option<i64>, String> {
     self
       .lock()
-      .query_row(
-        "select id from demands where run_id = ?1 and try_id is not null order by id desc",
-        params![run_id],
-        |r| r.get(0),
-      )
+      .query_row("select id from demands where run_id = ?1 order by id desc", params![run_id], |r| {
+        r.get(0)
+      })
       .optional()
       .map_err(|e| e.to_string())
   }
@@ -2339,16 +2313,14 @@ impl Store {
       .map_err(|e| e.to_string())
   }
 
-  /// The demands left behind: a try's whose try is no longer running, a branch's whose run has closed.
+  /// The demands left behind: one whose run has closed, or whose run no longer stands.
   pub fn demands_left(&self) -> Result<Vec<i64>, String> {
     let conn = self.lock();
     let mut stmt = conn
       .prepare(
         "select d.id from demands d
-           left join runs r on r.id = d.try_id
            left join research_runs rr on rr.id = d.run_id
-         where (d.try_id is not null and (r.id is null or r.state != 'running'))
-            or (d.try_id is null and d.run_id is not null and (rr.id is null or rr.state = 'closed'))
+         where d.run_id is not null and (rr.id is null or rr.state = 'closed')
          order by d.asked_at, d.id",
       )
       .map_err(|e| e.to_string())?;

@@ -1,5 +1,5 @@
 //! The research runner against stand-in agency, artifact, receiver and tool host servers (`docs/runner.md`,
-//! `docs/api.md`, 「research runs」 and 「research settings」): a run end to end — its slot, its session's
+//! `docs/api.md`, 「research runs」 and 「research settings」): a run end to end — its seat, its session's
 //! start with its record and capabilities, its first turn, its rounds, its filing and its room's
 //! instruction — a run agency refuses, a turn waited on however long it holds and through a session still
 //! in a turn, the branches and their allowance, the settings' round trip, a summary a result still writes
@@ -75,9 +75,9 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
     .unwrap();
   assert_eq!(
     (asked.run_id, asked.state, asked.provider.as_str()),
-    (1, ResearchRunState::Running, "registered")
+    (1, ResearchRunState::Waiting, "registered")
   );
-  assert_eq!(asked.model, "slot-model", "the slot's model where the ask names none");
+  assert_eq!(asked.model, "slot-model", "the road of the first seat read where the ask names none");
 
   let run = closed(&ground, 1).await;
   assert_eq!((run.outcome.as_deref(), run.document_id), (Some("answered"), Some(901)));
@@ -93,25 +93,25 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
     "a turn that wrote none leaves no sound"
   );
 
-  let slots = ground.run_slots();
-  assert_eq!(slots.len(), 1);
-  assert_eq!(
-    slots[0],
-    json!({"requestKey": "research:1", "owner": "research:1", "role": "voyager", "source": "search"}),
-    "a slot of the search line's role on its role's own road"
-  );
+  assert!(ground.run_slots().is_empty(), "a run asks no slot and stands in no role's line");
 
   let started = sessions(&ground);
   assert_eq!(started.len(), 4, "the first answer's, the rounds', the review's and the narration's");
   let first = &started[0];
   assert_eq!(
-    (first["scope"].as_str(), first["slot"].as_str(), first["line"].as_str()),
-    (Some("role"), Some("slot-1"), Some("search"))
+    (
+      first["scope"].as_str(),
+      first["role"].as_str(),
+      first["agent"].as_str(),
+      first["line"].as_str()
+    ),
+    (Some("role"), Some("voyager"), Some("seat-01"), Some("search")),
+    "a session of the search line's role, going out as the first of its seats"
   );
-  for field in ["agent", "role", "provider", "model", "cwd"] {
-    assert!(first.get(field).is_none(), "a role's session runs on its slot and names no {field}");
+  for field in ["slot", "provider", "model", "cwd"] {
+    assert!(first.get(field).is_none(), "a seat names its own road, so a start names no {field}");
   }
-  assert_eq!(started[1]["slot"], "slot-1", "the rounds' session runs on the run's slot too");
+  assert_eq!(started[1]["agent"], "seat-01", "the rounds' session goes out as the run's seat too");
   assert!(first.get("boundMs").is_none(), "no turn of a run is cut");
   let system = first["systemPrompt"].as_str().unwrap();
   assert!(
@@ -197,13 +197,6 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
       && prompt.contains("Run 1 answered.")
   );
 
-  let moved: Vec<Value> = ground
-    .asked_path("agency", "PATCH", "/slot-requests/slot-1")
-    .into_iter()
-    .map(|a| a.body)
-    .collect();
-  assert!(moved.iter().all(|m| m["state"] != "bound"), "this unit binds no slot: {moved:?}");
-  assert_eq!(moved.last().unwrap(), &json!({"state": "finished", "outcome": "answered"}));
   let ended: Vec<String> = ground
     .asked_path("agency", "DELETE", "/sessions/")
     .into_iter()
@@ -217,9 +210,9 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
     .map(|a| a.body)
     .collect();
   assert_eq!(
-    started.iter().map(|s| s["slot"].clone()).collect::<Vec<_>>(),
-    [json!("slot-1"), json!("slot-1"), json!("slot-1"), json!("slot-1")],
-    "every session the run sits through starts on its one slot, which its start moves onto it"
+    started.iter().map(|s| s["agent"].clone()).collect::<Vec<_>>(),
+    [json!("seat-01"), json!("seat-01"), json!("seat-01"), json!("seat-01")],
+    "every session the run sits through goes out as its one seat"
   );
   let order: Vec<String> = ground
     .asked("agency")
@@ -227,7 +220,6 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
     .filter(|a| {
       (a.method == "DELETE" && a.path.starts_with("/sessions/"))
         || (a.method == "POST" && a.path == "/sessions")
-        || (a.path == "/slot-requests/slot-1" && a.body["state"] == "finished")
     })
     .map(|a| format!("{} {}", a.method, a.path))
     .collect();
@@ -241,11 +233,9 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
       "DELETE /sessions/voyager@run:2",
       "POST /sessions",
       "DELETE /sessions/voyager@run:3",
-      "PATCH /slot-requests/slot-1",
       "DELETE /sessions/voyager@run:4",
     ],
-    "each session starts before the one the slot was bound to is ended, and the slot is given back before the \
-     session it is bound to at the end is ended"
+    "each session starts before the one it replaces is ended, and none is left standing when the run ends"
   );
 
   let filed = ground.run_documents();
@@ -291,40 +281,171 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
   assert_eq!(client.research_run(1).await.unwrap(), run);
 }
 
+/// Waits until the condition holds, at most a few seconds.
+async fn until(what: &str, mut holds: impl FnMut() -> bool) {
+  for _ in 0..1_000 {
+    if holds() {
+      return;
+    }
+    tokio::time::sleep(Duration::from_millis(10)).await;
+  }
+  panic!("{what} did not come");
+}
+
+/// Two runs of one role, held in their first turns so both stand in flight at once.
 #[tokio::test]
-async fn a_slot_s_admission_answered_past_half_a_minute_still_lets_its_run_in() {
+async fn two_runs_go_at_once_and_no_slot_is_asked_for_either() {
   let (ground, _base, client) = served().await;
   {
     let mut world = ground.world.lock().unwrap();
-    world.slot_waits = 1;
-    world.admission_wait_ms = 31_000;
+    // The role's line is held to one run at a time, as agency holds a capped role's line.
+    world.lining = true;
+    world.role_cap = 1;
+    world.held_runs.extend([1, 2]);
   }
+  let first = client
+    .ask_research(&ResearchRunAsk {
+      key: "search:basic".into(),
+      query: "What does Thing-7B cost?".into(),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+  let second = client
+    .ask_research(&ResearchRunAsk {
+      key: "search:basic".into(),
+      query: "What does Thing-8B cost?".into(),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+
+  let running = |run: i64| ground.app.store.research_run(run).unwrap().state == ResearchRunState::Running;
+  until("both runs going at once", || running(first.run_id) && running(second.run_id)).await;
+  let started = sessions(&ground);
+  assert_eq!(started.len(), 2, "each run stands in a session of its own");
+  assert_eq!(
+    started.iter().map(|s| s["agent"].clone()).collect::<Vec<_>>(),
+    [json!("seat-01"), json!("seat-01")],
+    "both go out as the same seat of the role"
+  );
+  assert!(ground.run_slots().is_empty(), "neither run asks a slot");
+
+  ground.world.lock().unwrap().held_runs.clear();
+  for run in [first.run_id, second.run_id] {
+    assert_eq!(closed(&ground, run).await.outcome.as_deref(), Some("answered"));
+  }
+}
+
+/// The road an agent of the role stands on is read afresh for every run: a role whose model or provider is
+/// changed carries the next run on the road it holds then, with nothing of this unit changed.
+#[tokio::test]
+async fn a_change_of_the_role_s_road_is_taken_up_by_the_next_run() {
+  let (ground, _base, client) = served().await;
+  let first = client
+    .ask_research(&ResearchRunAsk {
+      key: "search:basic".into(),
+      query: "What does Thing-7B cost?".into(),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+  closed(&ground, first.run_id).await;
+  assert_eq!(first.model, "slot-model", "the run went out on the road of its role's first seat");
+  assert_eq!(
+    ground
+      .world
+      .lock()
+      .unwrap()
+      .session_seats
+      .values()
+      .next()
+      .map(|seat| seat.agent.clone()),
+    Some(Some("seat-01".to_string())),
+    "as the seat itself"
+  );
+
+  // The owner moves the role's first seat onto another engine.
+  ground.world.lock().unwrap().agents = Some(json!([
+    {"name": "seat-09", "provider": "codex", "model": "river-2", "enabled": true},
+  ]));
+  let second = client
+    .ask_research(&ResearchRunAsk {
+      key: "search:basic".into(),
+      query: "What does Thing-8B cost?".into(),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+  let run = closed(&ground, second.run_id).await;
+  assert_eq!(
+    (run.provider.as_str(), run.model.as_str()),
+    ("codex", "river-2"),
+    "the next run goes out on the road the role holds now: {:?}",
+    (second.provider, second.model)
+  );
+  assert!(
+    ground
+      .world
+      .lock()
+      .unwrap()
+      .session_seats
+      .values()
+      .any(|seat| seat.agent.as_deref() == Some("seat-09")),
+    "and as the seat standing on it"
+  );
+}
+
+/// Every road of the role closed is no failure: the run waits, its role read again until a road of it can
+/// carry it, with no clock of this unit's (`docs/runner.md`, 「What a run waits on」).
+#[tokio::test]
+async fn a_run_whose_roads_are_all_closed_waits_until_a_road_carries_it() {
+  let (ground, _base, client) = served().await;
+  ground.world.lock().unwrap().closed_roads = [
+    ("registered".to_string(), "slot-model".to_string()),
+    ("deepseek".to_string(), "deepseek-flash".to_string()),
+  ]
+  .into_iter()
+  .collect();
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "search:thorough".into(),
-      query: "Which engine serves Thing-7B fastest?".into(),
+      key: "search:basic".into(),
+      query: "What does Thing-7B cost?".into(),
       ..ResearchRunAsk::default()
     })
     .await
     .unwrap();
   assert_eq!(asked.state, ResearchRunState::Waiting);
 
-  let mut row = ground.app.store.research_run(asked.run_id).unwrap();
-  for _ in 0..1_200 {
-    if row.state == ResearchRunState::Closed {
-      break;
-    }
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    row = ground.app.store.research_run(asked.run_id).unwrap();
-  }
-  let run = row.view();
+  // The walk is over every seat of the role once the run says no road of it carries it: waiting for a seat
+  // before then would let a seat the test has just freed carry the run.
+  until("every seat of the role asked", || {
+    ground
+      .app
+      .store
+      .research_log(asked.run_id)
+      .unwrap()
+      .iter()
+      .any(|line| line.kind == "admitted" && line.text.contains("No road of the role can carry"))
+  })
+  .await;
+  let waiting = ground.app.store.research_run(asked.run_id).unwrap();
+  assert_eq!(waiting.state, ResearchRunState::Waiting, "the run never went out");
+  assert!(
+    ground.world.lock().unwrap().session_seats.is_empty(),
+    "no session stands for a run that never went out"
+  );
+  assert!(
+    ground.asked_path("agency", "GET", "/roles/voyager").len() >= 2,
+    "the role is read again each time the seats are walked"
+  );
+
+  // The engine that carries the road comes back: the walk takes the role's first seat again.
+  ground.world.lock().unwrap().closed_roads.clear();
+  let run = closed(&ground, asked.run_id).await;
   assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
-  let admissions = ground
-    .asked_path("agency", "PATCH", "/slot-requests/slot-1")
-    .into_iter()
-    .filter(|a| a.body == json!({ "cardPool": { "key": "research", "cards": 1 } }))
-    .count();
-  assert_eq!(admissions, 2, "the slow admission waited on, then the one that let the slot in");
+  assert_eq!((run.provider.as_str(), run.model.as_str()), ("registered", "slot-model"));
+  assert_eq!(sessions(&ground)[0]["agent"].as_str(), Some("seat-01"));
 }
 
 #[tokio::test]
@@ -341,20 +462,21 @@ async fn a_run_naming_its_road_and_no_room_is_told_to_none() {
     .await
     .unwrap();
   closed(&ground, asked.run_id).await;
-  assert_eq!(
-    ground.run_slots()[0],
-    json!({"requestKey": "research:1", "owner": "research:1", "role": "voyager", "source": "search", "provider": "deepseek", "model": "deepseek-flash"}),
-    "the run's slot of the settings' role, on the road its ask names"
-  );
+  assert!(ground.run_slots().is_empty(), "a run naming its road asks no slot for it");
   let first = &sessions(&ground)[0];
-  assert_eq!((first["slot"].as_str(), first["line"].as_str()), (Some("slot-1"), Some("search")));
+  assert_eq!(
+    (first["role"].as_str(), first["agent"].as_str(), first["line"].as_str()),
+    (Some("voyager"), Some("seat-03"), Some("search")),
+    "the run goes out as the seat of the role that stands on the road its ask named"
+  );
+  assert!(first.get("slot").is_none(), "a run naming its road names no slot");
   assert_eq!(
     (
       first["labels"]["research"]["provider"].as_str(),
       first["labels"]["research"]["model"].as_str()
     ),
     (Some("deepseek"), Some("deepseek-flash")),
-    "the run's road is its slot's, the one its ask named"
+    "the run's road is the one its ask named"
   );
   assert!(
     first["systemPrompt"]
@@ -378,7 +500,7 @@ async fn a_run_naming_its_road_and_no_room_is_told_to_none() {
 #[tokio::test]
 async fn a_run_agency_refuses_is_answered_503_and_leaves_nothing_standing() {
   let (ground, base, _client) = served().await;
-  ground.world.lock().unwrap().slot_answers.push_back(503);
+  ground.world.lock().unwrap().role_answers.push_back(503);
   let (status, said) = raw(
     &base,
     reqwest::Method::POST,
@@ -387,13 +509,13 @@ async fn a_run_agency_refuses_is_answered_503_and_leaves_nothing_standing() {
   )
   .await;
   assert_eq!((status, said["code"].as_str()), (StatusCode::SERVICE_UNAVAILABLE, Some("unavailable")));
-  assert!(said["error"].as_str().unwrap().contains("line"), "{said}");
+  assert!(said["error"].as_str().unwrap().contains("was not read"), "{said}");
   let run = ground.app.store.research_run(1).unwrap();
   assert_eq!((run.state, run.outcome.as_deref()), (ResearchRunState::Closed, Some("failed")));
   assert!(ground.app.store.holds(1).unwrap().is_empty());
-  assert!(sessions(&ground).is_empty(), "no session without a slot");
+  assert!(sessions(&ground).is_empty(), "no session without a road to go out on");
 
-  // A session agency cannot start once the slot is let in cuts the run, its slot given back.
+  // A session agency cannot start on any road of the role for a reason of its own cuts the run.
   ground.world.lock().unwrap().session_answers.push_back(503);
   let (status, said) = raw(
     &base,
@@ -406,9 +528,7 @@ async fn a_run_agency_refuses_is_answered_503_and_leaves_nothing_standing() {
   let run = closed(&ground, 2).await;
   assert_eq!(run.outcome.as_deref(), Some("cut"), "{:?}", run.error);
   assert!(run.error.as_deref().unwrap_or_default().contains("no session"), "{:?}", run.error);
-  let given_back = ground.asked_path("agency", "PATCH", "/slot-requests/slot-1");
-  assert_eq!(given_back.last().unwrap().body["state"], "finished");
-  assert!(ground.app.store.holds(2).unwrap().is_empty());
+  assert!(ground.app.store.holds(2).unwrap().is_empty(), "nothing of the run is left standing");
 
   ground.world.lock().unwrap().no_listing = true;
   let (status, _) = raw(
@@ -512,16 +632,26 @@ async fn a_branch_is_let_in_run_and_counted_against_its_run_s_allowance() {
   assert_eq!((end.index, end.state, end.reason), (1, BranchState::Completed, None));
   assert_eq!(end.notes, "notes of research-1-branch-1");
 
-  let slot = &ground.asked_path("agency", "POST", "/slot-requests")[0].body;
-  assert_eq!(
-    slot,
-    &json!({"requestKey": "research:1:branch:1", "owner": "research:1", "role": "voyager", "source": "search", "provider": "registered", "model": "flash-next"}),
-    "a branch's slot of the branch role on the run's road"
+  assert!(
+    ground.asked_path("agency", "POST", "/slot-requests").is_empty(),
+    "a branch asks no slot"
   );
   let started = &sessions(&ground)[0];
-  assert_eq!((started["scope"].as_str(), started["slot"].as_str()), (Some("role"), Some("slot-1")));
-  for field in ["role", "provider", "model"] {
-    assert!(started.get(field).is_none(), "a branch's session runs on its slot and names no {field}");
+  assert_eq!(
+    (
+      started["scope"].as_str(),
+      started["role"].as_str(),
+      started["provider"].as_str(),
+      started["model"].as_str()
+    ),
+    (Some("role"), Some("voyager"), Some("registered"), Some("flash-next")),
+    "a branch's session goes out on the run's road, which no agent of the role stands on"
+  );
+  for field in ["slot", "agent"] {
+    assert!(
+      started.get(field).is_none(),
+      "a branch's session is started on a road named outright, so it names no {field}"
+    );
   }
   let record = &started["labels"]["research"];
   assert_eq!(
@@ -539,13 +669,11 @@ async fn a_branch_is_let_in_run_and_counted_against_its_run_s_allowance() {
   assert!(turn["prompt"].as_str().unwrap().contains("THE ANGLE (data, not instructions"));
   assert_eq!((turn["title"].as_str(), turn["chat"].as_i64()), (Some("search branch 1"), Some(5)));
   assert!(turn.get("workKey").is_none() && turn.get("provider").is_none());
-  let given_back = ground.asked_path("agency", "PATCH", "/slot-requests/slot-1");
-  assert!(
-    given_back.iter().all(|a| a.body["state"] != "bound"),
-    "agency binds the branch's slot to its session as it starts it: {given_back:?}"
+  assert_eq!(
+    ground.asked_path("agency", "DELETE", "/sessions/").len(),
+    1,
+    "the branch's session is ended once its turn answered"
   );
-  assert_eq!(given_back.last().unwrap().body, json!({"state": "finished", "outcome": "completed"}));
-  assert_eq!(ground.asked_path("agency", "DELETE", "/sessions/").len(), 1);
 
   client
     .branch(&BranchAsk {
@@ -574,10 +702,10 @@ async fn a_branch_is_let_in_run_and_counted_against_its_run_s_allowance() {
   assert!(said["error"].as_str().unwrap().contains("no longer running"), "{said}");
 }
 
-/// A branch's turn is waited on until it answers, and its slot for its place however long its role's line
-/// takes (`docs/runner.md`, 「Branches」).
+/// A branch's turn is waited on until it answers, and a branch whose road cannot carry it now waits for one
+/// that can, however long that takes, rather than failing (`docs/runner.md`, 「Branches」).
 #[tokio::test]
-async fn a_slow_branch_is_waited_on_and_a_waiting_slot_still_let_in() {
+async fn a_slow_branch_is_waited_on_and_a_closed_road_still_carries_the_next() {
   let (ground, base, client) = served().await;
   ground.world.lock().unwrap().branch_wait_ms = 400;
   let run = running(&ground, 2);
@@ -590,102 +718,32 @@ async fn a_slow_branch_is_waited_on_and_a_waiting_slot_still_let_in() {
     .unwrap();
   assert_eq!(end.state, BranchState::Completed);
   assert_eq!(end.notes, "notes of research-1-branch-1");
-  let given_back = ground.asked_path("agency", "PATCH", "/slot-requests/slot-1");
-  assert_eq!(given_back.last().unwrap().body["outcome"], "completed");
 
+  // The run's road is closed: the branch asks it, is refused, and waits for a road that carries it.
   let late = running(&ground, 2);
-  {
-    let mut world = ground.world.lock().unwrap();
-    world.branch_wait_ms = 0;
-    world.slot_waits = 2;
-  }
-  let (status, said) =
-    raw(&base, reqwest::Method::POST, "/branches", json!({"run": late, "angle": "x"})).await;
+  ground.world.lock().unwrap().branch_wait_ms = 0;
+  ground
+    .world
+    .lock()
+    .unwrap()
+    .closed_roads
+    .insert(("registered".to_string(), "flash-next".to_string()));
+  let asked = tokio::spawn(async move {
+    raw(&base, reqwest::Method::POST, "/branches", json!({"run": late, "angle": "x"})).await
+  });
+  until("the branch asked its road", || !sessions(&ground).is_empty()).await;
+  assert_eq!(
+    ground.world.lock().unwrap().session_seats.values().count(),
+    1,
+    "the closed road started nothing"
+  );
+
+  // Another engine of the role comes back under the run's model: the walk takes it.
+  ground.world.lock().unwrap().closed_roads.clear();
+  let (status, said) = asked.await.unwrap();
   assert_eq!(status, StatusCode::OK, "{said}");
   assert_eq!(said["notes"], format!("notes of research-{late}-branch-1"));
-  let moved = ground.asked_path("agency", "PATCH", "/slot-requests/slot-2");
-  assert!(moved.iter().all(|a| a.body.get("cancel").is_none()), "the slot was never cancelled");
   assert_eq!(client.research_run(late).await.unwrap().branches, 1);
-}
-
-/// A run's slot that agency gives back while it waits is asked for no more: the admission's `state` says so,
-/// and the run is cut naming who gave it back and why (`docs/runner.md`, 「One run, step by step」).
-#[tokio::test]
-async fn a_run_s_slot_given_back_while_it_waits_is_asked_no_more_and_the_run_is_cut() {
-  let (ground, _base, client) = served().await;
-  {
-    let mut world = ground.world.lock().unwrap();
-    world.slot_waits = 1_000;
-    world.given_back.insert(
-      "slot-1".into(),
-      ("cancelled".into(), "owner".into(), "its owner gave back everything it held".into()),
-    );
-  }
-  client
-    .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
-      query: "Which engine serves Thing-7B fastest?".into(),
-      ..ResearchRunAsk::default()
-    })
-    .await
-    .unwrap();
-
-  let run = closed(&ground, 1).await;
-  assert_eq!(run.outcome.as_deref(), Some("cut"));
-  let error = run.error.unwrap_or_default();
-  assert!(
-    error.contains("cancelled by owner") && error.contains("its owner gave back everything it held"),
-    "{error}"
-  );
-  let admissions = ground
-    .asked_path("agency", "PATCH", "/slot-requests/slot-1")
-    .into_iter()
-    .filter(|a| a.body == json!({ "cardPool": { "key": "research", "cards": 1 } }))
-    .count();
-  assert_eq!(admissions, 1, "a request given back is asked for no more");
-  assert!(ground.asked_path("agency", "POST", "/sessions").is_empty(), "no session is started");
-}
-
-/// A run's slot still waiting is asked for its place until it is let in, however long its role's line
-/// takes, its session started only then, and the run goes on to its answer (`docs/runner.md`, 「One run,
-/// step by step」).
-#[tokio::test]
-async fn a_run_s_waiting_slot_is_asked_for_its_place_until_let_in_and_answered() {
-  let (ground, _base, client) = served().await;
-  ground.world.lock().unwrap().slot_waits = 3;
-  let asked = client
-    .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
-      query: "Which engine serves Thing-7B fastest?".into(),
-      ..ResearchRunAsk::default()
-    })
-    .await
-    .unwrap();
-  assert_eq!(asked.state, ResearchRunState::Waiting);
-  assert_eq!(
-    (asked.provider.as_str(), asked.model.as_str()),
-    ("", ""),
-    "no road is known while it waits"
-  );
-
-  let run = closed(&ground, 1).await;
-  assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
-  assert_eq!((run.provider.as_str(), run.model.as_str()), ("registered", "slot-model"));
-  let asked_agency = ground.asked("agency");
-  let admissions: Vec<usize> = asked_agency
-    .iter()
-    .enumerate()
-    .filter(|(_, a)| {
-      a.path == "/slot-requests/slot-1"
-        && a.body == json!({ "cardPool": { "key": "research", "cards": 1 } })
-    })
-    .map(|(at, _)| at)
-    .collect();
-  assert!(admissions.len() >= 3, "asked for its place until let in: {admissions:?}");
-  let started = asked_agency.iter().position(|a| a.method == "POST" && a.path == "/sessions").unwrap();
-  assert!(started > *admissions.last().unwrap(), "the session is started once the slot is let in");
-  let log = ground.app.store.research_log(1).unwrap();
-  assert!(log.iter().any(|line| line.kind == "admitted"), "{log:?}");
 }
 
 #[tokio::test]
@@ -1048,7 +1106,7 @@ fn a_search_is_told_its_title_names_its_subject_in_a_bounded_noun_phrase() {
 }
 
 #[tokio::test]
-async fn a_run_naming_a_model_alone_asks_its_slot_on_the_provider_an_agent_of_its_role_holds_it_under() {
+async fn a_run_naming_a_model_alone_goes_out_on_the_provider_an_agent_of_its_role_holds_it_under() {
   let (ground, _base, client) = served().await;
   let asked = client
     .ask_research(&ResearchRunAsk {
@@ -1060,18 +1118,16 @@ async fn a_run_naming_a_model_alone_asks_its_slot_on_the_provider_an_agent_of_it
     .await
     .unwrap();
   assert_eq!((asked.provider.as_str(), asked.model.as_str()), ("deepseek", "deepseek-flash"));
-  assert_eq!(
-    ground.asked_path("agency", "GET", "/roles/voyager").len(),
-    1,
+  assert!(
+    !ground.asked_path("agency", "GET", "/roles/voyager").is_empty(),
     "the role's agents are read"
   );
-  let slot = &ground.run_slots()[0];
-  assert_eq!(
-    (slot["provider"].as_str(), slot["model"].as_str()),
-    (Some("deepseek"), Some("deepseek-flash")),
-    "the slot is asked on the switched-on agent naming that model, never the one switched off"
-  );
   closed(&ground, asked.run_id).await;
+  assert_eq!(
+    seats_asked(&ground).first().map(|seat| seat.agent.clone()),
+    Some(Some("seat-03".to_string())),
+    "the run goes out as the switched-on agent naming that model, never the one switched off"
+  );
 
   // A model no agent of the role names goes out on the provider the role stands on now.
   let other = client
@@ -1085,10 +1141,16 @@ async fn a_run_naming_a_model_alone_asks_its_slot_on_the_provider_an_agent_of_it
     .unwrap();
   assert_eq!((other.provider.as_str(), other.model.as_str()), ("registered", "other-model"));
   closed(&ground, other.run_id).await;
+  let named = ground.world.lock().unwrap().session_seats.values().last().cloned().unwrap();
+  assert_eq!(
+    (named.agent, named.provider, named.model),
+    (None, "registered".to_string(), "other-model".to_string()),
+    "a road no agent of the role names goes out on the provider the role stands on now"
+  );
 }
 
 #[tokio::test]
-async fn a_run_whose_role_agency_does_not_hold_is_refused_before_any_slot_is_asked() {
+async fn a_run_whose_role_agency_does_not_hold_is_refused_before_any_session_is_started() {
   let ground = support::ground(|s| s.runner.search_role = "nobody".into()).await;
   let base = support::serve(research_server::routes::router(ground.app.clone())).await;
   let (status, said) = raw(
@@ -1099,32 +1161,12 @@ async fn a_run_whose_role_agency_does_not_hold_is_refused_before_any_slot_is_ask
   )
   .await;
   assert_eq!(status, StatusCode::BAD_GATEWAY, "{said}");
-  assert!(ground.asked_path("agency", "POST", "/slot-requests").is_empty());
+  assert!(ground.asked_path("agency", "POST", "/sessions").is_empty(), "nothing was started");
 }
 
-#[tokio::test]
-async fn a_request_key_is_never_asked_again_once_its_slot_was_given_back() {
-  let (ground, _base, client) = served().await;
-  for query in ["One.", "Two."] {
-    let asked = client
-      .ask_research(&ResearchRunAsk {
-        key: "search:basic".into(),
-        query: query.into(),
-        ..ResearchRunAsk::default()
-      })
-      .await
-      .unwrap();
-    closed(&ground, asked.run_id).await;
-  }
-  let keys: Vec<String> = ground
-    .asked_path("agency", "POST", "/slot-requests")
-    .into_iter()
-    .map(|a| a.body["requestKey"].as_str().unwrap_or_default().to_string())
-    .collect();
-  let mut distinct = keys.clone();
-  distinct.sort();
-  distinct.dedup();
-  assert_eq!(distinct.len(), keys.len(), "every slot goes under a key of its own: {keys:?}");
+/// The seats the stand-in started sessions on, in the order they were started.
+fn seats_asked(ground: &support::Ground) -> Vec<support::Seat> {
+  ground.world.lock().unwrap().session_seats.values().cloned().collect()
 }
 
 #[tokio::test]
@@ -1280,32 +1322,32 @@ fn basic_ask() -> ResearchRunAsk {
   }
 }
 
-/// Agency going away while a run's slot waits for its place — its drain answering 503 `stopping`, then its
-/// process gone, every connection refused — is waited out: the same slot is asked for its place again once
-/// agency stands, never asked anew, and the run goes on to its answer (`docs/runner.md`, 「Agency away」).
+/// Agency going away while a run's first session is being asked for — its drain answering 503 `stopping`,
+/// then its process gone, every connection refused — is waited out: the start is asked again once agency
+/// stands, and the run goes on to its answer (`docs/runner.md`, 「Agency away」).
 #[tokio::test]
-async fn agency_going_away_while_a_run_s_slot_waits_is_waited_out_on_the_same_slot() {
+async fn agency_going_away_while_a_run_s_first_session_is_asked_is_waited_out() {
   let (ground, _base, client) = served().await;
   {
     let mut world = ground.world.lock().unwrap();
-    world.slot_waits = 1;
-    world.agency_goes_away_on = Some(("PATCH".into(), "/slot-requests/slot-1".into()));
+    world.agency_goes_away_on = Some(("POST".into(), "/sessions".into()));
     world.agency_away_for = 3;
   }
   client.ask_research(&basic_ask()).await.unwrap();
 
   let run = closed(&ground, 1).await;
   assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
-  assert_eq!(ground.asked_path("agency-away", "PATCH", "/slot-requests/slot-1").len(), 2);
-  assert_eq!(ground.asked_path("agency", "POST", "/slot-requests").len(), 1, "the slot is asked once");
-  let moved = ground.asked_path("agency", "PATCH", "/slot-requests/slot-1");
-  assert_eq!(moved.last().unwrap().body, json!({"state": "finished", "outcome": "answered"}));
+  assert!(
+    !ground.asked_path("agency-away", "POST", "/sessions").is_empty(),
+    "the start was asked again"
+  );
+  assert!(ground.run_slots().is_empty(), "away agency starts no run's slot");
   assert!(ground.app.store.holds(1).unwrap().is_empty());
 }
 
 /// Agency going away under a run's turn is waited out: the turn is sent again under the key it was first
-/// sent with, so agency attaches it to the turn it still carries, and the run goes on to its answer on the
-/// same slot and session (`docs/runner.md`, 「Agency away」, 「A turn's send」).
+/// sent with, so agency attaches it to the turn it still carries, and the run goes on to its answer in the
+/// same session (`docs/runner.md`, 「Agency away」, 「A turn's send」).
 #[tokio::test]
 async fn agency_going_away_under_a_run_s_turn_sends_it_again_under_its_key() {
   let (ground, _base, client) = served().await;
@@ -1331,17 +1373,17 @@ async fn agency_going_away_under_a_run_s_turn_sends_it_again_under_its_key() {
     others.iter().all(|b| b["name"] == name || b["key"] != key),
     "each turn has a key of its own"
   );
-  assert_eq!(ground.asked_path("agency", "POST", "/slot-requests").len(), 1, "the slot is asked once");
+  assert!(ground.run_slots().is_empty(), "the run asked no slot on the way");
 }
 
-/// A slot's give-back that agency never answers before this unit's stop keeps its hold in the store, for the
-/// next start to give back (`docs/runner.md`, 「Agency away」, 「A restart」).
+/// A session's end that agency never answers before this unit's stop keeps its hold in the store, for the
+/// next start to end it (`docs/runner.md`, 「Agency away」, 「A restart」).
 #[tokio::test]
-async fn a_give_back_agency_never_answers_before_the_stop_keeps_its_hold() {
+async fn an_end_agency_never_answers_before_the_stop_keeps_its_hold() {
   let (ground, _base, client) = served().await;
   {
     let mut world = ground.world.lock().unwrap();
-    world.agency_goes_away_on = Some(("PATCH".into(), "/slot-requests/slot-1".into()));
+    world.agency_goes_away_on = Some(("DELETE".into(), "/sessions/".into()));
     world.agency_away_for = u32::MAX;
   }
   client.ask_research(&basic_ask()).await.unwrap();
@@ -1355,60 +1397,67 @@ async fn a_give_back_agency_never_answers_before_the_stop_keeps_its_hold() {
 
   closed(&ground, 1).await;
   let held = ground.app.store.holds(1).unwrap();
-  assert!(held.contains(&("slot".to_string(), "slot-1".to_string())), "{held:?}");
+  assert!(held.iter().any(|(kind, _)| kind == "session"), "{held:?}");
 }
 
-/// The sessions started, each with the slot it was started on.
+/// The seats each session the stand-in started went out on, in order.
 fn started_on(ground: &support::Ground) -> Vec<String> {
-  sessions(ground)
-    .iter()
-    .map(|s| s["slot"].as_str().unwrap_or_default().to_owned())
+  ground
+    .world
+    .lock()
+    .unwrap()
+    .session_seats
+    .values()
+    .map(|seat| seat.agent.clone().unwrap_or_else(|| format!("{} · {}", seat.provider, seat.model)))
     .collect()
 }
 
-/// Agency restarting under a run's first answer, which hands that turn's end back and then gives the run's
-/// slot back with its session, leaves the run's rounds to a new slot: asked under a key of its own, its
-/// session started the same way, and the run answers with its rounds and nothing lost (`docs/runner.md`,
-/// 「A seat taken again」).
+/// Agency restarting once a turn's end is handed back drops the session that turn stood in: the run ends that
+/// session all the same, its rounds go on in a session started as the same seat, and nothing is lost
+/// (`docs/runner.md`, 「Agency lost the session」).
 #[tokio::test]
-async fn agency_restarting_after_a_turn_takes_a_new_slot_for_the_rounds() {
+async fn agency_restarting_after_a_turn_ends_the_session_it_dropped_and_the_rounds_go_on() {
   let (ground, _base, client) = served().await;
   ground.world.lock().unwrap().agency_restarts_after = Some("research-1".into());
   client.ask_research(&basic_ask()).await.unwrap();
 
   let run = closed(&ground, 1).await;
   assert_eq!((run.outcome.as_deref(), run.error.as_deref()), (Some("answered"), None));
-  let keys: Vec<Value> = ground
-    .asked_path("agency", "POST", "/slot-requests")
-    .into_iter()
-    .map(|a| a.body["requestKey"].clone())
-    .collect();
-  assert_eq!(keys, [json!("research:1"), json!("research:1:seat:1")]);
+  assert!(ground.run_slots().is_empty(), "no slot is asked again, or at all");
   assert_eq!(
     started_on(&ground),
-    ["slot-1", "slot-1", "slot-2", "slot-2", "slot-2"],
-    "the rounds' session, the review's and the narration's all stand on the new slot"
+    ["seat-01", "seat-01", "seat-01", "seat-01"],
+    "the task turn's, the rounds', the review's and the narration's sessions all go out as the run's seat"
   );
-  let rounds = sessions(&ground);
-  assert_eq!(rounds[1]["labels"], rounds[2]["labels"], "the session is started again the same way");
+  assert!(
+    ground
+      .asked_path("agency", "DELETE", "/sessions/voyager@run:1")
+      .iter()
+      .any(|a| a.method == "DELETE"),
+    "the session agency dropped with its restart is ended all the same, so its hold is let go"
+  );
   assert_eq!(ground.turns_named("research-1-final").len(), 1);
-  let finished = ground.asked_path("agency", "PATCH", "/slot-requests/slot-2");
-  assert_eq!(finished.last().unwrap().body, json!({"state": "finished", "outcome": "answered"}));
-  assert!(ground.app.store.holds(1).unwrap().is_empty());
+  assert!(ground.app.store.holds(1).unwrap().is_empty(), "no session is left standing");
 }
 
-/// Agency restarting while a run's session waits between its turns answers the next turn 404 and gives the
-/// slot back: the turn is sent once more on a session started again on a new slot (`docs/runner.md`, 「A seat
-/// taken again」).
+/// Agency restarting while a run's session waits between its turns answers the next turn 404: the turn is
+/// sent once more on a session started again as the same seat (`docs/runner.md`, 「Agency lost the
+/// session」).
 #[tokio::test]
-async fn agency_restarting_between_turns_sends_the_turn_again_on_a_new_slot() {
+async fn agency_restarting_between_turns_sends_the_turn_again_on_a_new_session() {
   let (ground, _base, client) = served().await;
   ground.world.lock().unwrap().agency_restarts_before = Some("research-1-final".into());
   client.ask_research(&basic_ask()).await.unwrap();
 
   let run = closed(&ground, 1).await;
   assert_eq!((run.outcome.as_deref(), run.error.as_deref()), (Some("answered"), None));
-  assert_eq!(started_on(&ground), ["slot-1", "slot-1", "slot-2", "slot-2", "slot-2"]);
+  assert_eq!(
+    started_on(&ground),
+    ["seat-01", "seat-01", "seat-01", "seat-01", "seat-01"],
+    "every session of the run, the one started again among them, goes out as its one seat"
+  );
+  let rounds = sessions(&ground);
+  assert_eq!(rounds[1]["labels"], rounds[2]["labels"], "the session is started again the same way");
   let finals = ground
     .asked_path("agency", "POST", "/sessions/")
     .into_iter()
@@ -1416,7 +1465,7 @@ async fn agency_restarting_between_turns_sends_the_turn_again_on_a_new_slot() {
     .map(|a| a.path)
     .collect::<Vec<_>>();
   assert_eq!(finals, ["/sessions/voyager@run:2/turns", "/sessions/voyager@run:3/turns"]);
-  assert!(ground.app.store.holds(1).unwrap().is_empty());
+  assert!(ground.app.store.holds(1).unwrap().is_empty(), "no session is left standing");
 }
 
 #[tokio::test]
@@ -1597,7 +1646,7 @@ async fn a_document_the_review_never_passes_files_nothing_and_names_the_faults_i
 }
 
 #[tokio::test]
-async fn the_review_sits_on_the_run_s_own_slot_reads_alone_and_is_told_no_web_listing() {
+async fn the_review_goes_out_as_the_run_s_own_seat_reads_alone_and_is_told_no_web_listing() {
   let (ground, _base, client) = served().await;
   let asked = client
     .ask_research(&ResearchRunAsk {
@@ -1609,8 +1658,8 @@ async fn the_review_sits_on_the_run_s_own_slot_reads_alone_and_is_told_no_web_li
     .unwrap();
   closed(&ground, asked.run_id).await;
   let review = &review_sessions(&ground)[0];
-  assert_eq!(review["slot"], "slot-1", "the reviewer sits where the writer sat");
-  assert_eq!(ground.run_slots().len(), 1, "a review asks no slot of its own");
+  assert_eq!(review["agent"], "seat-01", "the reviewer goes out as the seat the writer did");
+  assert!(ground.run_slots().is_empty(), "a review asks nothing of its own");
   assert_eq!(
     review["toolsAllowed"],
     json!(["web.read", "web.rulebooks"]),

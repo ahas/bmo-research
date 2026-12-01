@@ -2,9 +2,9 @@
 
 How the research unit runs a research: a search at one of three depths, asked of it by the chat agent through
 the tool `research/run`, by the daemon's own deep dive, or by any caller of `POST /research-runs`; what it is
-composed of, what it is held to, the slot and the sessions it goes out in, its rounds, the review its document
-passes before it is filed, its branches, and how its result is filed and told. Agency supplies the slots and the
-role's sessions; everything else of a run is this unit's.
+composed of, what it is held to, the seat and the sessions it goes out in, its rounds, the review its document
+passes before it is filed, its branches, and how its result is filed and told. Agency supplies the role's
+sessions, read from the role's configuration; everything else of a run is this unit's.
 
 A research runs nowhere else. It is not a role a chat agent takes up, not a job on the queue and not a subagent
 started to search: a research asked outside this runner files no document, makes no briefing and opens no share
@@ -14,9 +14,10 @@ link, because those are what the runner, and nothing else, gives a run.
 
 - **A run is asked at a key:** `search:basic`, `search:thorough` and `search:exhaustive`, and `references`, the
   drawing service's. Every key goes out on agency's search line and holds the role the settings name for it
-  (`docs/settings.md`, `[runner]`), on the provider, the model and the effort that role's order gives its slot
-  as agency lets it in, unless the ask names a road of its own (「One run, step by step」). Its turns go out on
-  the road its slot was let in on, which agency reads off the session, and carry no work parts of their own.
+  (`docs/settings.md`, `[runner]`), on the provider, the model and the effort that role's configuration gives
+  the agent it goes out as — its seat — unless the ask names a road of its own (「One run, step by step」). Its
+  turns go out on the road its session was started on, which agency reads off the session, and carry no work
+  parts of their own.
 - **Each key has its settings** (「What a run is held to」) and its rounds (`prompts/runner.toml`).
 - **A references run is asked by the drawing service** through `POST /research-runs`, never by the chat
   agent's `research/run`: its options name the subject's key and kind, the dossier's language, the candidate
@@ -26,7 +27,7 @@ link, because those are what the runner, and nothing else, gives a run.
 
 - **One set, the owner's,** kept in the store and changed through `PUT /research-settings`; where nothing was
   changed, the settings file's `[research_settings]` stand (`docs/settings.md`):
-  - **the branch role:** the role a search's branches hold, one agency's `GET /roles` lists;
+  - **the branch role:** the role a search's branches go out as, one agency's `GET /roles` lists;
   - **each key's branches:** how many branches a run of it may open;
   - **each key's budget:** how many pages its first answer may fetch, and how many each branch may. The request
     states it as a ceiling; the record carries it as `pages` and `branchPages` for the web tools that hold a
@@ -92,58 +93,52 @@ link, because those are what the runner, and nothing else, gives a run.
   A room's research is followed by the language the question was asked in, which its result is written in; a deep
   dive's page and a references dossier have languages of their own and are followed by none. The run keeps the
   question as asked, which decides its document's language. The rounds and the scope check are handed the same
-  English, and a branch's angle is put into English the same way before its card or slot is asked.
+  English, and a branch's angle is put into English the same way before its card is asked or its seat settled.
 
 ## One run, step by step
 
 1. **The ask:** `POST /research-runs` with the key, the question and, where they are known, who asked, the
    options, the room the result is for, and the provider and model the run is to go out on. A key that is no
    research key, an empty question or a provider named without its model is refused 400. The daemon's deep
-   dive asks its runs of the same runner, each handed the slot its place was let in on and, where its road
-   is watched, the arbiter demand that place was granted (`docs/design.md`, 「A node pulls」 and 「The
-   engine a run needs」); such a run asks no slot of its own, and its slot and sessions stand on that
-   demand.
+   dive asks its runs of the same runner, on the road its category goes out on; nothing of a place is handed
+   to a run, and a run on a watched road asks its own card (`docs/design.md`, 「A node pulls」 and 「The
+   engine a run needs」).
 2. **The composition:** the settings read, the system prompt, the review's own instructions and the request
    composed; a search with no web listing is refused 503, and a run whose review prompt cannot be composed is
    refused as a broken prompt before anything is asked (「The line's instructions」).
-3. **The slot:** a deep dive's run takes the slot it was handed, let in already, as its own hold, and goes
-   on to its session at once; any other run asks agency's `POST /slot-requests` with `requestKey` and `owner` `research:<run>`, `role` the role
-   of the run's line, `source` the line, and `provider` and `model` where the ask names a model: the road the
-   slot is let in on, an agent of the role that stands on it. An ask naming both names them; an ask naming a
-   model alone names that model on the provider an agent of the role holds it under — the first of the role's
-   agents that is switched on and names that model, else the provider the role stands on now, else its first
-   switched-on agent's — read off agency's `GET /roles/{role}`, its `agents`, since a slot's road names its
-   provider and its model together. It is answered with its token and its state; the road of a slot whose ask
-   names none is that of the agent of its role it is let in on, chosen as the slot is let in. A request key names one request for good, and once that request is given back agency refuses any
-   ask under it, so every slot this unit asks goes under a key none of its slots was asked under before: a
-   run's under its run, asked once; a branch's under its run and its index, which the allowance counts once
-   each (「Branches」); and a page check's under its run and the count of its asks (「The page check」). A slot or a
-   role agency cannot be asked for — agency not reached, or answering with a failure of its own (5xx) — is
-   answered 503 with agency's sentence; one agency refuses for what it asks, a role it does not hold among
-   them, or a slot answered with no token, is answered 502. Either way nothing is left standing.
-4. **The answer at once:** 202 with the run's id, its key, its state (`waiting` while its slot waits for its
-   place, `running` once let in, as a deep dive's run is from its start) and the road its slot stands on as it is answered — the one the ask named,
-   else the one it was let in on where it is let in at once — empty while a slot whose ask named none waits:
-   the run's road stands on the run once its slot is let in.
-5. **The admission:** a slot still waiting is asked for its place again every half second (`PATCH` naming no
-   state, and `demandId` the run's demand where it holds one, which the slot stands on with no card of its own
-   asked) until it is let in, however long its role's line takes. Each admission is answered with the
-   request's `state`: `waiting` or `reserved` is asked again, `active` lets the run in, and `released` or
-   `cancelled`, a request given back before it got a place, is never asked for again: it ends the run with no
-   answer, the run cut (「A cut run」), its log naming who gave it back and why, agency's `endedBy` and
-   `outcome`. The run's road is then the slot's provider, model and effort, the road its ask named
-   where it named one; a slot let in with no model ends the run failed.
-6. **The session:** agency's `POST /sessions` with `scope` `role`, `slot` the slot's token, `line` the line,
-   `systemPrompt` the composed instructions, `labels` `{research: <the run's record>}`, `toolsAllowed` the
-   run's capabilities, and `demandId` the run's demand where it holds one. It names no role, provider, model
-   or folder: the session runs as the slot's role on the provider, model and effort the slot was let in on,
-   at the line's own directory, and agency binds the run's slot to it as it starts it (「The slots'
-   children」). It names no `boundMs` either, since no turn of a run is cut (「Nothing of a
-   run is clocked」). Agency answers the session's id, `<role>@run:<n>`, which every later call on it names.
-   A session agency cannot start ends the run with no answer: cut where agency was not reached or failed on
-   its own side (「A cut run」), failed where it refused what was asked. A run that continues from an earlier
-   run's result asks no first turn, so it starts no session here: its first is the rounds' (「A run that
-   continues」).
+3. **The seats:** the run's role is read from agency (`GET /roles/{role}`), which answers its agents in the
+   order a run looks for one, each with the provider, the model and the effort of its own road. The run's
+   seats are those agents that are switched on and name a road of their own, in that order; a road named by the
+   ask keeps only the agents standing on it, and an ask naming a model alone names it on the provider the first
+   of the role's agents that holds it under, since a road names its provider and its model together. Where no
+   agent of the role stands on a road the ask named, the run has one seat naming no agent and that road whole,
+   which agency then walks alone. A role that cannot be read refuses the run with agency's sentence — 503
+   where agency was not reached or failed on its own side, 502 where it answered that it holds no such role —
+   and a role that names no seat leaves the run waiting for a road with nothing to walk. Either way nothing is
+   left standing.
+4. **The answer at once:** 202 with the run's id, its key, its state (`waiting` until a session of it has
+   started, `running` from then on) and the road of the seat it was read for first — the one the ask named
+   where it named one — empty where its role names no road. The road the run went out on stands in its row
+   once its first session started, which may be another seat's.
+5. **The card:** where the seat's road is one the engine watch names and the run holds no demand, the
+   arbiter's master is asked for one card of that road's service, standing in the watch's pool at the watch's
+   rank, and waited on until it is granted however long that takes and with no clock of this unit's. The run
+   holds that card across every session of it and gives it back as it ends, read once more first so the
+   reason it no longer carried the run stands for the try's end. Where the walk moves to a seat of
+   another road, the card is given back first (`docs/design.md`, 「The engine a run needs」).
+6. **The session:** agency's `POST /sessions` with `scope` `role`, `role` the run's role, `agent` the seat's
+   agent, `line` the line, `systemPrompt` the composed instructions, `labels` `{research: <the run's
+   record>}`, `toolsAllowed` the run's capabilities, and `demandId` the demand it stands on where it holds
+   one. It names no folder and no `boundMs`: the session runs as that agent on its road, its effort and its
+   machine read off its row by agency, at the line's own directory, and no turn of a run is cut (「Nothing of
+   a run is clocked」). It asks no slot and stands in no role's line, so nothing waits on how many runs the
+   role has agents for. Agency answers the session's id, `<role>@run:<n>`, which every later call on it
+   names. Where agency answers 409 `road-closed` that no road of the role can carry the run now, the next
+   seat is asked in its place; once every seat is closed the run waits, and the seats are walked again with
+   the role read anew, which is where a change of the role's model, its provider or its agents reaches a run
+   that has not gone out yet. A session agency cannot start for another reason ends the run with no answer:
+   cut where agency was not reached or failed on its own side (「A cut run」), failed where it refused
+   what was asked.
 7. **The scope check and the first turn:** a deep dive's advisory is judged before its research, as one turn
    of the session named `research-<run>-scope`: the question `prompts/runner.toml` holds under `[scope]`, the
    advisory's own fixed builds against the floor its task names, answered with one line. `OUT OF SCOPE` means
@@ -155,31 +150,31 @@ link, because those are what the runner, and nothing else, gives a run.
    no variables — its road, effort and folder the session's, waited on until it ends (「A turn's send」); what
    it wrote is its whole text (「What a turn wrote」). A run that continues from an earlier run's result asks no
    first turn: that result is its first answer (「A run that continues」).
-8. **The rounds:** the key's rounds, or those a continuing run has left (「A run that continues」), are
-   asked of a session of their own, started the same way on the run's slot, with the round's record (the
-   run's with `branches` 0 and no `branchesAt` or `branchesToken`) and the capabilities less `web.branches`
-   and `web.rulebooks`; its start moves the slot onto it, and the first answer's session is then ended
-   (「The slots' children」). One turn each, named `research-<run>-<round>`, each prompt the round's question,
-   the task as the run was given it and the answer written last (「The rounds」). The last answer is the run's
-   result. A rounds' session that does not start, on the run's slot or on one taken again (「A seat taken
-   again」), leaves the first answer standing as the result, on the session the slot is still bound to.
-9. **The whole document and the dossier:** in the session that wrote the result — the rounds' session, else the
-   first answer's where the key has no rounds, started on the run's slot for them where the run asked no first
-   turn — a deep dive's result short of its shape is asked once more for the whole document (「The deep dive's
-   page」), and a references run's answer whose last fenced block is not the dossier is asked once more whole
-   (「The references dossier」).
-10. **The review:** the document is handed to a review session on the run's own slot, and each fault its answer
-   names sends the whole document back to a session of the run's own standing for a rewrite, until the review
-   passes or its sends are spent (「The review」). A references run is read over by no one and goes straight on.
-11. **The narration:** a document that carries no `LISTEN:` script is asked for one, of a session of the run's
+ 8. **The rounds:** the key's rounds, or those a continuing run has left (「A run that continues」), are
+    asked of a session of their own, started the same way as the run's seat, with the round's record (the
+    run's with `branches` 0 and no `branchesAt` or `branchesToken`) and the capabilities less `web.branches`
+    and `web.rulebooks`; its start ends the first answer's session (「What a run waits on」). One turn each,
+    named `research-<run>-<round>`, each prompt the round's question, the task as the run was given it and the
+    answer written last (「The rounds」). The last answer is the run's result. A rounds' session that does not
+    start leaves the first answer standing as the result, in the session the run stands in.
+ 9. **The whole document and the dossier:** in the session that wrote the result — the rounds' session, else the
+    first answer's where the key has no rounds, started as its seat for them where the run asked no first
+    turn — a deep dive's result short of its shape is asked once more for the whole document (「The deep dive's
+    page」), and a references run's answer whose last fenced block is not the dossier is asked once more whole
+    (「The references dossier」).
+ 10. **The review:** the document is handed to a review session of the run's own seat, and each fault its
+    answer names sends the whole document back to a session of the run's own standing for a rewrite, until the
+    review passes or its sends are spent (「The review」). A references run is read over by no one and goes
+    straight on.
+ 11. **The narration:** a document that carries no `LISTEN:` script is asked for one, of a session of the run's
     standing that opens no branch (「The narration」). A references run carries no narration.
-12. **The end:** the slot is given back (`finished`, its outcome `answered`, `skipped` or `failed: <why>`) and
-   the session it is bound to then ended (`DELETE /sessions/{id}`), every session before it ended already (「The
-   slots' children」); the result is drawn into its document and filed (「The document」; a deep dive's held to
-   its shape first, 「The deep dive's page」), and the run is closed in the ledger with its outcome, the document
-   and its link. A run closed `skipped` files no document and closes with the floor it was judged against as its
-   one line. A run told to its room then has its document's narration spoken and attached, and its room is told
-   once the sound is (「The narration's sound」, 「The room」). Every step is written into the run's log.
+ 12. **The end:** the session the run last stood in is ended (`DELETE /sessions/{id}`), every session before it
+    ended already (「What a run waits on」), and the card its road needed is given back to the arbiter; the
+    result is drawn into its document and filed (「The document」; a deep dive's held to its shape first,
+    「The deep dive's page」), and the run is closed in the ledger with its outcome, the document and its link.
+    A run closed `skipped` files no document and closes with the floor it was judged against as its one line.
+    A run told to its room then has its document's narration spoken and attached, and its room is told once
+    the sound is (「The narration's sound」, 「The room」). Every step is written into the run's log.
 
 ## Nothing of a run is clocked
 
@@ -187,36 +182,35 @@ link, because those are what the runner, and nothing else, gives a run.
   (「A cut run」). No span of time ends, refuses or shortens any of it: the record names no closing time, so
   the web tools stay open to the run for as long as it works, held to its page budget alone; the rounds are
   asked in turn to the last; no session this unit starts names `boundMs`, so agency cuts none of its turns;
-  no turn's send carries a clock of this unit's; and a slot, the run's or a branch's, and a branch's card are
-  waited for however long the role's line and the arbiter take. Agency being away is waited out the same way
-  (「Agency away」).
+  no turn's send carries a clock of this unit's; and a road that cannot carry the run, its own card and a
+  branch's card are waited for however long the roads and the arbiter take. Agency being away is waited out
+  the same way (「Agency away」).
 - **A turn whose agent never ends is stopped, never timed out:** the owner interrupts it through agency, by
   the run name it goes out under (「One run, step by step」), and the turn answers with what it wrote by then,
   the run going on from there as from any turn that answered; the daemon's stop or restart cuts the whole
   run (「A stop」, 「A restart」).
 
-## The slots' children
+## What a run waits on
 
-- **Agency binds a slot to each role session started on it,** as it starts that session: the start moves the
-  slot's lease onto the session it opens, the session the lease was bound to before is bound to it no longer,
-  and ending the session the lease is bound to gives the slot back (agency's `docs/role-slots.md`, 「The
-  line」). This unit binds no slot itself.
-- **A branch's, a page check's and a notice's slot carries one session,** started once the slot is let in and
-  ended once its one turn is over, which gives the slot back with it.
-- **The run's slot carries the run's sessions one after another:** the first answer's, then the rounds', which
-  also asks the whole document, then the review's, then the document writer's again for each rewrite and for the
-  narration. Each is started on the slot before the session the slot is bound to is ended, so the slot is bound
-  to the session the run works in and to no other, and no session stands open for the slot's sake alone. The run
-  never asks a second slot for its review: the reviewer sits where the writer sat, on the same road, and costs
-  the run one session start apiece. Each session is started with the instructions, the record and the
-  capabilities of its own kind, and the seat keeps what the session on it was started with, so a session
-  started again after agency gave the slot back is of the kind it replaces and never another (「A seat taken
-  again」). The run's turns go out each under a run name of its own.
-- **Each slot is still given back by this unit,** with the word its work came to. The run's is given back
-  before the session it is bound to is ended, so its finish answers whether agency still held it then (「A cut
-  run」). A branch's, a page check's and a notice's is given back after its session is ended, so the slot stands
-  until the turn is over; agency answers that finish as no longer held, the session's end having given it
-  back, and it changes nothing.
+- **A research run asks no slot and stands in no role's line.** Nothing of one counts how many agents the role
+  has switched on, and none makes an agent busy while it goes (agency's `docs/role-slots.md`, 「Who takes a
+  slot」), so runs are never queued behind a role's cap. What a run waits on is what is not free in truth: the
+  arbiter's grant of a card where its road is an engine the watch stands, a road of its role that can answer
+  now, and, for the daemon's deep dives, the machine's room for one more launch (`docs/design.md`, 「A node
+  pulls」).
+- **The run's sessions stand one after another:** the first answer's, then the rounds', which also asks the
+  whole document and the fill, then the review's, then the document writer's again for each rewrite and for the
+  narration. Each is started before the session the run stood in is ended, and every session is ended once its
+  work is over, so no session stands open for nothing. The run never asks a second seat for its review: the
+  reviewer goes out on the same road as the writer, on a session of its own, and costs the run one session
+  start apiece. Each session is started with the instructions, the record and the capabilities of its own
+  kind, and what the run stands on keeps what the session on it was started with, so a session started again
+  after agency lost it is of the kind it replaces and never another (「Agency lost the session」). The run's
+  turns go out each under a run name of its own.
+- **A branch's and a page check's session carries one turn each,** started as a seat of its own and ended once
+  that turn is over. A notice to a repository's worker is the one research work that still takes a slot: it is
+  the lock of one checkout, which no other run of that checkout holds while the notice is being read, and it is
+  given back once the notice's turn is over (「The notices」, `docs/api.md`).
 
 ## A turn's send
 
@@ -255,7 +249,7 @@ link, because those are what the runner, and nothing else, gives a run.
   - every cell of its tables that reads `unchecked`, named by its row's first cell and its column's head;
   - every row of its tables whose first cell names no page, a markdown link to the product's own page;
   - no `IMAGE:` line at all.
-- **A result short of any of them is asked to fill them,** in a session of its own started on the run's slot
+- **A result short of any of them is asked to fill them,** in a session of its own started as the run's seat
   with a page budget of its own, `pages` of `[fill]` in `prompts/runner.toml`, opening no branch: the fill's
   question with the list of what is unfilled, then the task and the result as a round's prompt is made. The
   turn's text is read again the same way, and the fill is asked again while it leaves fewer unfilled than the
@@ -280,19 +274,19 @@ link, because those are what the runner, and nothing else, gives a run.
   `POST /branches` with the token the record names (`docs/api.md`, 「research runs」). The allowance is counted
   here, per run: an ask past the checks of the run's state and its allowance counts against it, whatever then
   becomes of it.
-- **A branch** is a slot of the settings' branch role and a session of that role, both on the run's road — the
-  slot asked with the run's provider and model, the session started on that slot once it is let in — on the
-  search line and the branch instructions, its record the run's with `branchOf` the run's id, `pages` the
-  run's `branchPages`, `branches` 0 and no `branchPages`, `branchesAt` or `branchesToken`. Its slot is waited
-  for however long its role's line takes, while its run is running, and agency binds it to the branch's
-  session as it starts it (「The slots' children」). Its one turn carries the angle, framed as data; the turn is
-  waited on until it ends (「A turn's send」).
+- **A branch** is a session of the settings' branch role, going out as one of that role's seats that stands on
+  the run's road — the seats walked in the order the role gives them, on the search line and the branch
+  instructions, with the record the run's and `branchOf` the run's id, `pages` the run's `branchPages`,
+  `branches` 0 and no `branchPages`, `branchesAt` or `branchesToken`. A road that cannot carry the branch now
+  sends it to the next seat of it, and once every road is closed the branch waits, while its run is running and
+  however long the roads take. Its one turn carries the angle, framed as data; the turn is waited on until it
+  ends (「A turn's send」), and the session is then ended.
 - **A branch of a run holding a demand** asks the arbiter's master its own first, for the service the engine
   watch maps the branch's model to, `within` the run's demand, and waits for the grant however long it takes,
-  while its run is running; its slot's admission and its session both stand on that demand, naming it as
-  `demandId`, and it is given back as the branch ends (`docs/api.md`, 「The engine」).
-- **A branch ends** `completed` or `failed`, its session ended and its slot given back with the same word; a
-  caller that lets go of the ask ends it the same way, its slot given back as stopped.
+  while its run is running; its session stands on that demand, naming it as `demandId`, and it is given back
+  as the branch ends (`docs/api.md`, 「The engine」).
+- **A branch ends** `completed` or `failed`, its session ended and its demand given back; a caller that lets go
+  of the ask ends it the same way.
 
 ## The document
 
@@ -449,7 +443,7 @@ of it once the sound is attached, or without it where the sound does not come so
   speak the narration thus leaves the result read, never unheard.
 - The run's log says what the document waits on under `filed`, each sound made or not, and why, under
   `narration`, and the telling under `told`.
-- **The run is closed before its sound is made:** its slot is given back and its sessions ended, so nothing
+- **The run is closed before its sound is made:** its sessions are ended and its card given back, so nothing
   of agency stands for it while the voice speaks. What the document lacks is asked again on every retry
   wait, by the daemon's loop as a deep dive's pending page is, and a restart takes it up the same way.
 
@@ -466,7 +460,7 @@ of it once the sound is attached, or without it where the sound does not come so
   run it continued; the ledger keeps each run's answered rounds (`docs/store.md`, `research_runs`).
 - **Then as any run:** the whole document where the result is short of its shape, the review over the document
   it took over — which is the last one its writer wrote, the review's findings and all —, the narration where it
-  carries none, and the filing, on the new run's own slot and sessions. Nothing a run established is researched
+  carries none, and the filing, on the new run's own seat and sessions. Nothing a run established is researched
   again because a review sent its document back, and the review's own turn is what a retry runs again. The run's
   log says which run it continues and from which round.
 - **A run before it that wrote nothing,** or that was asked another question, leaves nothing to continue
@@ -526,14 +520,14 @@ daemon finishes, held first to the shape the deep dive asked for.
 ## The review
 
 - **Every research's document is reviewed before it is filed,** by a session of the run's own model sitting on
-  the run's own slot: after the whole-document step and before the narration, so the script a room hears is
+  the run's own seat: after the whole-document step and before the narration, so the script a room hears is
   spoken from the text that passed and a rewrite never leaves a narration standing for a document nobody
   filed. A references run is the one that is not: its dossier is read by the drawing service, which checks
   every candidate itself (「The references dossier」).
 - **The reviewer and the writer are two sessions of two kinds,** never one session asked to mark its own
   work: the reviewer's instructions are the review's and carry none of the search's task, and the writer's are
   the run's own, which never sees a review question.
-- **The review's session** is started on the run's slot with the run's record opening no branch (`branches` 0
+- **The review's session** is started as the run's seat with the run's record opening no branch (`branches` 0
   and no `branchesAt` or `branchesToken`) and with the capabilities the settings name that are `web.read` and
   `web.rulebooks` and no other: it opens the pages a document cites and reads the rulebooks it judges against,
   and holds nothing that fetches at large, opens a branch, files or tells. Its record carries `[review]` `pages`
@@ -542,7 +536,7 @@ daemon finishes, held first to the shape the deep dive asked for.
   search-kinds rulebook's section on the shape of a body and the rulebook against destroying the system
   (`prompts/runner.toml`, `[review]`; 「The line's instructions」). Its one turn, named
   `research-<run>-review-<n>` on the count of the run's own asks, is waited on until it ends (「A turn's
-  send」), and the session it goes out in is ended for the next session the slot takes.
+  send」), and the session it goes out in is ended for the next session of the run.
 - **The turn is handed three things:** the review question, the task as the run was given it — which carries
   the depth, the shape a deep dive's item names and the budget line — and the document as it stands.
 - **It looks for these faults and no others:** the question, or a part of it, left unanswered; a claim, a
@@ -579,25 +573,18 @@ daemon finishes, held first to the shape the deep dive asked for.
   (「The page」), is never checked again. It holds the finished page together — the two sides, their figures and
   terms, the citations and the narrations — after the document itself passed its review and was filed, and reads
   the page as its reader will.
-- **Each ask of the check first gives back what its run still holds of agency,** by its owner
-  (`DELETE /slot-requests?owner=research:<run>`): the run is closed, so all that can stand under its owner is
-  an earlier check ask whose admission or give-back never reached agency, which agency keeps in the role's
-  line, passed over but never dropped. A page therefore holds one check request at most. A release that
-  does not go through leaves the check pending, asked again on the page's retry wait.
-- **The check is one turn on a slot and a session of its own,** asked the way a run's are (「One run, step by
-  step」): a slot with `requestKey` `research:<run>:check:<n>`, `n` the count of the check's asks the ledger
-  keeps, counted before each ask so a check asked again is never asked under a request agency gave back,
-  `owner` `research:<run>`, `role` the settings' role, `source` the line, and the run's provider and
-  model; once it is let in, a session started on that slot on the run's line, its record the run's, no
+- **The check is one turn in a session of its own,** asked the way a run's are (「One run, step by step」):
+  the run's road read from its row, the seats of the settings' role that stand on it walked in their order,
+  and a session started as the first of them the road answers for, on the run's line, its record the run's, no
   capabilities and no `boundMs`, its system prompt the deep-dive rulebook's section on the review
-  (`prompts/runner.toml`, `[check]`) and the rulebook against destroying the system. The slot waits for its
-  place however long that takes, with no clock of this unit's, and agency binds it to the check's session as
-  it starts it (「The slots' children」); the one turn, named `research-<run>-check-<n>` on the same count,
-  is waited on until it ends (「A turn's send」); the session is then ended and the slot given back. The turn's
-  name is its own per ask as its slot's key is, since a stop stands over a turn's name until it is taken
-  back and a name used again would be refused by it: a check asked again never runs under a name an earlier
-  ask's stop still stands over. Its slot and its session are held under the run, so a restart gives them
-  back. Agency asks the card its model needs for them, as for any slot that names no demand.
+  (`prompts/runner.toml`, `[check]`) and the rulebook against destroying the system. Where every road of the
+  role is closed the check is not asked: it stays pending and is asked again on the page's retry wait, and the
+  role is read again first, so a seat switched on since reaches it. The one turn, named
+  `research-<run>-check-<n>` on `n` the count of the check's asks the ledger keeps, counted before each ask so
+  a check asked again never runs under a name an earlier ask's stop still stands over, is waited on until it
+  ends (「A turn's send」), and the session is then ended. The session is held under the run, so a restart
+  ends it. Where its road is one the engine watch names, the check asks the card its model needs as any work
+  of this unit's does, standing in the watch's pool of its own.
 - **The turn is handed the finished page:** the check question, then the English side and the Korean side,
   each its title, its description and its body as the page holds them, then the English narration's script
   and the Korean narration's words as they were spoken.
@@ -605,7 +592,7 @@ daemon finishes, held first to the shape the deep dive asked for.
   with the section's heading as the English side writes it, or `narration-en` or `narration-ko` — then a
   `WHY:` line, then the part rewritten whole: a section with its heading line first, a narration whole.
   An answer holding neither is taken as no fix, the run's log saying so; a turn that writes nothing, or a
-  slot or session agency cannot give, leaves the check pending, asked again on the page's retry wait.
+  session agency cannot give, leaves the check pending, asked again on the page's retry wait.
 - **Each fix redraws the part it names alone,** every other part kept as it is:
   - **an English section** is set in place of the section under that heading on the English side, and the
     rewritten section alone is translated (`docs/api.md`, 「The page」) and set in place of the Korean
@@ -717,21 +704,23 @@ daemon finishes, held first to the shape the deep dive asked for.
 ## A cut run
 
 - **A run is cut where what it stands on went away,** not failed. Agency being away is no loss: the call is
-  asked again until agency answers (「Agency away」). Nor is a slot or a session agency dropped under the run
-  once it was let in: the run takes its seat again and goes on (「A seat taken again」). The run meets a loss
-  where agency answers that it went and the run could not take its seat again:
-  - a call into agency for its slot, its session or a turn is answered with a failure of agency's own (5xx
-    other than its drain's), or is answered 404 for the slot or the session the call names, which agency no
-    longer holds, and the turn sent once more on a seat taken again does not come back either;
-  - agency gives its slot back before it got a place, the admission answering `released` or `cancelled`;
-  - its slot, given back at its end, is one agency no longer held (the finish answering `held` false);
+  asked again until agency answers (「Agency away」). Nor is a session agency dropped under a run already
+  going: the run starts another on the same seat and goes on (「Agency lost the session」). The run meets a
+  loss where agency answers that it went and the run could not start again:
+  - a call into agency for its session or a turn is answered with a failure of agency's own (5xx other than
+    its drain's), or is answered 404 for the session the call names, which agency no longer holds, and the
+    session started again is answered the same;
+  - the arbiter no longer holds the demand the run stands on and grants no card again for it, so the run has
+    nothing left to go on;
+  - the deep dive whose try took the run stands its category down while the run still waits for a road, so
+    nothing will start it and its try goes back uncounted (`docs/api.md`, 「The state」);
   - this unit's stop ends a call still waiting for agency to come back.
 - **A run that met a loss and filed no document closes `cut`,** its error naming the first loss; one that
   filed its document all the same closes `answered`. A round, the whole document or the narration that did
   not come for a loss leaves the result as it stands, as any turn that does not answer does, and the result
   is then judged as ever.
-- **Anything else that ends a run with no document closes it `failed`:** a turn that wrote nothing while
-  the run's slot stood, agency refusing a call for what it asked (another 4xx), a result short of its shape,
+- **Anything else that ends a run with no document closes it `failed`:** a turn that wrote nothing while the
+  run went on, agency refusing a call for what it asked (another 4xx), a result short of its shape,
   or a filing that did not go through. A deep dive's try reads the outcome: a cut run's try is not counted,
   a failed one's is (`docs/api.md`, 「The deep dive」).
 - **A cut run asked for a room tells it as a cut run** (「The room」), and the cut of a stop or a restart
@@ -741,44 +730,41 @@ daemon finishes, held first to the shape the deep dive asked for.
 
 - **A call into agency that agency does not answer is asked again until it does:** the call not going
   through, its connection refused or reset, its answer breaking off, or agency answering 503 `stopping` while
-  it drains for its stop. This covers every call a run, a branch, a page check, a notice and a place make for
-  their slots and sessions: a slot asked, its place asked for, a slot given back, a session started, read or
-  ended, a turn sent, and an owner's release.
+  it drains for its stop. This covers every call a run, a branch, a page check and a notice make for their
+  sessions, the deep dive's read of the machine's launch room, and a notice's slot: asked, its place asked
+  for, given back, a session started, read or ended, a turn sent, and an owner's release.
 - **The waits grow:** the first is `away_first_ms`, each next twice the one before up to `away_most_ms`
   (`docs/settings.md`, 「Peers」), for as long as agency stays away. A restart of agency during a deployment
   therefore costs a run a few seconds and nothing else.
-- **The same call goes again, so nothing is asked twice.** A slot is asked under the same request key and
-  moved by the same token, which agency answers with the request already standing; a turn's send carries a
-  `key` of its own, the same on every send of that turn, so a send agency cut off by its drain or its
-  restart attaches to the turn still going under it (「A turn's send」).
-- **Only agency's own answer ends what waits on it.** A refusal, or a slot it gave back before the run got
-  a place, ends the run as before (「A cut run」); agency being away never does, and a slot or a session it
-  dropped under a run already let in is taken again (「A seat taken again」). This unit's own stop ends the
-  wait: the call ends as a loss, and the run is cut as the stop cuts it (「A stop」).
-- **A hold is let go only once agency answered its give-back.** A slot's finish, a session's end or an
+- **The same call goes again, so nothing is asked twice.** A notice's slot is asked under the same request
+  key and moved by the same token, which agency answers with the request already standing; a turn's send
+  carries a `key` of its own, the same on every send of that turn, so a send agency cut off by its drain or
+  its restart attaches to the turn still going under it (「A turn's send」).
+- **Only agency's own answer ends what waits on it.** A refusal ends the run as before (「A cut run」), save
+  one that says the road cannot carry the run now, which sends it to the next seat (「One run, step by
+  step」); agency being away never does, and a session it dropped under a run already going is started again
+  (「Agency lost the session」). This unit's own stop ends the wait: the call ends as a loss, and the run is
+  cut as the stop cuts it (「A stop」).
+- **A hold is let go only once agency answered its give-back.** A session's end, a notice slot's finish or an
   owner's release that this unit's stop cut off while agency was away leaves the hold in the store, and the
   next start gives it back (「A restart」).
 
-## A seat taken again
+## Agency lost the session
 
-- **Agency's restart takes a let-in run's seat from under it.** A role session lives in agency's process:
-  agency's start gives back every slot lease bound to a session of the process before, a session that stood
-  idle is gone, and one whose turn agency picked up is ended once that turn's end is handed back (agency's
-  `docs/sessions.md`, 「A restart hands the session over」, and `docs/role-slots.md`, 「The line」). The turn
-  in flight comes back under its key (「Agency away」); the run's next call then finds its slot given back,
-  its session start refused or its turn answered 404.
-- **The run takes its seat again and goes on.** Where the run's session will not start, or a turn of the
-  run's is answered lost (agency answering 404 for the session or failing with a 5xx of its own), the run's
-  slot is asked for its place again. A slot agency gave back is replaced: a new slot of the run's role, on the
-  road the run went out on, is asked under `research:<run>:seat:<n>`, the count of slots the run took again,
-  its hold kept in place of the old one's, the session agency ended with the old one ended here too, and it
-  is waited on until let in like the run's first (「One run, step by step」). The session is then started again
-  on the slot as it was started before, with the same record and capabilities, and the turn is sent once
-  more; the rounds go on from it, each prompt carrying the answer written last, so nothing the run wrote is
-  lost to the new session.
-- **Once for each call that met it.** A session that will not start on the new slot, or a turn sent once
-  more that is answered lost again, meets the loss as before (「A cut run」). The slot the run gives back at
-  its end is the one it stands on then.
+- **Agency's restart takes a run's session from under it.** A role session lives in agency's process: a
+  session that stood idle is gone, and one whose turn agency picked up is ended once that turn's end is
+  handed back (agency's `docs/sessions.md`, 「A restart hands the session over」). The turn in flight comes
+  back under its key (「Agency away」); the run's next call then finds its session start refused or its turn
+  answered 404.
+- **The run starts again on its seat and goes on.** Where the run's session will not start, or a turn of the
+  run's is answered lost (agency answering 404 for the session or failing with a 5xx of its own), the session
+  agency ended here is ended too and another is started as the same seat, with the same record and
+  capabilities, and the turn is sent once more; the rounds go on from it, each prompt carrying the answer
+  written last, so nothing the run wrote is lost to the new session. A run already going is not moved to
+  another seat: the seat is settled once, before the first session (「One run, step by step」), and a run that
+  loses its road partway ends with what it had written, its card given back.
+- **Once for each call that met it.** A session that will not start, or a turn sent once more that is
+  answered lost again, meets the loss as before (「A cut run」).
 
 ## Ending a session
 
@@ -789,20 +775,24 @@ daemon finishes, held first to the shape the deep dive asked for.
 ## A stop
 
 - **A stop drains the daemon, whichever signal asks it:** SIGTERM, which a deployment's stop sends, and an
-  interrupt alike. The routes accept no connection from then on, the loop starts no scan, pass or pull again,
-  no place is asked, a place waiting gives itself back, and a place let in takes no try and is given back.
+  interrupt alike. The routes accept no connection from then on, the loop starts no scan, pass or pull
+  again, and the deep dive's pull takes no try.
 - **What is in flight is given `stop_seconds` to end** (`docs/settings.md`): a call the routes are
   answering is answered, a branch's ask among them, and a run under way goes on towards its close.
+- **A stop stands over a road that is closed,** not over one that is away: the wait for a seat is a wait on
+  agency's answer, which the stop cuts (「Agency away」).
 - **What has not ended by then is handed back before the process ends,** as a start would hand it back
   (「A restart」): each open run is closed `cut`, its error saying the unit stopped while the run was under
-  way, and its room told what it had written; then everything each open run and each closed run's page check
-  held of agency is given back by its owner, every place by the places' owner, and every arbiter demand the
-  store holds is given back. A run is closed before what it held is given back, so its own work, which goes
-  on until the process ends, finds it closed and tells no room a second time. A session agency did not end
-  with its owner's release, and a notice to an agent under way, stay held in the store, and the next start
-  ends them once their turns are over. A tell to a room already sent, the hand-back's own or one a run or a
-  deep dive's notice sent as it ended, is waited on to its answer, since a room is told once. The process
-  then ends, and a call still open ends with it.
+  way, and its room told what it had written; then each session every open run and every closed run's page
+  check held is ended, and every arbiter demand the store holds is given back; a notice's slot the store still
+  holds is left held, and the next start gives it back (「A restart」). A run is closed before what it held is
+  given back, so its own work, which goes on until the process ends, finds it closed and tells no room a second
+  time. The ends of the sessions are asked together and waited on for ten seconds: the drain already gave a turn
+  its time, so a session still in one by then keeps its hold in the store, and so does one whose end this unit's
+  own end cut off, and a notice to an agent under way; the next start ends them once their turns are over
+  (「Ending a session」). A tell to a room already sent, the hand-back's own or one a run or a deep dive's notice
+  sent as it ended, is waited on to its answer, since a room is told once. The process then ends, and a call
+  still open ends with it.
 - **What the store keeps is taken up by the next start, not waited for:** a try whose run was cut is asked
   again uncounted (`docs/design.md`, 「Nothing is given up」), and a page's missing part is asked again on
   its retry wait.
@@ -810,13 +800,11 @@ daemon finishes, held first to the shape the deep dive asked for.
 ## A restart
 
 - **A run is this unit's process's own.** A daemon that starts closes every run its store holds open as `cut`
-  before its routes stand, and gives back everything the run held of agency by its owner, and every place
-  the daemon had asked by the places' owner, `research:places` (`docs/design.md`, 「A node pulls」): one
-  `DELETE /slot-requests?owner=research:<run>` gives back each slot the run, its branches and its page check
-  asked, waiting or let in, and ends each session agency bound one of them to; each session the run held that
-  agency did not end is then ended once its turn is over. Its room is told what it had written, as a cut run's
-  is. A closed run whose review held a slot or a session at the restart is given back the same way, under its
-  run's owner, and the check stays pending, asked again on its page's retry wait. A notice to an agent under
+  before its routes stand (`docs/design.md`, 「Nothing is given up」): each session the store still holds under
+  the run — the rounds' beside the first, a branch's, or one a page check left standing — is ended once its
+  turn is over, and every card the run asked is given back to the arbiter. Its room is told what it had
+  written, as a cut run's is. A closed run whose page check held a session at the restart is taken up the
+  same way, and the check stays pending, asked again on its page's retry wait. A notice to an agent under
   way at the restart is given back too: its session is ended once its turn is over, and then everything its
   owner `research:notice:<itemId>` holds is given back, so the checkout is never let go under a turn still
   going (`docs/api.md`, 「The notices」); it is not told again.

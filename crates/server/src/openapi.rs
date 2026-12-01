@@ -518,13 +518,15 @@ const DESCRIPTION: &str = "The research unit: a daemon that keeps a queue of thi
 
 /// The calls the unit makes, by unit and route (docs/api.md, 「Calls this unit makes」).
 const CALLS: &[(&str, &str)] = &[
-  ("agency", "POST /slot-requests"),
-  ("agency", "PATCH /slot-requests/{token}"),
+  ("agency", "GET /roles"),
+  ("agency", "GET /roles/{roleName}"),
+  ("agency", "GET /launch-room"),
   ("agency", "POST /sessions"),
   ("agency", "POST /sessions/{sessionId}/turns"),
   ("agency", "DELETE /sessions/{sessionId}"),
-  ("agency", "GET /roles"),
-  ("agency", "GET /models/{registration}"),
+  ("agency", "POST /slot-requests"),
+  ("agency", "PATCH /slot-requests/{token}"),
+  ("agency", "DELETE /slot-requests"),
   ("agency", "POST /translation-runs"),
   ("artifact", "GET /documents"),
   ("artifact", "POST /documents"),

@@ -74,8 +74,11 @@ async fn a_run_still_under_way_at_the_bound_is_cut_its_room_told_and_its_holds_g
   let run = ground.app.store.research_run(1).unwrap();
   assert_eq!((run.state, run.outcome.as_deref()), (ResearchRunState::Closed, Some("cut")));
   assert_eq!(run.error.as_deref(), Some("the research unit stopped while the run was under way"));
-  let released = ground.world.lock().unwrap().owners_released.clone();
-  assert_eq!(released, ["research:places", "research:1"], "every place, and everything the run held");
+  assert!(
+    ground.world.lock().unwrap().owners_released.is_empty(),
+    "a stop releases no owner: a run holds no slot, only its sessions"
+  );
+  assert!(!ground.asked_path("agency", "DELETE", "/sessions/").is_empty(), "its session is ended");
   let told = ground.asked_path("receiver", "POST", "/instructions");
   assert_eq!(told.len(), 1, "the room is told once, by the stop");
   assert_eq!(told[0].body["room"].as_i64(), Some(5));
@@ -149,7 +152,7 @@ async fn a_room_s_tell_in_hand_at_the_stop_is_waited_on_to_its_answer() {
 
   ground.app.stop.ask();
   until("the hand-back", 5, async || {
-    ground.world.lock().unwrap().owners_released.contains(&"research:places".to_string())
+    !ground.asked_path("agency", "DELETE", "/sessions/").is_empty()
   })
   .await;
   tokio::pin!(serving);
@@ -259,13 +262,11 @@ async fn a_daemon_stopped_by_sigterm_in_a_deep_dive_and_started_again_takes_its_
       Some("the research unit stopped while the run was under way")
     )
   );
-  let released = ground.world.lock().unwrap().owners_released.clone();
-  assert_eq!(
-    released.last().map(String::as_str),
-    Some("research:1"),
-    "the run's holds given back: {released:?}"
+  assert!(
+    ground.world.lock().unwrap().owners_released.is_empty(),
+    "the run's holds are ended session by session, given back by no owner"
   );
-  assert!(released.contains(&"research:places".to_string()));
+  assert!(!ground.asked_path("agency", "DELETE", "/sessions/").is_empty(), "its session is ended");
 
   ground.world.lock().unwrap().holding = false;
   let second = start(&ground.root, 2);

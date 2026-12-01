@@ -9,6 +9,17 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
+/// Waits until the condition holds, a moment at a time.
+async fn until(what: &str, mut holds: impl FnMut() -> bool) {
+  for _ in 0..1_000 {
+    if holds() {
+      return;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+  }
+  panic!("{what} did not come");
+}
+
 fn manifest() -> toml::Table {
   let text =
     std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tools/research/tool.toml"))
@@ -220,11 +231,15 @@ async fn a_research_is_sent_out_through_the_runner() {
   );
   assert!(text(&answer).starts_with("Research run 1 on search:basic is "), "{answer}");
   assert!(text(&answer).contains("registered · slot-model"), "{answer}");
-  let slots = ground.run_slots();
+  until("the run's first session", || !ground.world.lock().unwrap().session_seats.is_empty()).await;
+  let started: Vec<Value> =
+    ground.asked_path("agency", "POST", "/sessions").into_iter().map(|a| a.body).collect();
   assert_eq!(
-    (slots[0]["role"].as_str(), slots[0]["source"].as_str()),
-    (Some("voyager"), Some("search"))
+    (started[0]["role"].as_str(), started[0]["agent"].as_str()),
+    (Some("voyager"), Some("seat-01")),
+    "the run goes out as its role's first seat"
   );
+  assert!(ground.run_slots().is_empty(), "a research run asks no slot");
   let refused = research_tool::answer(handed(
     &root,
     "research/run",

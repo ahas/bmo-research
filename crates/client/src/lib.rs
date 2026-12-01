@@ -741,15 +741,16 @@ pub struct ResearchRunAsk {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub room_id: Option<i64>,
   /// the provider the run goes out on, named only with its model; where a model alone is named, the one an
-  /// agent of its role holds that model under; its slot's where none is named
+  /// agent of its role holds that model under; its role's first seat's where neither is named
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub provider: Option<String>,
-  /// the model the run goes out on; its slot's where none is named
+  /// the model the run goes out on; its role's first seat's where none is named
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub model: Option<String>,
 }
 
-/// Where a research run stands.
+/// Where a research run stands: `waiting` while no road of its role can carry it, or its card is not granted
+/// yet, `running` once a session of it has started, and `closed` once it came to its end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum ResearchRunState {
@@ -774,7 +775,8 @@ impl ResearchRunState {
   }
 }
 
-/// A research run as it was asked: its id, its key, its slot's state and the road its slot stands on.
+/// A research run as it was asked: its id, its key, its state and the road of the first seat it was read
+/// for, which it goes out on unless no road of its role can carry it then.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ResearchRun {
@@ -900,7 +902,7 @@ pub struct SearchEngineState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ResearchSettings {
-  /// the role a branch's slot is asked under and its session holds
+  /// the role a branch's session is started as
   pub branch_role: String,
   /// `direct-then-browser`, `browser-first` or `direct-only`
   pub strategy: String,

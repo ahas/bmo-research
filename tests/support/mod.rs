@@ -89,6 +89,8 @@ pub struct World {
   pub session_answers: VecDeque<u16>,
   /// The statuses the next slot asks are answered with; 201 once these run out.
   pub slot_answers: VecDeque<u16>,
+  /// The statuses the next reads of a role are answered with; 200 once these run out.
+  pub role_answers: VecDeque<u16>,
   pub next_session: i64,
   pub next_slot: i64,
   /// Each slot's token and the road its ask fixed, by the request key it was first asked under, as agency
@@ -125,6 +127,15 @@ pub struct World {
   pub turns_lost: BTreeSet<i64>,
   /// While set, a slot given back is one agency no longer held.
   pub slots_dropped: bool,
+  /// The role's agents as the stand-in holds them, in the order its role's configuration gives them;
+  /// `role_agents()` while none are set. A test sets these to change a road between runs.
+  pub agents: Option<Value>,
+  /// The roads the stand-in answers carry no run now, whatever a start names.
+  pub closed_roads: BTreeSet<(String, String)>,
+  /// The seat each session went out on, by session id.
+  pub session_seats: BTreeMap<String, Seat>,
+  /// What holds a launch on the machine the stand-in names; empty where launches are not held.
+  pub launches_held: Vec<String>,
   /// The job items raised, with the next one's number.
   pub job_items: Vec<Value>,
   pub next_job_item: i64,
@@ -259,15 +270,14 @@ pub struct World {
 }
 
 impl World {
-  /// Agency restarted: every session it started is gone, and every slot bound to one given back.
+  /// Agency restarted: every session it started is gone, whether it went out on a slot or as a seat of its
+  /// role, and every slot bound to one given back.
   fn restarted(&mut self) {
-    let bound: Vec<(String, String)> = self
-      .slot_sessions
-      .iter()
-      .map(|(token, session)| (token.clone(), session.clone()))
-      .collect();
-    for (token, session) in bound {
-      self.sessions_gone.insert(session);
+    let bound: Vec<String> = self.slot_sessions.keys().cloned().collect();
+    for session in self.session_seats.keys() {
+      self.sessions_gone.insert(session.clone());
+    }
+    for token in bound {
       if self.slots_finished.insert(token.clone()) {
         self.given_back.insert(
           token,
@@ -392,6 +402,15 @@ pub const ROLES: [&str; 3] = ["voyager", "seeker", "scout"];
 /// The role a repository's worker runs as, which the stand-in agency holds beside the research roles.
 pub const WORKER_ROLE: &str = "worker";
 
+/// The seat a session goes out on: the agent of its role it is, where one was named, and the road it goes
+/// out on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Seat {
+  pub agent: Option<String>,
+  pub provider: String,
+  pub model: String,
+}
+
 /// Each role's agents in the stand-in agency: one on the slot's own road, one switched off on a model of its
 /// own, then one on a second provider.
 pub fn role_agents() -> Value {
@@ -408,6 +427,78 @@ pub fn checkout_of(repository: &str) -> String {
 }
 
 impl World {
+  /// The role's agents the stand-in holds.
+  fn agents_of(&self) -> Vec<Value> {
+    match &self.agents {
+      Some(held) => held.as_array().map(Vec::as_slice).unwrap_or_default().to_vec(),
+      None => role_agents().as_array().expect("the default agents are a list").clone(),
+    }
+  }
+
+  /// The seat a start naming no slot asks to go out on, as agency reads its role's configuration: the agent of
+  /// the role it names, or the road it names where it names none. Answers why a start is refused, with the
+  /// status and the code agency answers it under.
+  fn seat_of(&self, asked: &Value) -> Result<Seat, (u16, String, String)> {
+    let unknown = |name: &str| {
+      (
+        422,
+        "unknown-agent".to_string(),
+        format!("{name} is no agent of the role the start names"),
+      )
+    };
+    let agents = self.agents_of();
+    let seat = match asked["agent"].as_str().filter(|name| !name.is_empty()) {
+      Some(name) => {
+        let Some(agent) = agents.iter().find(|agent| agent["name"].as_str() == Some(name)) else {
+          return Err(unknown(name));
+        };
+        if agent["enabled"] == serde_json::Value::Bool(false) {
+          return Err((422, "agent-off".to_string(), format!("{name} is switched off")));
+        }
+        let road = |field: &str| agent[field].as_str().unwrap_or_default().to_string();
+        Seat {
+          agent: Some(name.to_string()),
+          provider: road("provider"),
+          model: road("model"),
+        }
+      }
+      None => match (asked["provider"].as_str(), asked["model"].as_str()) {
+        (Some(provider), Some(model)) if !provider.is_empty() && !model.is_empty() => Seat {
+          agent: None,
+          provider: provider.to_string(),
+          model: model.to_string(),
+        },
+        _ => {
+          let role = asked["role"].as_str().unwrap_or_default();
+          let first = agents
+            .iter()
+            .find(|agent| agent["enabled"] != serde_json::Value::Bool(false))
+            .ok_or_else(|| {
+              (
+                422,
+                "no-road".to_string(),
+                format!("The {role} role has no agent to go out as and this start names no road"),
+              )
+            })?;
+          let road = |field: &str| first[field].as_str().unwrap_or_default().to_string();
+          Seat {
+            agent: None,
+            provider: road("provider"),
+            model: road("model"),
+          }
+        }
+      },
+    };
+    if self.closed_roads.contains(&(seat.provider.clone(), seat.model.clone())) {
+      return Err((
+        409,
+        "road-closed".to_string(),
+        format!("{} cannot carry the search line now", seat.model),
+      ));
+    }
+    Ok(seat)
+  }
+
   /// Whether the line has room to let a slot of the role in: always, unless the line is held to the cap.
   fn room(&self, role: &str) -> bool {
     let held = self
@@ -416,11 +507,6 @@ impl World {
       .filter(|(token, of)| of.as_str() == role && !self.slots_finished.contains(*token))
       .count() as i64;
     !self.lining || held < self.role_cap
-  }
-
-  /// The slots let in and not given back, now.
-  pub fn slots_held(&self) -> usize {
-    self.slots_let_in.keys().filter(|token| !self.slots_finished.contains(*token)).count()
   }
 }
 
@@ -587,31 +673,6 @@ async fn agency_session(State(w): State<Shared>, method: Method, uri: Uri, body:
     )
       .into_response();
   }
-  // A role's run names the slot it was let in on, and runs as the slot's role on the slot's road.
-  let token = asked["slot"].as_str().unwrap_or_default();
-  let Some((_, fixed)) = world
-    .slot_keys
-    .values()
-    .find(|(held, _)| held == token && !world.slots_finished.contains(token))
-    .cloned()
-  else {
-    return (
-      StatusCode::UNPROCESSABLE_ENTITY,
-      axum::Json(json!({"code": "slot-not-active", "error": format!("No active slot request holds the token {token}")})),
-    )
-      .into_response();
-  };
-  let role = world.slot_roles.get(token).cloned().unwrap_or_default();
-  let road = slot_of(token, &role, "active", &fixed);
-  for field in ["role", "provider", "model"] {
-    if asked.get(field).is_some_and(|named| *named != road[field]) {
-      return (
-        StatusCode::UNPROCESSABLE_ENTITY,
-        axum::Json(json!({"code": "contradicts-slot", "error": format!("The slot names another {field}")})),
-      )
-        .into_response();
-    }
-  }
   if asked["scope"] != "role" {
     return (
       StatusCode::BAD_REQUEST,
@@ -619,10 +680,61 @@ async fn agency_session(State(w): State<Shared>, method: Method, uri: Uri, body:
     )
       .into_response();
   }
+  // A role's run names the slot it was let in on and goes out on that slot's road, or names no slot and goes
+  // out as a seat of its role — which is how a research run's sessions start.
+  let token = asked["slot"].as_str().unwrap_or_default();
+  let (seat, role) = if token.is_empty() {
+    match world.seat_of(&asked) {
+      Ok(seat) => (seat, asked["role"].as_str().unwrap_or_default().to_string()),
+      Err((status, code, error)) => {
+        return (StatusCode::from_u16(status).unwrap(), axum::Json(json!({"code": code, "error": error})))
+          .into_response();
+      }
+    }
+  } else {
+    let Some((_, fixed)) = world
+      .slot_keys
+      .values()
+      .find(|(held, _)| held == token && !world.slots_finished.contains(token))
+      .cloned()
+    else {
+      return (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        axum::Json(json!({"code": "slot-not-active", "error": format!("No active slot request holds the token {token}")})),
+      )
+        .into_response();
+    };
+    let role = world.slot_roles.get(token).cloned().unwrap_or_default();
+    let road = slot_of(token, &role, "active", &fixed);
+    let seat = Seat {
+      agent: None,
+      provider: road["provider"].as_str().unwrap_or_default().to_string(),
+      model: road["model"].as_str().unwrap_or_default().to_string(),
+    };
+    (seat, role)
+  };
+  let road = json!({ "role": role, "provider": seat.provider, "model": seat.model });
+  for field in ["role", "provider", "model"] {
+    if asked.get(field).is_some_and(|named| *named != road[field]) {
+      let (code, what) = if token.is_empty() {
+        ("contradicts-seat", "seat")
+      } else {
+        ("contradicts-slot", "slot")
+      };
+      return (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        axum::Json(json!({"code": code, "error": format!("The {what} names another {field}")})),
+      )
+        .into_response();
+    }
+  }
   world.next_session += 1;
   let id = format!("{role}@run:{}", world.next_session);
   // A role's start moves the slot it names onto the session it opens, whatever it was bound to before.
-  world.slot_sessions.insert(token.to_string(), id.clone());
+  if !token.is_empty() {
+    world.slot_sessions.insert(token.to_string(), id.clone());
+  }
+  world.session_seats.insert(id.clone(), seat);
   (
     StatusCode::CREATED,
     axum::Json(json!({"id": id, "agentName": role, "scope": "role", "provider": road["provider"], "model": road["model"], "boundMs": asked["boundMs"]})),
@@ -738,8 +850,28 @@ async fn agency_role(
     )
       .into_response();
   }
-  let cap = w.lock().unwrap().role_cap;
-  axum::Json(json!({"name": name, "agents": role_agents(), "provider": "registered", "maxConcurrent": cap}))
+  let (cap, agents) = {
+    let mut world = w.lock().unwrap();
+    let status = world.role_answers.pop_front().unwrap_or(200);
+    if status != 200 {
+      return (
+        StatusCode::from_u16(status).unwrap(),
+        axum::Json(json!({"code": "unavailable", "error": "the role's configuration cannot be read now"})),
+      )
+        .into_response();
+    }
+    (world.role_cap, world.agents_of())
+  };
+  axum::Json(json!({"name": name, "agents": agents, "provider": "registered", "maxConcurrent": cap}))
+    .into_response()
+}
+
+/// The machine's room across the boundary: what holds a launch now, which a deep dive reads before it takes a
+/// try.
+async fn agency_launch_room(State(w): State<Shared>, method: Method, uri: Uri, body: Bytes) -> Response {
+  keep(&w, "agency", &method, &uri, &body);
+  let world = w.lock().unwrap();
+  axum::Json(json!({"held": !world.launches_held.is_empty(), "reasons": world.launches_held}))
     .into_response()
 }
 
@@ -1043,6 +1175,7 @@ pub fn agency(world: Shared) -> Router {
     .route("/sessions/{session}", delete(agency_session_end).get(agency_session_state))
     .route("/roles", get(agency_roles))
     .route("/roles/{name}", get(agency_role))
+    .route("/launch-room", get(agency_launch_room))
     .route("/repositories/{name}", get(agency_repository))
     .route("/translation-runs", post(agency_translation))
     .route("/sessions/{session}/turns", post(agency_turn))
@@ -1723,27 +1856,14 @@ impl Ground {
       .collect()
   }
 
-  /// The research runs' own slots asked of agency, a branch's and a page check's left out, in the order they
-  /// were asked.
+  /// The slots asked of agency for research work other than a notice: a research run, its branches and its
+  /// page checks ask none, so this stands empty wherever those are what a test is about.
   pub fn run_slots(&self) -> Vec<Value> {
     self
       .asked_path("agency", "POST", "/slot-requests")
       .into_iter()
       .map(|a| a.body)
-      .filter(|b| {
-        let key = b["requestKey"].as_str().unwrap_or_default();
-        !key.contains(":branch:") && !key.contains(":check:") && !key.starts_with("research:notice:")
-      })
-      .collect()
-  }
-
-  /// The slots asked of agency for a page's check, in the order they were asked.
-  pub fn check_slots(&self) -> Vec<Value> {
-    self
-      .asked_path("agency", "POST", "/slot-requests")
-      .into_iter()
-      .map(|a| a.body)
-      .filter(|b| b["requestKey"].as_str().unwrap_or_default().contains(":check:"))
+      .filter(|b| !b["requestKey"].as_str().unwrap_or_default().starts_with("research:notice:"))
       .collect()
   }
 

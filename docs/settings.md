@@ -12,7 +12,7 @@ the daemon does not know is refused, naming it. A path may open with `~/`, the h
 | `listen` | `127.0.0.1:3238` | The loopback address the routes are answered on |
 | `token_file` | `research.token` | The file under the data root's `env/` holding the bearer token every route takes; written at the first start where it does not stand, mode 0600 |
 | `store` | `research` | The folder under the data root the store `research.db` stands in |
-| `tick_seconds` | 30 | How often the loop reads the sources due, asks again what a page lacks and finds the items whose retry wait has ended; a pace, never a bound. How many deep dives run is no setting: it is the search line's role's cap, read from agency (`docs/design.md`, 「A node pulls」) |
+| `tick_seconds` | 30 | How often the loop reads the sources due, asks again what a page lacks, finds the items whose retry wait has ended and reads the machine's room again when a hold is what stopped the pull; a pace, never a bound. How many deep dives run is no setting: it is the machine's room for one more launch, read from agency, and on a road the engine watch names, that watch's `cards` (`docs/design.md`, 「A node pulls」) |
 | `retries` | 3 | How many times a failed try is tried again before the item is `stuck` and the repair worker is asked to fix the cause; a stuck item is still tried on every retry wait, and an interrupted try is not counted (`docs/api.md`, 「The deep dive」) |
 | `retry_minutes` | 5 | How long a failed try, or what a page still lacks, waits before it is tried again; what a page lacks is asked on every such wait until it is had, and an interrupted try waits for none |
 | `restore_wait_minutes` | 20 | How long a run's demand for its engine waits before the owner's private room is told, once, that the engine has not come back; the demand goes on waiting |
@@ -44,20 +44,21 @@ How a page's body is cut for agency's translator (`docs/api.md`, 「The page」)
 ## The engine watch: `[engine]`
 
 Which registered models the runs stand on, the arbiter service each one's engine is, and the arbiter's
-master that grants them (`docs/design.md`, 「The engine a run needs」). Where the watch names a master, a
-category whose road is the watch's `provider` and one of its `models` starts no run until the master grants
-the run a card of that model's `service`, and a branch of such a run is asked within the run's card. Which
-card answers is the master's; no setting names a node.
+master that grants them (`docs/design.md`, 「The engine a run needs」). Where the watch names a master, a run
+going out on the watch's `provider` and one of its `models` asks one card of that model's `service` for itself
+and starts no session until the master grants it, holds it across its sessions and gives it back as it ends; a
+branch of a run holding a card asks its own within it, and a road the watch does not name asks no card at all.
+Which card answers is the master's; no setting names a node.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `address` | empty | The arbiter's master, which grants the demands; empty asks no demand, and every place asks its slot at once |
+| `address` | empty | The arbiter's master, which grants the demands; empty asks no demand, and every run starts its first session as its seats answer |
 | `token` | empty | The file under the data root's `env/` whose text is the master's bearer token; empty where the master takes none |
 | `provider` | `registered` | The provider whose models the watch names |
 | `models` | none | Each watched model, a table of `registration`, its name in agency's registry, and `service`, the arbiter service its engine is; an empty list watches nothing |
-| `pool` | `research` | The key every demand of this unit's work is asked under, handed to the master directly and through agency's slots and sessions; empty names none |
-| `cards` | 1 | The most cards of each engine that pool uses at once, whoever in this unit asks, a room's research among them; the daemon asks no more places on a watched road |
-| `rank` | none | The rank every demand of this unit's work is asked at, the lower first; none takes the master's default |
+| `pool` | `research` | The key every demand of this unit's work is asked under: handed to the master with each demand, and to agency with a session's start where that session stands on no demand of this unit's; empty names none |
+| `cards` | 1 | The most cards of each engine that pool uses at once, whoever in this unit asks, a room's research among them; on a watched road the daemon starts no more tries at once than this |
+| `rank` | none | The rank every demand of this unit's work is asked at, the lower first, and handed to agency beside the pool; none takes the master's default |
 
 ## The runner: `[runner]`
 
@@ -65,7 +66,7 @@ How a research run goes out (`docs/runner.md`).
 
 | Key | Default | Meaning |
 |---|---|---|
-| `search_role` | `voyager` | The role every run holds: its own slot, its branches' and its page check's are asked under it (`docs/runner.md`, 「The keys」) |
+| `search_role` | `voyager` | The role every run goes out as: its own sessions, its branches' and its page check's are started from that role's configuration, as one of its seats (`docs/runner.md`, 「The keys」) |
 | `capabilities` | `room.chat`, `room.tools`, `web.read`, `web.sites`, `web.branches`, `web.rulebooks` | The capabilities a run's session record keeps, handed as `toolsAllowed`: `web.branches` is left out where the run may open no branch, `web.rulebooks` where it is handed no rulebook. A review's session is handed only `web.read` and `web.rulebooks` of them, and no capability the settings leave out reaches it (`docs/runner.md`, 「The review」) |
 | `skills` | empty | The folder the skills a run is composed of are read from, a folder a skill under its name; empty reads `prompts/skills/` in the release the running binary stands in, where the release build places them (`docs/runner.md`, 「The line's instructions」) |
 
@@ -91,7 +92,7 @@ What every research run is held to where the owner changed nothing through `PUT 
 
 | Key | Default | Meaning |
 |---|---|---|
-| `branch_role` | `voyager` | The role a branch's slot is asked under and its session holds, one agency's `GET /roles` lists |
+| `branch_role` | `voyager` | The role a branch's session is started as, one agency's `GET /roles` lists |
 | `strategy` | `direct-then-browser` | How the web tools read a page: `direct-then-browser`, `browser-first` or `direct-only` |
 | `host_interval_ms` | none | The gap between two direct requests to one host; the web tools' own where none is named |
 | `engine_interval_ms` | none | The gap between two requests to one search engine; the web tools' own where none is named |
@@ -163,7 +164,6 @@ advisory is judged against, at the scan and again before its research (「The qu
 
 ```toml
 listen = "127.0.0.1:3238"
-concurrency = 4
 
 [road]
 provider = "registered"

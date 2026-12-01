@@ -1,14 +1,17 @@
 # The store
 
 One SQLite file, `research.db`, in the folder the settings' `store` names under the data root. Its schema
-starts at the 1.0.0 baseline, version 20 in the file's own `user_version`, and is at version 22 now: the
+starts at the 1.0.0 baseline, version 20 in the file's own `user_version`, and is at version 24 now: the
 daemon, and `bmo-research migrate`, make the baseline's tables as they start where the file has none, with
 the three first categories (`docs/api.md`, 「categories」), and then take each step after the baseline, each in
 a transaction of its own that records its version. Version 21 keeps the owner an item and a research run are
 asked for (`owner_account` and `owner_unit` on `queue` and `research_runs`), every row standing before it
 the platform's own. Version 22 gives the finished page's consistency check the names of its own, the review
 being the work over a document before it is filed: `page_reviews` is `page_checks` with its `checked_at`,
-`research_runs.check_asks` counts its asks, and a page waits under `check` and `check-fixes`. An install from the last release before 1.0.0 holds version 20 and the baseline's schema,
+`research_runs.check_asks` counts its asks, and a page waits under `check` and `check-fixes`. Version 23 takes
+the `slot` rows out of `research_holds`, which holds sessions alone; a research run asks no slot. Version 24
+takes `try_id` off `demands`: a demand stands for the research run that asked it.
+An install from the last release before 1.0.0 holds version 20 and the baseline's schema,
 and takes the steps after it. A store of an older version is refused, with its version named: the last
 release before 1.0.0 brings it up first. One newer than the binary is refused too. A write that finds
 the file locked by another process waits for the lock to be let go, however long that takes. Times are epoch
@@ -247,7 +250,7 @@ The runner's ledger (`docs/runner.md`): one row per research run.
 | `key`, `line` | The research key it was asked at, and the line it goes out on |
 | `query`, `asker`, `options`, `room_id` | What was asked, by whom, with which options, and the room it is told to, or null |
 | `owner_account`, `owner_unit` | The account or the organisation unit it was asked for, its item's for a deep dive's run, at most one of them; both null for the platform's own, whose document is filed as the platform administrator's (`docs/runner.md`, 「The document」) |
-| `provider`, `model` | The road it goes out on |
+| `provider`, `model` | The road its sessions go out on: the ask's where it named a road, else its role's first seat's, and the road of the seat it last worked on once a session of it was started there |
 | `state`, `outcome`, `error` | `waiting`, `running` or `closed`; `answered`, `failed`, `skipped` or `cut` once closed; and why it failed or the floor it was skipped against |
 | `started_at`, `finished_at` | When it was asked, and when it closed |
 | `branches_allowed`, `branches` | How many branches it may open, and how many it opened |
@@ -257,7 +260,7 @@ The runner's ledger (`docs/runner.md`): one row per research run.
 | `written` | The result its writer's turns last wrote — a first answer, a round, a fill, a whole document, a rewrite or a narration. A turn that judges what was written, a scope marker or a review, stands in `turns` and never here. Kept for a cut run's room and for a run that continues from it |
 | `continues` | The run whose result it continues from (`docs/runner.md`, 「A run that continues」), or null |
 | `answered` | The rounds that answered, in the order they were asked, a JSON list |
-| `check_asks` | How many times its page's check asked agency for a slot, which the check's request key carries (`docs/runner.md`, 「The page check」) |
+| `check_asks` | How many times its page's check has been asked, which numbers that ask's turn (`docs/runner.md`, 「The page check」) |
 | `document_id`, `title`, `description`, `link` | The document it filed, its head, and its share link |
 
 ## `research_log`
@@ -270,28 +273,29 @@ The runner's ledger (`docs/runner.md`): one row per research run.
 
 ## `research_holds`
 
-What a research run, its page's check, or a notice to an agent holds of agency while it stands, so a
-restart knows whose owner to give back and which sessions to end (`docs/runner.md`, 「A restart」): a slot's
-row names the run or the item whose owner asked it, and a session's row the session agency may not have
-ended with the owner's release, one bound to no slot or still in a turn.
+What a research run, its page's check, or a notice to an agent holds of agency while it stands, so a restart
+knows which sessions to end and, for a notice, which owner to give back (`docs/runner.md`, 「A restart」). A
+session's row stands from that session's start to its end, so every one agency may still hold is found: the
+one the run works in, and any its stop or its restart left standing. A notice keeps the lock on the checkout it
+is being read in beside its own session.
 
 | Column | Holds |
 |---|---|
 | `id` | The hold's key |
 | `run_id` | The research run; for a notice's hold, the item the notice is about |
-| `kind`, `value` | `slot` and the slot request's token, or `session` and the session's id, for a run or its page check; `notice-slot` or `notice-session` and the same for a notice |
+| `kind`, `value` | `session` and the session's id, for a run or its page check; `notice-slot` and the notice's slot token, or `notice-session` and its session, for a notice |
 
 ## `demands`
 
-Every demand the daemon holds of the arbiter's master, kept until it is given back, so a start gives back
-what a stopped daemon left (`docs/api.md`, 「The engine」).
+Every demand of this unit's work the daemon holds of the arbiter's master, kept until it is given back, so a
+start gives back what a stopped daemon left and a pass gives back one whose run has closed
+(`docs/api.md`, 「The engine」).
 
 | Column | Holds |
 |---|---|
 | `id` | The demand's id, as the master gave it |
-| `try_id` | The try that holds it, once the place it was asked for has taken one; null for a place that has taken none yet and for a branch's |
-| `run_id` | The research run it stands for: the try's once it is asked, or the run a branch was opened from; null for a place's |
-| `within` | The demand it was asked within, a branch's run's, or null for a place's and a try's |
+| `run_id` | The research run it stands for: the run that asked it, or the run a branch was opened from |
+| `within` | The demand it was asked within, a branch's run's, or null for the card a run asks for itself |
 | `service` | The arbiter service it asks a card of |
 | `asked_at` | When it was asked |
 

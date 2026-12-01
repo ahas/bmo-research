@@ -5,7 +5,8 @@ ones on the sites the owner registers, deep-dives each one in the lab's own rout
 archive and tells the agents and rooms that should hear of it. It researches and measures, and notifies;
 it launches nothing, and the one job item it files is the repair of its own stuck research, for its
 own worker: what a report calls for is the chat agent's to raise on the owner's word. It is the home of the
-research feature; agency supplies it slots and sessions and nothing more.
+research feature; agency supplies it the role's configuration and the sessions started from it, the machine's
+launch room, and the lock of a worker's checkout, and nothing more.
 
 ## What it is for
 
@@ -15,9 +16,9 @@ research feature; agency supplies it slots and sessions and nothing more.
   verification). The daemon does the
   first two shapes by itself, continuously, and the third on the owner's word.
 - **Continuous, uncapped and cheap.** Everything its sources turn up waits in the queue, which has no cap;
-  the lab's nodes pull from it, so as many deep dives run as the search line's role has places, and the
-  daemon goes on until the owner stops it. The runs go out on Kakia, the lab's own model, which costs
-  nothing.
+  the lab's nodes pull from it, so as many deep dives run as the machine has room to launch and the engines'
+  cards grant, and the daemon goes on until the owner stops it. The runs go out on Kakia, the lab's own model,
+  which costs nothing.
 - **Semi-automatic.** A deep dive that finds a thing the maker's own documents show usable in the lab is
   reported to the owner first, as a notice the chat agent delivers. On his word the chat agent raises the
   verification — the maker's figures re-measured on our cards under a bench lock, by a job that follows the
@@ -27,8 +28,10 @@ research feature; agency supplies it slots and sessions and nothing more.
 ## Principles
 
 - **It calls other units through their documented APIs alone** and depends on no other unit's code:
-  - agency, for a slot of the voyager role and a session of that role on its search line, and the turns
-    into it (「Where the runner lives」);
+  - agency, for the voyager role's configuration, which gives a run its seats, for the sessions of that role
+    started from it on its search line and the turns into them, for the machine's launch room the deep dive
+    pulls against, and, for a notice to a repository's worker, the lock of that worker's checkout
+    (「Where the runner lives」, 「A node pulls」, 「The notifier」);
   - the tool host, for the web namespace's listing a search's instructions carry and for the web tools'
     search engines' state;
   - explorer, for the web, through the tool host's `web` namespace in the runs it asks for; the daemon's
@@ -63,7 +66,7 @@ research feature; agency supplies it slots and sessions and nothing more.
 ## The loop
 
 ```
-sources ──scan──▶ candidates ──new?──▶ queue ──a place let in──▶ deep dive ──▶ report ──▶ notice to the room's agent
+sources ──scan──▶ candidates ──new?──▶ queue ──room to launch──▶ deep dive ──▶ report ──▶ notice to the room's agent
                                                                                                   │
                                                      the owner's word ◀── the chat agent says it ◀┘
                                                               │
@@ -82,9 +85,10 @@ sources ──scan──▶ candidates ──new?──▶ queue ──a place l
    unit never writes. New candidates wait in the queue by the order they were found; one the owner asked for
    by name stands first. The queue has no cap, whole or per category: every new candidate the scan keeps is
    queued in the same pass, `waiting`, however many already wait.
-4. **The deep dive.** A node pulls (「A node pulls」): the daemon asks agency for places of the search line's
-   role, and only once a place is let in takes the next item from the queue and starts its run on that
-   place, so as many deep dives run as the role's cap lets in and the arbiter grants cards for. The item
+4. **The deep dive.** A node pulls (「A node pulls」): the daemon reads the machine's launch room from agency
+   and, while launches are not held, takes the next item of each road that has a try due and starts its run,
+   which settles its own seat and asks its own card, so as many deep dives run as the machine carries and the
+   arbiter grants cards for. The item
    becomes a research run on Kakia's road at the exhaustive depth, asked as a manual where the thing is a model, an engine, a
    dataset or a tool, and as an investigation where it is a claim or an event. The run's question is the
    item's name, its maker's address and where it came from — the source that found it, the owner's ask, or
@@ -115,35 +119,41 @@ sources ──scan──▶ candidates ──new?──▶ queue ──a place l
 
 ## A node pulls
 
-- **The queue is a line the nodes take from.** An item stands `waiting` until a place of the search line's
-  role is let in for it; only then is it taken and its try started on that place, and it stands `running`
-  only while its run holds the place. While no place is let in, nothing is taken, however many items wait,
-  so the daemon's tries running are never more than the role's cap.
-- **A place is a slot of the search line's role asked before any item is taken.** It is asked under a
-  request key of its own and the daemon's places' owner, on the road of the categories it may take from,
-  and names no item.
-- **The daemon asks one place for each try it may start.** On each road the running categories go out on,
-  it asks as many places as that road has tries due — each waiting or stuck item whose retry is due, and a
-  brief's whole gathering once it is due — less the places already waiting on that road, and never more,
-  across every road, than the role's cap less the places it holds or waits for. The cap is agency's, read
-  from the role as each pull is made; nothing of this unit sets it.
-- **A place on a watched road asks its card first** (「The engine a run needs」), then its slot standing on
-  that card, and waits in agency's line however long the line takes.
-- **A place let in takes the next try on its road:** of the running categories on that road with a try
-  due, the one whose turn it is (「Categories」), its next item or its gathering; the try's run starts on
-  the place's slot and card and asks none of its own. A place let in when its road has nothing left to take
-  gives its slot and its card back.
-- **A place whose road has no try due any longer gives itself back** while it waits: every category on the
-  road stopped, or the items it was asked for dismissed or taken by the places before it.
-- **The pull wakes on an event, never on a clock:** a place let in, an item arriving in the queue (a scan
-  that queued items, an ask, an item asked again or moved to the front, a category resumed) and a try's run
-  ending. An item whose retry wait has ended is found by the scan's pass, which pulls as it ends; the scan
-  keeps its cadence, which paces the reading of the sources and bounds nothing.
-- **A room's research asks its own slot** when it is asked and waits in agency's line beside the daemon's
-  places (`docs/runner.md`, 「One run, step by step」); the daemon counts no room's run among its places.
-- **A stop and a restart give every place back:** the daemon releases everything its places' owner holds
-  of agency as it stops and again as it starts, and every demand its store holds (「The engine a run needs」), so each item stands `waiting`
-  or as its try left it (「Nothing is given up」).
+- **The queue is a line the nodes take from.** An item stands `waiting` until its try is taken, and the take
+  and the run's start are one step: the item stands `running` from the take until the run comes to its end.
+  While nothing may be started no item is taken, however many wait.
+- **The machine's room is the ceiling, and agency holds it.** Each pull reads `GET /launch-room`, agency's
+  read of the machine it launches on. While launches are held — its memory, its load or its disk, the jobs at
+  work — no try is taken, and the hold is said in the log once while it stays the same; the loop's next pass
+  reads the room again, which is what a hold waits on. A room that cannot be read stops the pull the same way,
+  for as long as it cannot be read.
+- **A watched road is held to its engine's cards; an unwatched one to nothing else.** On a road the engine
+  watch names (「The engine a run needs」) the daemon stands on at most `cards` tries at once, counting each one
+  taken and each one still waiting for its card. On a road it does not name no count of this unit's bounds the
+  tries, so the machine's room is read again before each launch of it and the pull stops taking tries the
+  moment it is held or cannot be read. No role's cap is read and no place in a line is asked: how many agents a
+  role's configuration names counts for nothing here, and an agent is never held busy by a run going out as
+  it.
+- **The tries due are counted per road.** On each road the running categories go out on: each waiting or stuck
+  item whose retry is due, and a brief's or a topic's whole gathering once it is due, less the tries the daemon
+  already stands on that road.
+- **A try taken is the next on its road:** of the running categories on that road with a try due, the one whose
+  turn it is (「Categories」), its next item or its gathering. Its run settles its own seat and asks its own
+  card (「The engine a run needs」); the daemon hands it nothing to stand on. Where a road turns out to have
+  nothing left to take, nothing was taken and the pull is woken to see it again.
+- **The pull wakes on an event, never on a clock:** an item arriving in the queue (a scan that queued items, an
+  ask, an item asked again or moved to the front, a category resumed) and a try's run ending. An item whose
+  retry wait has ended, and a launch hold, are found by the scan's pass, which pulls as it ends; the scan keeps
+  its cadence, which paces the reading of the sources and bounds nothing.
+- **A category stopped while its run still waits for a road stands that run down:** the run has gone out
+  nowhere, so it is closed `cut`, the wait on its card gives the card back when it sees the run closed, and
+  its items go back as they stood, uncounted (「The deep dive」). A run already going is waited on to its end.
+- **A room's research is no part of the pull:** it is asked of the runner by its own caller, settles its seat
+  and asks its card there, and the daemon counts none of it against a road (`docs/runner.md`, 「One run, step
+  by step」).
+- **A stop takes no try,** and a stop and a restart give every card back: every demand the store holds is given
+  back to the master and every session a run held is ended (「The engine a run needs」; `docs/runner.md`,
+  「A stop」, 「A restart」), so each item stands `waiting` or as its try left it (「Nothing is given up」).
 
 ## Categories
 
@@ -194,12 +204,12 @@ adds, changes and takes away categories freely; three stand at the start:
 - **The economy category keeps facts.** Each brief's figures (an index, a rate, a price, a release) are
   written to the store with their source and date, so a later system reads a series, not documents.
 - **Each category has its own cadence, road and rooms,** and a category can be stopped alone; a stopped
-  category's items stay in the queue and no place takes them. The owner's private room is every category's
+  category's items stay in the queue and no try takes them. The owner's private room is every category's
   first room.
-- **The categories take turns at each place let in.** Of the running categories on the place's road with a
-  try due, the place goes to the one whose last try was asked longest ago, one never tried first; an item's
-  priority orders its own category's part of the queue and never another's. So one category's flood, or a
-  string of asks in it, never starves another (`docs/api.md`, 「queue」).
+- **The categories take turns at each try taken.** Of the running categories on the road a try is being
+  taken on with a try due, the try goes to the one whose last try was asked longest ago, one never tried
+  first; an item's priority orders its own category's part of the queue and never another's. So one
+  category's flood, or a string of asks in it, never starves another (`docs/api.md`, 「queue」).
 - **A category the owner adds later** takes one of the four shapes. One of the first three reuses that
   shape's template and rulebook; a topic carries its own instruction and needs nothing added to this
   repository.
@@ -228,10 +238,11 @@ A source is a registration: a category, a kind, an address and, where the kind t
 - **The research runner is this unit's** (`docs/runner.md`): the search and reference instructions,
   composed with the rulebooks, which are skills of the skills repository the deployment places beside it, the
   request, the research settings, the rounds, the branch allowance, the filing of the
-  document and the room's instruction, and the run's ledger and log. Agency supplies a slot of the role a
-  run holds — `voyager`, the one its search line is kept on — whose road is that of the agent of that role it is let in on,
-  and sessions of that role, whose system prompt this unit hands in whole and whose record carries the run's
-  settings under the labels this unit names; it runs nothing of research on its own.
+  document and the room's instruction, and the run's ledger and log. Agency supplies the configuration of the
+  role a run goes out as — `voyager`, the one its search line is kept on — which is where a run reads its
+  seats, each one of the role's agents standing on a road of its own, and the sessions started as one of them,
+  whose system prompt this unit hands in whole and whose record carries the run's settings under the labels
+  this unit names; it runs nothing of research on its own.
 - **Every research goes through the one runner:** the chat agent's `research/run`, any caller of
   `POST /research-runs`, and the daemon's own deep dive, which asks it on the road its settings name,
   Kakia's: provider `registered`, model `flash-next`. The deep dive reads the run's end from the runner's
@@ -261,30 +272,35 @@ A source is a registration: a category, a kind, an address and, where the kind t
 
 ## The engine a run needs
 
-- **Routing is automatic.** A run names the model it goes out on, a registration of agency's; where the
-  model runs and on which card is decided by the arbiter's master and agency's registry at that moment.
-  No setting of this unit names a node, lists the nodes of a model or pins a model to one.
+- **Routing is automatic.** A run goes out on a model, a registration of agency's — the one its ask named,
+  else the one its seat stands on; where that model runs and on which card is decided by the arbiter's master
+  and agency's registry at that moment. No setting of this unit names a node, lists the nodes of a model or
+  pins a model to one.
 - **Two registered models may be two engines sharing the same language-model cards,** as the settings'
   example has it: `flash-next` on the arbiter service `local-llm`, `flash-next-coder` on `local-llm-coder`. Every such card can hold either, and
   which one stands on it is the arbiter's grant. The daemon's runs go out
   on `flash-next`; their branches, and the verification job's co-workers, on `flash-next-coder`.
-- **A place asks for its engine before its slot.** On a road that is one of the engine watch's
-  registrations (`docs/settings.md`, `[engine]`), where the watch names a master, a place (「A node pulls」)
-  asks the arbiter's master for one card of that registration's service, and asks its slot once a card is
-  granted. The wait has no clock of the daemon's, and neither has the run (`docs/runner.md`, 「Nothing of a
-  run is clocked」). A place whose road has no try due any longer gives the demand back, and no item was
-  taken for it. The slot is let in standing on the demand's id, and so are the run's sessions, so agency
-  asks no card of its own for them and places them on the granted card. The try the place takes holds the
-  demand as its run's for the whole run, and gives it back when the run ends; the daemon gives back, at its
-  start, every demand its store holds.
+- **A run asks for its engine before its first session.** On a road that is one of the engine watch's
+  registrations (`docs/settings.md`, `[engine]`), where the watch names a master, the run asks the arbiter's
+  master for one card of that registration's service, under a demand standing in its own name, and starts no
+  session until it is granted. The wait has no clock of this unit's, and neither has the seat it waits
+  behind (`docs/runner.md`, 「Nothing of a run is clocked」). The card is the run's for its whole run: every
+  session of it stands on that demand, so agency asks no card of its own for them and places them on the
+  granted card, and the run gives the demand back as it ends — or first, where the walk moves it to a seat of
+  another road. The demand is read once more before it is given back, for the master is asked for it no
+  more afterwards: where it no longer carried the run, that reason stands for the try's end, which decides
+  whether the try was the arbiter's and goes back uncounted (「The deep dive」). A pass of the loop gives
+  back every demand whose run has closed, and the daemon gives back, at its start, every demand its store
+  holds.
 - **This unit uses at most one card of each engine,** the engine watch's `cards` (`docs/settings.md`), whoever
-  in it asks: the daemon's places, a room's research, a page check, a branch. Every demand it asks, directly or through
-  agency's slots and sessions, stands in the watch's `pool`, and the arbiter's master holds that pool to its limit
+  in it asks: a room's research, a deep dive's run, a page check, a branch. Every demand it asks stands in the
+  watch's `pool` — the master is asked with the pool and the rank, and agency is handed both with a session's
+  start that names no demand of this unit's — and the arbiter's master holds that pool to its limit
   (the arbiter's `docs/placement.md`, 「A pool」). A demand beyond it waits in the master's line with the limit as
   its reason, holding nothing.
-- **The search line's role's cap is how many places the daemon asks at once,** and on a watched road never more
-  than the watch's `cards`; how many run is how many of them agency's line lets in and the arbiter's one rule
-  gives cards.
+- **What the daemon starts at once on a watched road is the watch's `cards`,** and what runs from among them is
+  what the arbiter grants and what the machine has room to launch (「A node pulls」). A road the watch does not
+  name is bounded by that room alone: no count of this unit's caps how many of its runs go out.
 - **A run's engine can be taken from it.** A bench or a claim stops the engine as the arbiter's lower tiers do; the
   run's turn in hand is cut, and its next turn waits for its card to be granted again. A demand of a better rank
   takes the card, stopping the engine only where it wants the other one: agency stops the turn in hand, its round is
@@ -300,11 +316,12 @@ A source is a registration: a category, a kind, an address and, where the kind t
   ends, or after the master stopped holding it, is the eviction's: its item waits again at once with the try
   uncounted. The words of the refusal are not read; the evidence is the demand's answer and a turn that ended
   `card-taken`. A try's retries stand as they are.
-- **The owner hears of an engine that stays away:** a place's demand still waiting after
+- **The owner hears of an engine that stays away:** a run's demand still waiting after
   `restore_wait_minutes` is told to the owner's private room once; the demand goes on waiting.
-- **Why nothing runs is shown:** the state route answers each hold — the place's demand and its reason
-  (the engine starting, every card in use, a bench or a claim) — and the categories on its road, so the
-  queue tool and the console can say it.
+- **Why nothing runs is shown:** the state route answers each hold — the run waiting for its card, its demand
+  and the master's reason for it (the engine starting, every card in use, a bench or a claim) — and the
+  categories on its road, so the queue tool and the console can say it; a launch hold, which stops the pull
+  before any try is taken, is said in the log once while it stays the same.
 - **The verification is Kakia's worker with its co-workers.** The notice for a `fit` item names that
   worker, and the chat agent files the item for it; its co-workers run on `flash-next-coder`, and its
   bench runs on the cards the arbiter grants it (「The bench lock」).
@@ -314,11 +331,11 @@ A source is a registration: a category, a kind, an address and, where the kind t
 ## Nothing is given up
 
 - **Nothing is parked on a clock while what it waits for is away.** A try that ends because something it
-  needs could not be reached or was taken away — agency down or restarted under the run, the run's slot or
-  session no longer held, the arbiter's card taken or the master restarted, this unit's own stop or restart — is
-  interrupted: uncounted, its items back in the queue `waiting` as they stood, where the next place let in
-  takes them up, however long that takes. The evidence is the source of the failure — a call that did not reach its unit, a status
-  a unit answered, a demand's answer, the slot's finish — never the words of an error (`docs/api.md`, 「The
+  needs could not be reached or was taken away — agency down or restarted under the run, the run's session no
+  longer held, the arbiter's card taken or the master restarted, this unit's own stop or restart — is
+  interrupted: uncounted, its items back in the queue `waiting` as they stood, where the next pull takes them
+  up, however long that takes. The evidence is the source of the failure — a call that did not reach its unit,
+  a status a unit answered, a demand's answer — never the words of an error (`docs/api.md`, 「The
   deep dive」; `docs/runner.md`, 「A cut run」).
 - **A try that fails on its own content waits a short while,** `retry_minutes`, and is counted.
 - **Only what failed is made again.** A report is never thrown away and researched again from its start
@@ -357,8 +374,10 @@ take; so its own area stays the research and the measurement, however many categ
 - **A recipient is a room or an agent,** a registration on the category (`/categories`, `research/rooms`
   and `research/recipients`): a room is told through the receiver's instruction route, which hands the
   notice to the room's answerer; an agent that answers no room — a repository's worker — is told by one run
-  of agency's `worker` role at that repository's checkout, on a slot this unit asks and gives back, the
-  notice as the turn's words (`docs/api.md`, 「The notices」). The turn carries the notice's data and a
+  of agency's `worker` role at that repository's checkout, on the slot that locks that checkout, which this
+  unit asks and gives back, the notice as the turn's words (`docs/api.md`, 「The notices」). It is the one
+  research work that stands in a role's line: the lock keeps a job out of the checkout while the notice is
+  being read, and it is no place in a line for running a model. The turn carries the notice's data and a
   marker naming it alone; what the worker does with it is its own rules', which its session already
   carries.
 - **A security notice names its repository.** The stack inventory maps each component to the repository
@@ -450,8 +469,8 @@ take; so its own area stays the research and the measurement, however many categ
 
 ## Settings and store
 
-- **Settings** (`docs/settings.md`): the listen address, the data folder, the cadence, the model road, the retry and restore waits, the engine watch, the roles the runner's runs
-  hold and their capabilities, the research settings' defaults, and the addresses and token files of agency,
+- **Settings** (`docs/settings.md`): the listen address, the data folder, the cadence, the model road, the retry and restore waits, the engine watch, the role the runner's runs
+  go out as and a run's capabilities, the research settings' defaults, and the addresses and token files of agency,
   the tool host's control socket, the artifact service, the receiver and the arbiter's master, whose picture shows
   every node's card. Every address and token file is read from the files the other units already keep,
   named in the settings, never copied.
@@ -481,7 +500,8 @@ they keep one (`docs/api.md`, 「The tools」).
    agent's to file on the owner's word; the bench lock is the worker skill's by hand, as today.
 2. **The bench lock and the tiers:** the `bench` occupant in the arbiter's rules at tier 1, every service
    at 2, the skill's bench steps on tickets, the n3–n6 rule in the daemon, the restore wait.
-3. **The runner is this unit's** (`docs/runner.md`): agency supplies slots and role sessions alone.
+3. **The runner is this unit's** (`docs/runner.md`): agency supplies the role's configuration and its sessions
+   alone.
 4. **The engine a run needs:** each run asks the arbiter's master for its engine and holds it for the run,
-   the engine watch in place of the bench watch, as many runs as the arbiter grants, and a bench on
-   as many cards as it is granted.
+   the engine watch in place of the bench watch, as many runs as the arbiter grants and the machine carries,
+   and a bench on as many cards as it is granted.

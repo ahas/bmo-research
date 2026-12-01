@@ -23,6 +23,10 @@ const SESSION_BUSY: &str = "session-busy";
 /// The code agency answers a call with while it drains for its stop.
 const STOPPING: &str = "stopping";
 
+/// The code agency answers a session's start with when no road of the role can carry the run now: the one
+/// refusal of a start that is waited out rather than failed (`docs/runner.md`, 「One run, step by step」).
+const ROAD_CLOSED: &str = "road-closed";
+
 /// The count each turn this process sends is keyed by: a key of its own for every turn, the same for every
 /// send of it, so agency attaches a send it did not answer to the turn already standing under it.
 static TURN_KEYS: AtomicU64 = AtomicU64::new(1);
@@ -73,16 +77,18 @@ pub enum Untranslated {
   Failed(String),
 }
 
-/// Why a call into agency for a run's slot, its session or a turn brought no answer: the failure's
+/// Why a call into agency for a run's session, a turn or a notice's slot brought no answer: the failure's
 /// sentence, whether what the run stands on went away (`docs/runner.md`, 「A cut run」) — agency answered
-/// with a failure of its own (5xx), or, for a call naming a slot or a session, answered that it no longer
-/// holds it (404) — and whether agency never answered at all, which only a stop of this unit ends a call
-/// with (「Agency away」).
+/// with a failure of its own (5xx), or, for a call naming a session, answered that it no longer holds it
+/// (404) — whether agency never answered at all, which only a stop of this unit ends a call with
+/// (「Agency away」), and whether agency refused what was asked for the one reason it waits out: no road of the
+/// role can carry the run now (「One run, step by step」).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fault {
   pub why: String,
   pub lost: bool,
   pub away: bool,
+  pub closed: bool,
 }
 
 impl Fault {
@@ -91,6 +97,15 @@ impl Fault {
       why,
       lost: false,
       away: false,
+      closed: false,
+    }
+  }
+
+  /// A refusal to wait out: agency said no road of the role can carry the run now.
+  pub(crate) fn closed(why: String) -> Fault {
+    Fault {
+      closed: true,
+      ..Fault::kept(why)
     }
   }
 
@@ -99,6 +114,7 @@ impl Fault {
       why,
       lost: true,
       away: false,
+      closed: false,
     }
   }
 
@@ -107,6 +123,7 @@ impl Fault {
       why,
       lost: true,
       away: true,
+      closed: false,
     }
   }
 }
@@ -216,6 +233,14 @@ pub struct Demand {
   pub taken: Option<Value>,
   #[serde(default)]
   pub reason: Option<CardWait>,
+}
+
+/// What agency answers for the machine it launches on: whether a launch is held now, and every reason it is
+/// held on — its memory, load or disk, the jobs at work, and the launcher's own notice.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LaunchRoom {
+  pub held: bool,
+  pub reasons: Vec<String>,
 }
 
 /// Why a demand's card waits, as the master says it: its code and its sentence.
@@ -940,10 +965,12 @@ impl Peers {
     Ok(answer["id"].as_i64())
   }
 
-  // Agency's role slots and role sessions, as the runner asks them (`docs/runner.md`): each call waited on
-  // until agency answers, however long a card it waits on takes, a turn's send among them.
+  // Agency's role sessions, as the runner asks them (`docs/runner.md`): each call waited on until agency
+  // answers, however long a card it waits on takes, a turn's send among them. Its slot line is asked of no
+  // research work but a notice to a repository's worker, which holds a slot as the lock of one checkout
+  // (`docs/api.md`, 「The notices」).
 
-  /// A slot asked of a role: the request as agency answers it.
+  /// A slot asked of a role: the request as agency answers it. A notice's lock on a checkout, nothing else.
   pub async fn ask_slot(&self, ask: &Value) -> Result<Value, Fault> {
     self
       .agency_call("POST /slot-requests", false, |peers, agency| {
@@ -952,7 +979,8 @@ impl Peers {
       .await
   }
 
-  /// One role as agency answers it, its order among its fields.
+  /// One role as agency answers it, its agents' roads among its fields: the configuration every run of it goes
+  /// out on, read in place of a slot (`docs/runner.md`, 「One run, step by step」).
   pub async fn role(&self, name: &str) -> Result<Value, Fault> {
     let path = format!("/roles/{}", segment(name));
     self
@@ -972,7 +1000,7 @@ impl Peers {
       .await
   }
 
-  /// A slot moved: asked for its place, bound to its turn's run, or given back.
+  /// A slot moved: asked for its place, or given back. A notice's lock on a checkout, nothing else.
   pub async fn move_slot(&self, token: &str, change: &Value) -> Result<Value, Fault> {
     let path = format!("/slot-requests/{}", segment(token));
     self
@@ -1081,6 +1109,22 @@ impl Peers {
     }
   }
 
+  /// Whether a launch may start now, and what holds it: agency's read of the machine it runs jobs on, which is
+  /// the limit a deep dive waits on besides a card (`docs/design.md`, 「A node pulls」).
+  pub async fn launch_room(&self) -> Result<LaunchRoom, String> {
+    let agency = self.agency()?;
+    let answer = self
+      .call(&agency, self.request(&agency, reqwest::Method::GET, "/launch-room"), "GET /launch-room")
+      .await?;
+    Ok(LaunchRoom {
+      held: answer["held"].as_bool().unwrap_or(false),
+      reasons: answer["reasons"]
+        .as_array()
+        .map(|reasons| reasons.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+        .unwrap_or_default(),
+    })
+  }
+
   /// The roles agency's store holds, by name.
   pub async fn roles(&self) -> Result<Vec<String>, String> {
     let agency = self.agency()?;
@@ -1154,7 +1198,12 @@ fn judged(peer: &Peer, answered: Answered, what: &str, names_held: bool) -> Resu
   if !(200..300).contains(&status) {
     let why = format!("{} {what} answered {status}: {body}", peer.name);
     let lost = status >= 500 || (names_held && status == 404);
-    return Err(if lost { Fault::lost(why) } else { Fault::kept(why) });
+    let closed = status == 409 && code_of(&body).as_deref() == Some(ROAD_CLOSED);
+    return Err(match (lost, closed) {
+      (true, _) => Fault::lost(why),
+      (false, true) => Fault::closed(why),
+      (false, false) => Fault::kept(why),
+    });
   }
   if body.trim().is_empty() {
     return Ok(Value::Null);

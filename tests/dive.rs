@@ -173,6 +173,11 @@ fn orders(ground: &Ground) -> Vec<Value> {
     .collect()
 }
 
+/// The research runs the ledger holds, by id: how many runs the daemon asked, whatever became of them.
+fn run_ids(ground: &support::Ground) -> Vec<i64> {
+  (1..=60).filter(|id| ground.app.store.research_run(*id).is_ok()).collect()
+}
+
 #[tokio::test]
 async fn a_manual_is_asked_read_filed_and_told_with_what_the_owner_s_word_needs() {
   let ground = support::ground(|_| {}).await;
@@ -186,19 +191,20 @@ async fn a_manual_is_asked_read_filed_and_told_with_what_the_owner_s_word_needs(
 
   settle(&ground).await;
 
-  let slots = ground.run_slots();
-  assert_eq!(slots.len(), 1);
-  assert_eq!(
-    (slots[0]["role"].as_str(), slots[0]["provider"].as_str(), slots[0]["model"].as_str()),
-    (Some("voyager"), Some("registered"), Some("flash-next"))
-  );
+  assert!(ground.run_slots().is_empty(), "a deep dive asks no slot");
   assert!(
     ground.turns_named("research-1")[0].get("workKey").is_none(),
     "the turn's road is its session's"
   );
   let started = ground.asked_path("agency", "POST", "/sessions");
-  assert_eq!(started[0].body["slot"], "slot-1", "the run's session runs on its slot");
-  assert_eq!(started[0].body["labels"]["research"]["model"], "flash-next");
+  let first = &started[0].body;
+  assert_eq!(
+    (first["role"].as_str(), first["provider"].as_str(), first["model"].as_str()),
+    (Some("voyager"), Some("registered"), Some("flash-next")),
+    "the run goes out on its category's road, which no agent of the role stands on"
+  );
+  assert!(first.get("slot").is_none(), "a deep dive's session names no slot");
+  assert_eq!(first["labels"]["research"]["model"], "flash-next");
   assert_eq!(started[0].body["labels"]["research"]["chat"], 0, "the run names no room");
   let query = ground.turns_named("research-1")[0]["prompt"].as_str().unwrap().to_string();
   assert!(query.contains("Thing-7B") && query.contains("https://example.org/thing"), "{query}");
@@ -838,7 +844,7 @@ async fn a_page_a_stopped_daemon_left_finishing_is_finished_and_told_by_the_next
     (told.state, told.narrations.clone()),
     (ItemState::Fit, vec!["ko".to_string(), "en".to_string()])
   );
-  assert_eq!(ground.run_slots().len(), 1, "the run is not asked again");
+  assert_eq!(run_ids(&ground).len(), 1, "the run is not asked again");
   assert_eq!(orders(&ground).len(), 1);
 }
 
@@ -1544,7 +1550,7 @@ async fn a_korean_side_no_road_carries_holds_the_report_until_a_retry_draws_it_i
 
   settle(&ground).await;
 
-  assert_eq!(ground.run_slots().len(), 1, "the run is not asked again");
+  assert_eq!(run_ids(&ground).len(), 1, "the run is not asked again");
   assert_eq!(ground.run_documents().len(), 1, "no second document is filed");
   let rewrites = ground.rewrites(501);
   assert_eq!(rewrites.len(), 1, "the same document is drawn again");
@@ -1617,9 +1623,12 @@ async fn a_korean_side_failing_past_the_retries_is_still_asked_on_every_retry_wa
   assert_eq!(orders(&ground).len(), 1);
 }
 
+/// A road that cannot be read is no fault of the item's: agency not being reached for it hands the try back
+/// uncounted, and a refusal agency answers counts it as any other failure — either way the next pull asks the
+/// item again (`docs/api.md`, 「The deep dive」).
 #[tokio::test]
-async fn a_place_agency_gives_no_slot_takes_no_item_and_the_next_pull_asks_again() {
-  for refused in [503, 422] {
+async fn a_run_agency_refuses_at_its_road_goes_back_uncounted_or_counts_its_try() {
+  for (refused, counted) in [(503, 0), (422, 1)] {
     let ground = support::ground(|s| s.retry_minutes = 60).await;
     give_owner_room(&ground.app).await;
     let item = ground
@@ -1627,27 +1636,38 @@ async fn a_place_agency_gives_no_slot_takes_no_item_and_the_next_pull_asks_again
       .store
       .ask("it", "example.org/a", "A", "https://example.org/a", Shape::Investigation)
       .unwrap();
-    ground.world.lock().unwrap().slot_answers.push_back(refused);
+    ground.world.lock().unwrap().role_answers.push_back(refused);
     file(&ground, 1, 9, format!("# An investigation\n\n## {}\n\nIt is.\n", answer_heading()));
+    file(&ground, 2, 10, format!("# An investigation\n\n## {}\n\nIt is.\n", answer_heading()));
 
     settle(&ground).await;
     let waiting = ground.app.store.item(item.id).unwrap();
-    assert_eq!(
-      (waiting.state, waiting.tries, waiting.retry_at),
-      (ItemState::Waiting, 0, None),
-      "{refused}"
-    );
+    assert_eq!((waiting.state, waiting.tries), (ItemState::Waiting, counted), "{refused}");
+    assert_eq!(waiting.retry_at.is_some(), counted > 0, "{refused}");
     assert!(
-      ground.app.store.runs(Some(item.id), None, None, 10).unwrap().items.is_empty(),
-      "no try opened"
+      ground.app.store.research_run(1).is_ok(),
+      "the run was refused with what agency said, not left standing"
     );
+    assert!(ground.run_slots().is_empty(), "{refused} started no slot");
 
-    settle(&ground).await;
-    let reported = ground.app.store.item(item.id).unwrap();
-    assert_eq!((reported.state, reported.tries), (ItemState::Reported, 1), "{refused}");
-    let runs = ground.app.store.runs(Some(item.id), None, None, 10).unwrap().items;
-    let states: Vec<&str> = runs.iter().map(|r| r.state.as_str()).collect();
-    assert_eq!(states, ["closed"]);
+    let tries = ground.app.store.runs(Some(item.id), None, None, 10).unwrap().items;
+    assert_eq!(tries.len(), 1, "{refused}");
+
+    if counted == 0 {
+      // What agency was not reached for is no failure of the item's: the next pull asks it again at once.
+      for handle in tick(&ground.app).await {
+        handle.await.unwrap();
+      }
+      let reported = ground.app.store.item(item.id).unwrap();
+      assert_eq!((reported.state, reported.tries), (ItemState::Reported, 1), "{refused}");
+      let again = ground.app.store.runs(Some(item.id), None, None, 10).unwrap().items;
+      assert_eq!(again.len(), 2, "the try was taken again");
+      continue;
+    }
+
+    // What agency refused counts the try, and the item waits its retry like any other failure.
+    assert!(ground.app.store.item(item.id).unwrap().retry_at.is_some(), "{refused}");
+    assert_eq!(ground.app.store.running_count().unwrap(), 0, "{refused}");
   }
 }
 
@@ -1676,37 +1696,6 @@ async fn a_run_whose_turn_agency_cannot_carry_is_cut_and_asked_again_at_once_unc
   let tries = ground.app.store.runs(Some(item.id), None, None, 10).unwrap().items;
   let states: Vec<&str> = tries.iter().map(|r| r.state.as_str()).collect();
   assert_eq!(states, ["closed", "cut"]);
-}
-
-#[tokio::test]
-async fn a_turn_that_wrote_nothing_is_cut_where_agency_no_longer_held_the_slot_and_counted_where_it_did() {
-  let ground = support::ground(|s| s.retry_minutes = 60).await;
-  let item = ground
-    .app
-    .store
-    .ask("it", "example.org/d", "D", "https://example.org/d", Shape::Investigation)
-    .unwrap();
-  {
-    let mut world = ground.world.lock().unwrap();
-    world.failing.extend(1..=2);
-    world.slots_dropped = true;
-  }
-  settle(&ground).await;
-  let cut = ground.app.store.research_run(1).unwrap();
-  assert_eq!(cut.outcome.as_deref(), Some("cut"));
-  let error = cut.error.unwrap();
-  assert!(error.contains("wrote nothing") && error.contains("no longer held"), "{error}");
-  let waiting = ground.app.store.item(item.id).unwrap();
-  assert_eq!((waiting.state, waiting.tries, waiting.retry_at), (ItemState::Waiting, 0, None));
-
-  // With its slot held, a turn that wrote nothing is the run's own failure.
-  ground.world.lock().unwrap().slots_dropped = false;
-  settle(&ground).await;
-  let failed = ground.app.store.research_run(2).unwrap();
-  assert_eq!(failed.outcome.as_deref(), Some("failed"));
-  let counted = ground.app.store.item(item.id).unwrap();
-  assert_eq!((counted.state, counted.tries), (ItemState::Waiting, 1));
-  assert!(counted.retry_at.is_some());
 }
 
 #[tokio::test]
@@ -1748,7 +1737,7 @@ async fn an_item_failing_past_its_retries_is_stuck_told_once_handed_to_the_repai
   let brief = repair["brief"].as_str().unwrap();
   assert!(brief.contains("https://example.org/b") && brief.contains("research run 4"), "{brief}");
   assert!(brief.contains("wrote nothing") && brief.contains(&format!("PATCH /queue/{}", item.id)));
-  assert_eq!(ground.run_slots().len(), 5, "a stuck item is asked again on its retry wait");
+  assert_eq!(run_ids(&ground).len(), 5, "a stuck item is asked again on its retry wait");
   let still = ground.app.store.item(item.id).unwrap();
   assert_eq!((still.state, still.tries, still.repair_item_id), (ItemState::Stuck, 5, Some(601)));
   assert_eq!(orders(&ground).len(), 1, "it is told once");
@@ -1795,11 +1784,11 @@ async fn a_stuck_item_leaves_only_by_dismissal_and_is_asked_again_afresh() {
   ground.world.lock().unwrap().failing.extend(4..=9);
   settle(&ground).await;
   store.dismiss(item.id).unwrap();
-  let slots = ground.run_slots().len();
+  let asked = run_ids(&ground).len();
   settle(&ground).await;
   settle(&ground).await;
   assert_eq!(store.item(item.id).unwrap().state, ItemState::Dismissed);
-  assert_eq!(ground.run_slots().len(), slots, "a dismissed item is asked no more");
+  assert_eq!(run_ids(&ground).len(), asked, "a dismissed item is asked no more");
 }
 
 #[tokio::test]
@@ -1972,7 +1961,7 @@ async fn a_brief_gathers_its_category_s_items_into_one_run_and_keeps_the_figures
 
   settle(&ground).await;
 
-  assert_eq!(ground.run_slots().len(), 1, "one run for the gathering");
+  assert_eq!(run_ids(&ground).len(), 1, "one run for the gathering");
   let first = ground.turns_named("research-1");
   let query = first[0]["prompt"].as_str().unwrap();
   assert!(query.contains("https://example.org/e1") && query.contains("https://example.org/e2"));
@@ -1993,7 +1982,7 @@ async fn a_brief_gathers_its_category_s_items_into_one_run_and_keeps_the_figures
     .ask("economy", "example.org/e3", "E3", "https://example.org/e3", Shape::Brief)
     .unwrap();
   settle(&ground).await;
-  assert_eq!(ground.run_slots().len(), 1);
+  assert_eq!(run_ids(&ground).len(), 1, "the next gathering has started no run yet");
 }
 
 // A gathering holds the items asked for its first item's owner alone, since its one document is filed for that
@@ -2104,7 +2093,7 @@ async fn a_brief_that_failed_waits_its_retry_whole_and_is_gathered_again_with_wh
     .unwrap();
 
   settle(&ground).await;
-  assert!(ground.run_slots().is_empty(), "the gathering waits for the failed item's retry");
+  assert!(run_ids(&ground).is_empty(), "the gathering waits for the failed item's retry");
   assert_eq!(store.item(two.id).unwrap().state, ItemState::Waiting);
 
   // Its retry due, both are gathered into one run.
@@ -2113,7 +2102,7 @@ async fn a_brief_that_failed_waits_its_retry_whole_and_is_gathered_again_with_wh
   drop(conn);
   file(&ground, 1, 300, brief_document());
   settle(&ground).await;
-  assert_eq!(ground.run_slots().len(), 1);
+  assert_eq!(run_ids(&ground).len(), 1, "both are gathered into one run");
   let query = ground.turns_named("research-1")[0]["prompt"].as_str().unwrap().to_string();
   assert!(query.contains("https://example.org/e1") && query.contains("https://example.org/e2"));
 }
@@ -2153,7 +2142,7 @@ async fn a_stopped_category_starts_no_run_and_the_least_recent_category_goes_fir
   store.set_running(Some("it"), Running::Stopped).unwrap();
   let it = store.ask("it", "example.org/i", "I", "https://example.org/i", Shape::Manual).unwrap();
   settle(&ground).await;
-  assert!(ground.run_slots().is_empty());
+  assert!(run_ids(&ground).is_empty(), "a stopped category asked no run");
   store.set_running(None, Running::Running).unwrap();
 
   // `it` ran a try a moment ago; security has not run at all, so it goes first.
@@ -2202,7 +2191,6 @@ async fn a_restarted_daemon_cuts_the_runs_it_left_open_and_takes_up_its_tries() 
       .unwrap()
   };
   let research = open(false, None);
-  store.hold(research, "slot", "slot-left").unwrap();
   store.hold(research, "session", "voyager@run:9").unwrap();
   let asked_by_room = open(true, Some(5));
   store.keep_research_turn(asked_by_room, "research-2", Some("Half of it.")).unwrap();
@@ -2210,6 +2198,7 @@ async fn a_restarted_daemon_cuts_the_runs_it_left_open_and_takes_up_its_tries() 
   store.keep_run_id(run, research).unwrap();
   store.start_try("it", &[never.id]).unwrap().unwrap();
 
+  let asked_before = run_ids(&ground).len();
   assert_eq!(research_server::runner::sweep(&ground.app).await, 2);
   take_up(&ground.app);
   for _ in 0..100 {
@@ -2222,22 +2211,17 @@ async fn a_restarted_daemon_cuts_the_runs_it_left_open_and_takes_up_its_tries() 
 
   let cut = store.research_run(research).unwrap();
   assert_eq!((cut.state, cut.outcome.as_deref()), (ResearchRunState::Closed, Some("cut")));
-  assert_eq!(
-    ground.world.lock().unwrap().owners_released,
-    [
-      "research:places".to_string(),
-      format!("research:{research}"),
-      format!("research:{asked_by_room}")
-    ],
-    "every place, and everything each run held, is given back by its owner"
+  assert!(
+    ground.world.lock().unwrap().owners_released.is_empty(),
+    "a run holds nothing that is given back by an owner: only a notice's slot is"
   );
-  assert!(ground.asked_path("agency", "PATCH", "/slot-requests/slot-left").is_empty());
+  // A start ends each session a cut run held once its turn is over, however long that takes.
+  until("the cut run's session ended", || {
+    store.holds(research).unwrap().is_empty()
+      && ground.asked_path("agency", "DELETE", "/sessions/voyager@run:9").len() == 1
+  })
+  .await;
   assert!(store.holds(research).unwrap().is_empty(), "nothing of the run is kept held");
-  assert_eq!(
-    ground.asked_path("agency", "DELETE", "/sessions/voyager@run:9").len(),
-    1,
-    "a session agency did not end with the owner's release is ended"
-  );
   let told = orders(&ground);
   assert_eq!(told.len(), 1, "a run the deep dive asked tells no room");
   assert_eq!(
@@ -2255,7 +2239,11 @@ async fn a_restarted_daemon_cuts_the_runs_it_left_open_and_takes_up_its_tries() 
   );
   let tries = store.runs(Some(asked.id), None, None, 10).unwrap().items;
   assert_eq!(tries[0].state.as_str(), "cut");
-  assert!(ground.run_slots().is_empty(), "an asked run is not asked again");
+  assert_eq!(
+    run_ids(&ground).len(),
+    asked_before,
+    "a try whose run was asked is carried on that run, not asked again"
+  );
   let waiting = store.item(never.id).unwrap();
   assert_eq!((waiting.state, waiting.tries), (ItemState::Waiting, 0));
 }
@@ -2413,7 +2401,7 @@ fn plan_heading() -> String {
 }
 
 #[tokio::test]
-async fn a_whole_page_is_checked_once_on_a_slot_of_its_own_and_its_report_told_once_it_passes() {
+async fn a_whole_page_is_checked_once_in_a_session_of_its_own_and_its_report_told_once_it_passes() {
   let ground = support::ground(|_| {}).await;
   give_owner_room(&ground.app).await;
   let item = ground
@@ -2425,18 +2413,10 @@ async fn a_whole_page_is_checked_once_on_a_slot_of_its_own_and_its_report_told_o
 
   settle(&ground).await;
 
-  let slots = ground.check_slots();
-  assert_eq!(slots.len(), 1, "one page check");
-  for (field, value) in [
-    ("requestKey", "research:1:check:1"),
-    ("owner", "research:1"),
-    ("role", "voyager"),
-    ("source", "search"),
-    ("provider", "registered"),
-    ("model", "flash-next"),
-  ] {
-    assert_eq!(slots[0][field], value, "{field}");
-  }
+  assert!(
+    ground.asked_path("agency", "POST", "/slot-requests").is_empty(),
+    "a page check asks no slot"
+  );
   let sessions: Vec<_> = ground
     .asked_path("agency", "POST", "/sessions")
     .into_iter()
@@ -2450,23 +2430,17 @@ async fn a_whole_page_is_checked_once_on_a_slot_of_its_own_and_its_report_told_o
   );
   assert_eq!(session["toolsAllowed"], serde_json::json!([]), "the page check reads no tool");
   assert!(session.get("demandId").is_none(), "agency asks the page check's card");
-  assert_eq!(session["scope"], "role");
-  assert!(session.get("role").is_none(), "the check's session runs as its slot's role");
-  let moved = ground.asked_path("agency", "PATCH", "/slot-requests/");
-  assert!(moved.iter().all(|a| a.body["state"] != "bound"), "this unit binds no slot: {moved:?}");
-  let check_slot = ground
-    .world
-    .lock()
-    .unwrap()
-    .slot_keys
-    .iter()
-    .find(|(key, _)| key.contains(":check:"))
-    .map(|(_, (token, _))| Value::String(token.clone()));
   assert_eq!(
-    check_slot,
-    Some(session["slot"].clone()),
-    "the check's session runs on the check's own slot"
+    (
+      session["scope"].as_str(),
+      session["role"].as_str(),
+      session["provider"].as_str(),
+      session["model"].as_str()
+    ),
+    (Some("role"), Some("voyager"), Some("registered"), Some("flash-next")),
+    "the check goes out on the run's own road, in a session of its own"
   );
+  assert!(session.get("slot").is_none(), "a check's session is started on a seat, not on a slot");
   let asked = check_turns(&ground, 1);
   assert_eq!(asked.len(), 1);
   let prompt = asked[0]["prompt"].as_str().unwrap();
@@ -2651,17 +2625,16 @@ async fn a_page_check_that_does_not_answer_holds_the_report_and_is_asked_again_o
   assert_eq!(orders(&ground).len(), 1);
 }
 
-/// The request keys a page's check slots were asked under, in the order they were asked.
-fn check_keys(ground: &Ground) -> Vec<String> {
-  ground
-    .check_slots()
-    .iter()
-    .map(|b| b["requestKey"].as_str().unwrap_or_default().to_string())
+/// The names of a page's check's turns, in the order they were asked.
+fn check_names(ground: &Ground) -> Vec<String> {
+  check_turns(ground, 1)
+    .into_iter()
+    .map(|t| t["name"].as_str().unwrap_or_default().to_string())
     .collect()
 }
 
 #[tokio::test]
-async fn a_page_check_whose_first_slot_was_given_back_asks_again_under_a_fresh_key_and_gets_a_slot() {
+async fn a_page_check_that_wrote_nothing_asks_again_under_a_fresh_turn_name() {
   let ground = support::ground(|s| s.retry_minutes = 0).await;
   give_owner_room(&ground.app).await;
   let item = ground
@@ -2677,18 +2650,18 @@ async fn a_page_check_whose_first_slot_was_given_back_asks_again_under_a_fresh_k
   ground.world.lock().unwrap().check_failing = false;
   settle(&ground).await;
 
-  assert_eq!(check_keys(&ground), ["research:1:check:1", "research:1:check:2"]);
+  assert_eq!(check_names(&ground), ["research-1-check-1", "research-1-check-2"]);
   assert!(
-    !logged(&ground, "check").iter().any(|text| text.contains("already finished")),
-    "no ask goes under a key agency gave back"
+    ground.asked_path("agency", "POST", "/slot-requests").is_empty(),
+    "the check asked again asks no slot either"
   );
-  assert_eq!(check_turns(&ground, 1).len(), 2, "the check asked again got a slot and its turn");
+  assert_eq!(check_turns(&ground, 1).len(), 2, "the check asked again got its turn");
   assert_eq!(ground.app.store.item(item.id).unwrap().state, ItemState::Fit);
   assert_eq!(orders(&ground).len(), 1);
 }
 
 #[tokio::test]
-async fn a_page_check_cut_by_a_restart_asks_again_under_a_fresh_key_and_gets_a_slot() {
+async fn a_page_check_cut_by_a_restart_asks_again_under_a_fresh_turn_name() {
   let ground = support::ground(|s| s.retry_minutes = 0).await;
   give_owner_room(&ground.app).await;
   let item = ground
@@ -2707,24 +2680,18 @@ async fn a_page_check_cut_by_a_restart_asks_again_under_a_fresh_key_and_gets_a_s
   ground.world.lock().unwrap().check_holding = false;
   let next = restarted(&ground);
   research_server::runner::sweep(&next).await;
-  {
-    let world = ground.world.lock().unwrap();
-    assert_eq!(
-      world.owners_released,
-      ["research:1", "research:places", "research:1"],
-      "the check's ask gives back what its run held before it, and the restart gives back every place and \
-       the check's slot by their owners"
-    );
-    let held = world.slot_keys["research:1:check:1"].0.clone();
-    assert_eq!(world.given_back[&held].1, "owner");
-  }
+  assert!(
+    ground.world.lock().unwrap().owners_released.is_empty(),
+    "a restart ends the check's session; it gives back no slot, for it holds none"
+  );
+  until("the check's session ended", || next.store.closed_holds().unwrap().is_empty()).await;
   assert!(next.store.closed_holds().unwrap().is_empty(), "nothing of the page check is kept held");
   for handle in tick(&next).await {
     handle.await.unwrap();
   }
 
-  assert_eq!(check_keys(&ground), ["research:1:check:1", "research:1:check:2"]);
-  assert_eq!(check_turns(&ground, 1).len(), 2, "the check asked again got a slot and its turn");
+  assert_eq!(check_names(&ground), ["research-1-check-1", "research-1-check-2"]);
+  assert_eq!(check_turns(&ground, 1).len(), 2, "the check asked again got its turn");
   assert_eq!(next.store.item(item.id).unwrap().state, ItemState::Fit);
   assert_eq!(orders(&ground).len(), 1);
 }
@@ -3323,7 +3290,7 @@ async fn a_topic_with_no_source_runs_on_its_instruction_and_writes_its_dated_fin
 
   // Nothing waited, so the topic's own standing item led the run, asked the instruction and the events
   // table, and nothing of a source.
-  assert_eq!(ground.run_slots().len(), 1, "one run for the topic");
+  assert_eq!(run_ids(&ground).len(), 1, "one run for the topic");
   let prompt = ground.turns_named("research-1")[0]["prompt"].as_str().unwrap().to_owned();
   assert!(prompt.contains("Find AI conferences and meetups announced for the coming months."));
   assert!(prompt.contains("| Title | Start | End | Place | Source |"));
@@ -3369,7 +3336,7 @@ async fn a_topic_with_no_source_runs_on_its_instruction_and_writes_its_dated_fin
 
   // The next gathering waits the topic's own period: nothing runs again at once.
   settle(&ground).await;
-  assert_eq!(ground.run_slots().len(), 1);
+  assert_eq!(run_ids(&ground).len(), 1, "the topic gathered once, no more");
 }
 
 #[tokio::test]

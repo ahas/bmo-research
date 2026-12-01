@@ -1,9 +1,9 @@
 //! The research runner (`docs/runner.md`): a search at one of three depths, composed here — its instructions
-//! with the web namespace's listing and the rulebooks, its request, the record its sessions carry — sent out
-//! on a slot of the search line's role in a session of that role agency starts, asked its rounds in a second
-//! session, its document reviewed and sent back to its writer until the review passes, then filed and told to
-//! its room, every step kept in the run's ledger and log. The research settings it is held to are kept here
-//! too.
+//! with the web namespace's listing and the rulebooks, its request, the record its sessions carry — sent out in
+//! a session of the search line's role, started on that role's configuration and on no slot, asked its rounds
+//! in a second session, its document reviewed and sent back to its writer until the review passes, then filed
+//! and told to its room, every step kept in the run's ledger and log. The research settings it is held to are
+//! kept here too.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -47,11 +47,16 @@ const RULEBOOKS: &str = "web.rulebooks";
 /// judges against. It holds nothing else, since it files nothing and tells no one.
 const READER: [&str; 2] = ["web.read", RULEBOOKS];
 
-/// How often a slot still waiting is asked for its place.
+/// How often a wait looks again: a branch for a road that can carry it, a stop for the runs still under way.
 pub const LOOK_EVERY: Duration = Duration::from_millis(500);
 
 /// How often an end answered busy is asked again.
 const END_EVERY: Duration = Duration::from_secs(2);
+
+/// How long a stop waits for the sessions its runs held to end once its drain has ended. The drain already gave
+/// what was in flight its time, so a turn still running past it is not waited on again: the end stays asked, the
+/// hold stays held, and the next start ends it once its turn is over (`docs/runner.md`, 「A stop」).
+const END_ON_STOP: Duration = Duration::from_secs(10);
 
 // The depth a search key names, as the request words it.
 fn depth_of(key: &str) -> &str {
@@ -456,142 +461,80 @@ pub fn capabilities(app: &App, branches: bool, rulebooks: bool) -> Vec<String> {
     .collect()
 }
 
-// Agency's role slots and role sessions.
+// Agency's role sessions, and the seat a run goes out as.
 
-/// What a run holds of agency under this kind: a slot request's token, or a session's id.
-pub const SLOT: &str = "slot";
-const SESSION: &str = "session";
+/// What a run holds of agency under this kind: a session's id.
+pub const SESSION: &str = "session";
 
-/// A slot request as agency answers it: its token, its state, the road it is let in on, empty until then
-/// unless its ask named one, and who gave it back and why, where it was given back.
-#[derive(Clone, Debug, Default)]
-pub struct Slot {
-  pub token: String,
-  pub state: String,
+/// One agent of a run's role, and the road that agent's row gives a run going out as it — what a run reads
+/// off its role's configuration in place of a slot (`docs/runner.md`, 「One run, step by step」). Where a road
+/// the ask named is one no agent of the role stands on, the seat names no agent and hands agency the road
+/// whole, which is then walked alone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seat {
+  pub agent: Option<String>,
   pub provider: String,
   pub model: String,
-  pub effort: Option<String>,
-  pub ended_by: Option<String>,
-  pub outcome: Option<String>,
 }
 
-// The state a slot request is let in in, and those it no longer waits in.
-const ADMITTED: [&str; 1] = ["active"];
-const ENDED: [&str; 2] = ["released", "cancelled"];
+impl Seat {
+  /// What a session's start names of this seat: its role, its agent where it has one, and its road whole
+  /// where it has none, since a seat with an agent goes out on that agent's own road.
+  pub fn start(&self, role: &str) -> Value {
+    let mut asked = json!({ "scope": "role", "role": role });
+    match &self.agent {
+      Some(agent) => asked["agent"] = json!(agent),
+      None => {
+        asked["provider"] = json!(self.provider);
+        asked["model"] = json!(self.model);
+      }
+    }
+    asked
+  }
 
-impl Slot {
-  pub fn of(said: &Value) -> Option<Slot> {
-    let text = |field: &str| said[field].as_str().filter(|value| !value.is_empty());
-    Some(Slot {
-      token: text("token")?.to_owned(),
-      state: text("state").unwrap_or_default().to_owned(),
-      provider: text("provider").unwrap_or_default().to_owned(),
-      model: text("model").unwrap_or_default().to_owned(),
-      effort: text("effort").map(str::to_owned),
-      ended_by: text("endedBy").map(str::to_owned),
-      outcome: text("outcome").map(str::to_owned),
+  fn road(&self) -> (&str, &str) {
+    (self.provider.as_str(), self.model.as_str())
+  }
+}
+
+/// The seats a run may go out on, in the order its role's configuration gives them: every agent switched on
+/// that names a road of its own; and where the ask named a road, only those standing on it, since a road named
+/// outright is walked alone. One seat naming that road and no agent stands where no agent of the role holds
+/// it.
+pub fn seats(held: &Value, named: Option<(&str, &str)>) -> Vec<Seat> {
+  let agents = held["agents"].as_array().map(Vec::as_slice).unwrap_or_default();
+  let seated: Vec<Seat> = agents
+    .iter()
+    .filter(|agent| agent["enabled"].as_bool() != Some(false))
+    .filter_map(|agent| {
+      let road = |field: &str| agent[field].as_str().filter(|word| !word.is_empty()).map(str::to_owned);
+      let (Some(provider), Some(model)) = (road("provider"), road("model")) else {
+        return None;
+      };
+      Some(Seat {
+        agent: road("name"),
+        provider,
+        model,
+      })
     })
-  }
-
-  /// The slot as an admission answers it: the request let in under `request` where it is `active`, else this
-  /// slot in the `state` the answer names, with its `endedBy` and `outcome` where it was given back.
-  pub fn admission(&self, said: &Value) -> Slot {
-    if let Some(request) = said.get("request").and_then(Slot::of) {
-      return request;
-    }
-    let text = |field: &str| said[field].as_str().filter(|value| !value.is_empty()).map(str::to_owned);
-    let mut now = self.clone();
-    if let Some(state) = text("state") {
-      now.state = state;
-    }
-    now.ended_by = text("endedBy");
-    now.outcome = text("outcome");
-    now
-  }
-
-  pub fn admitted(&self) -> bool {
-    ADMITTED.contains(&self.state.as_str())
-  }
-
-  pub fn ended(&self) -> bool {
-    ENDED.contains(&self.state.as_str())
-  }
-
-  /// Why a slot given back before it got a place ended what waited for it: who gave it back and why, as
-  /// agency answers them.
-  pub fn given_back(&self, what: &str) -> String {
-    let by = self.ended_by.as_deref().unwrap_or("agency");
-    match self.outcome.as_deref() {
-      Some(outcome) => format!("{what} was {} by {by} before it got a place: {outcome}", self.state),
-      None => format!("{what} was {} by {by} before it got a place", self.state),
-    }
+    .collect();
+  let Some((provider, model)) = named else {
+    return seated;
+  };
+  let on: Vec<Seat> = seated.into_iter().filter(|seat| seat.road() == (provider, model)).collect();
+  match on.is_empty() {
+    true => vec![Seat {
+      agent: None,
+      provider: provider.to_owned(),
+      model: model.to_owned(),
+    }],
+    false => on,
   }
 }
 
-/// Whether a run still stands running: a branch of it waits for its slot and its card only while it does.
+/// Whether a run still stands running: a branch of it waits for its road and its card only while it does.
 pub fn runs(app: &App, run: i64) -> bool {
   app.store.research_run(run).is_ok_and(|row| row.state == ResearchRunState::Running)
-}
-
-/// A slot given back with what its work came to; cancelled where it never ran, asked again while agency is
-/// away (`docs/runner.md`, 「Agency away」). Answers whether agency still held it: false where its finish says
-/// it was no longer held, or the finish was lost on the way. Its hold is let go once agency answered the
-/// finish; one this unit's stop cut off while agency was away stays held, for the next start to give back.
-pub async fn give_back(app: &App, run: i64, token: &str, outcome: &str, cancel: bool) -> bool {
-  give_back_held((&app.peers, &app.store), (run, SLOT), token, outcome, cancel).await
-}
-
-/// A slot given back as `give_back` gives one, its hold let go under the owner and the kind it is kept under.
-pub async fn give_back_held(
-  (peers, store): (&Peers, &Store),
-  (run, kind): (i64, &str),
-  token: &str,
-  outcome: &str,
-  cancel: bool,
-) -> bool {
-  let outcome: String = outcome.chars().take(300).collect();
-  let mut change = json!({ "state": "finished", "outcome": outcome });
-  if cancel {
-    change["cancel"] = json!(true);
-  }
-  let held = match peers.move_slot(token, &change).await {
-    Ok(said) => said["held"].as_bool() != Some(false),
-    Err(fault) => {
-      eprintln!("bmo-research: the {kind} {token} held under {run} was not given back: {fault}");
-      if fault.away {
-        return false;
-      }
-      !fault.lost
-    }
-  };
-  let _ = store.let_go(run, kind, token);
-  held
-}
-
-/// What a slot is asked with (`docs/runner.md`, 「One run, step by step」): the request key, the run that
-/// owns it, its role and its line, and the road it is let in on where one is named, its provider and model
-/// together; where none is, the agent of its role it is let in on gives it.
-pub fn slot_ask(request_key: &str, run: i64, role: &str, line: &str, road: Option<(&str, &str)>) -> Value {
-  let mut asked = json!({
-    "requestKey": request_key,
-    "owner": format!("research:{run}"),
-    "role": role,
-    "source": line,
-  });
-  if let Some((provider, model)) = road {
-    asked["provider"] = json!(provider);
-    asked["model"] = json!(model);
-  }
-  asked
-}
-
-/// A slot asked and kept as the run's hold: the slot, or why agency gave none.
-pub async fn take_slot(app: &App, run: i64, asked: &Value) -> Result<Slot, Fault> {
-  let said = app.peers.ask_slot(asked).await?;
-  let slot =
-    Slot::of(&said).ok_or_else(|| Fault::kept("agency answered the slot with no token".to_string()))?;
-  let _ = app.store.hold(run, SLOT, &slot.token);
-  Ok(slot)
 }
 
 /// A session ended once its turn is over: an end answered busy asked again until it goes through, however
@@ -623,8 +566,10 @@ pub async fn end_session_held((peers, store): (&Peers, &Store), (run, kind): (i6
 /// What a session is started with.
 pub struct Start<'a> {
   pub line: &'a str,
-  /// The token of the active slot the session runs on: its role, its road and its path are the slot's.
-  pub slot: &'a str,
+  /// The role the session runs as, and the seat of it it goes out on: that seat's row gives the session its
+  /// road, its effort and the machine it stands on.
+  pub role: &'a str,
+  pub seat: &'a Seat,
   pub system: &'a str,
   pub record: &'a Value,
   pub capabilities: &'a [String],
@@ -632,19 +577,16 @@ pub struct Start<'a> {
   pub demand: Option<i64>,
 }
 
-/// A role's session started on agency's line on the slot it was let in on, its id kept as the run's hold. It
-/// names no role, road or folder, which are the slot's, and no bound, so agency cuts none of its turns
-/// (`docs/runner.md`, 「Nothing of a run is clocked」); agency moves the slot's lease onto it as it starts it
-/// (「The slots' children」).
+/// A role's session started on agency's line as the seat its run goes out as, its id kept as the run's hold.
+/// The start names the role and its seat, from which agency reads the road, the effort and the machine, and no
+/// folder, which is the line's own, and no bound, so agency cuts none of its turns (`docs/runner.md`,
+/// 「Nothing of a run is clocked」). It asks no slot and holds no place in the role's line.
 pub async fn start_session(app: &App, run: i64, start: &Start<'_>) -> Result<String, Fault> {
-  let mut body = json!({
-    "scope": "role",
-    "slot": start.slot,
-    "line": start.line,
-    "systemPrompt": start.system,
-    "labels": { "research": start.record },
-    "toolsAllowed": start.capabilities,
-  });
+  let mut body = start.seat.start(start.role);
+  body["line"] = json!(start.line);
+  body["systemPrompt"] = json!(start.system);
+  body["labels"] = json!({ "research": start.record });
+  body["toolsAllowed"] = json!(start.capabilities);
   match start.demand {
     Some(demand) => body["demandId"] = json!(demand),
     None => body
@@ -727,23 +669,6 @@ impl Refused {
   }
 }
 
-/// What a deep dive's run is handed (`docs/design.md`, 「A node pulls」): the slot its place was let in on,
-/// and the arbiter demand that place was granted where its road is watched.
-#[derive(Debug, Clone)]
-pub struct Handed {
-  pub slot: Slot,
-  pub demand: Option<i64>,
-}
-
-/// A place's slot given back cancelled, its work never run on it, with why.
-pub async fn give_back_unrun(app: &App, token: &str, why: &str) {
-  let outcome: String = why.chars().take(300).collect();
-  let change = json!({ "state": "finished", "cancel": true, "outcome": outcome });
-  if let Err(fault) = app.peers.move_slot(token, &change).await {
-    eprintln!("bmo-research: the place's slot {token} was not given back: {fault}");
-  }
-}
-
 /// Why an ask is refused before anything is looked up.
 pub fn ask_fault(ask: &ResearchRunAsk) -> Option<String> {
   if !KEYS.contains(&ask.key.as_str()) {
@@ -761,23 +686,22 @@ pub fn ask_fault(ask: &ResearchRunAsk) -> Option<String> {
     .then(|| "a research names its provider only with its model".to_string())
 }
 
-/// The road a run's slot is asked on (`docs/runner.md`, 「One run, step by step」): the ask's provider and
-/// model where it names both; where it names a model alone, that model on the provider an agent of the role
-/// holds it under, read off agency's role; none where it names no model, the agent the slot is let in on
-/// giving it.
-pub async fn named_road(
-  app: &App,
-  role: &str,
-  ask: &ResearchRunAsk,
-) -> Result<Option<(String, String)>, Fault> {
-  let Some(model) = said(&ask.model) else {
-    return Ok(None);
-  };
-  if let Some(provider) = said(&ask.provider) {
-    return Ok(Some((provider.to_owned(), model.to_owned())));
-  }
+/// The seats a run may go out on, read off its role's configuration (`docs/runner.md`, 「One run, step by
+/// step」): the agents of its role that are switched on and name a road of their own, in the order the role
+/// gives them. Where the ask named both a provider and a model, only those standing on that road; where it
+/// named a model alone, those standing on it under the provider an agent of the role holds it
+/// (`provider_holding`), which may be none, and then the run goes out on the named road alone.
+pub async fn run_seats(app: &App, role: &str, ask: &ResearchRunAsk) -> Result<Vec<Seat>, Fault> {
   let held = app.peers.role(role).await?;
-  Ok(Some((provider_holding(&held, model).unwrap_or_default(), model.to_owned())))
+  let named = match (said(&ask.provider), said(&ask.model)) {
+    (Some(provider), Some(model)) => Some((provider.to_owned(), model.to_owned())),
+    (None, Some(model)) => Some((provider_holding(&held, model).unwrap_or_default(), model.to_owned())),
+    (Some(_), None) | (None, None) => None,
+  };
+  Ok(seats(
+    &held,
+    named.as_ref().map(|(provider, model)| (provider.as_str(), model.as_str())),
+  ))
 }
 
 /// The provider a role holds a model under: that of the first of its agents that is switched on and names
@@ -881,8 +805,11 @@ struct Going {
   question: String,
   filing: Filing,
   line: &'static str,
-  /// Its slot as it was asked, whose token it is given back by.
-  slot: Slot,
+  /// The seats its role's configuration gave it when the run was asked, in that order: the walk starts at the
+  /// first and moves on every one whose road cannot carry the run now.
+  seats: Vec<Seat>,
+  /// The role every session of the run is started as.
+  role: String,
   system: String,
   /// The review's instructions, composed with the run's, which is what its reviewer sits under. Empty for a
   /// references run, which is reviewed by no one.
@@ -894,7 +821,6 @@ struct Going {
   capabilities: Vec<String>,
   /// The subject a references run builds its dossier for, or none.
   reference: Option<ReferenceAsk>,
-  demand: Option<i64>,
   /// The earlier result the run continues from, or none.
   continued: Option<Continued>,
   /// The first loss the run met, what it stands on going away (「A cut run」), or none.
@@ -926,21 +852,26 @@ impl Going {
   fn loss(&self) -> Option<String> {
     self.lost.lock().unwrap_or_else(|e| e.into_inner()).clone()
   }
+
+  /// The standing a run's first turn goes out in: its own, for a run that researches from the question, and the
+  /// rounds' for one that takes an earlier result as its first answer (`docs/runner.md`, 「A run that
+  /// continues」).
+  fn first(&self, road: &Road) -> Seating {
+    let writer = Seating::of(road, self);
+    let rounds = words::runner().rounds.contains_key(&self.ask.key);
+    match self.continued.is_some() && rounds {
+      true => writer.bounded(),
+      false => writer,
+    }
+  }
 }
 
-/// The run's road once its slot is let in.
+/// The run's road once its seat is settled: the provider and model its sessions go out on and the record they
+/// carry.
 struct Road {
+  provider: String,
   model: String,
   record: Value,
-}
-
-/// The change that asks a waiting slot for its place, naming no state, standing on the demand its run or
-/// branch holds where it holds one, so agency asks no card of the slot's own.
-pub fn admission(demand: Option<i64>, terms: serde_json::Map<String, Value>) -> Value {
-  match demand {
-    Some(demand) => json!({ "demandId": demand }),
-    None => Value::Object(terms),
-  }
 }
 
 /// A turn sent into a session and answered once it ends, sent again for as long as it ends with its card taken:
@@ -962,35 +893,18 @@ pub async fn sent_turn(app: &App, run: i64, session: &str, body: &Value) -> Resu
   }
 }
 
-/// One research sent out (`docs/runner.md`, 「One run, step by step」): composed, its slot asked — or the
-/// slot it was handed taken as its own — and the rest carried on in the background; answered at once with
-/// the road it names so far. A run asked for a room queues its end for it; a deep dive's tells nothing. A run
-/// handed its place's slot and demand stands on them: its sessions stand on the demand. A handed slot the run
-/// is refused before it takes is given back. The run is kept for `owner`, whose document it files; none is
-/// the platform's own (`docs/runner.md`, 「The document」).
+/// One research sent out (`docs/runner.md`, 「One run, step by step」): composed, its seats read off its role's
+/// configuration, and the rest carried on in the background; answered at once with the road of the first seat,
+/// which the run goes out on unless no road of it can carry it. A run asked for a room queues its end for it; a
+/// deep dive's tells nothing. A run handed its place's demand stands on it: its sessions name it and agency asks
+/// no card of its own. The run is kept for `owner`, whose document it files; none is the platform's own
+/// (`docs/runner.md`, 「The document」).
 pub async fn launch(
   app: Arc<App>,
   ask: ResearchRunAsk,
   filing: Filing,
-  handed: Option<Handed>,
   owner: Option<Owner>,
 ) -> Result<ResearchRun, Refused> {
-  let token = handed.as_ref().map(|handed| handed.slot.token.clone());
-  let launched = sent_out(app.clone(), ask, filing, handed, owner).await;
-  if let (Err(refused), Some(token)) = (&launched, token) {
-    give_back_unrun(&app, &token, &format!("the run was not sent out: {}", refused.why())).await;
-  }
-  launched
-}
-
-async fn sent_out(
-  app: Arc<App>,
-  ask: ResearchRunAsk,
-  filing: Filing,
-  handed: Option<Handed>,
-  owner: Option<Owner>,
-) -> Result<ResearchRun, Refused> {
-  let demand = handed.as_ref().and_then(|handed| handed.demand);
   let tells = filing == Filing::Room;
   if let Some(why) = ask_fault(&ask) {
     return Err(Refused::Ask(why));
@@ -1056,9 +970,6 @@ async fn sent_out(
     })
     .map_err(Refused::Failed)?;
   note(&app, run, "asked", &format!("Research on {}: {}", ask.key, ask.query.trim()));
-  if let Some(demand) = demand {
-    let _ = app.store.demand_ran(demand, run);
-  }
   let continued = continued(&app, &ask, &filing);
   if let Some(earlier) = &continued {
     let _ = app.store.keep_continues(run, earlier.from);
@@ -1079,34 +990,23 @@ async fn sent_out(
     let _ = app.store.close_research_run(run, "failed", Some(&why), None);
     if lost { Refused::Unavailable(why) } else { Refused::Upstream(why) }
   };
-  let slot = match handed {
-    Some(handed) => {
-      let _ = app.store.hold(run, SLOT, &handed.slot.token);
-      handed.slot
-    }
-    None => {
-      let role = app.settings.runner.role().to_owned();
-      let named = match named_road(&app, &role, &ask).await {
-        Ok(named) => named,
-        Err(fault) => {
-          return Err(refuse(format!("agency's role {role} was not read: {fault}"), fault.lost));
-        }
-      };
-      let road = named.as_ref().map(|(provider, model)| (provider.as_str(), model.as_str()));
-      let asked = slot_ask(&format!("research:{run}"), run, &role, line, road);
-      match take_slot(&app, run, &asked).await {
-        Ok(slot) => slot,
-        Err(fault) => return Err(refuse(format!("agency gave the run no slot: {fault}"), fault.lost)),
-      }
+  let role = app.settings.runner.role().to_owned();
+  let seats = match run_seats(&app, &role, &ask).await {
+    Ok(seats) => seats,
+    Err(fault) => {
+      return Err(refuse(format!("agency's role {role} was not read: {fault}"), fault.lost));
     }
   };
-  let state = if slot.admitted() { ResearchRunState::Running } else { ResearchRunState::Waiting };
+  // Nothing stands for the run at agency yet: its first session starts once a road of its role can carry it,
+  // which the walk in `go` settles. The answer names the road of the first seat it was read for, empty where
+  // its role names no road at all; the road the run went out on stands in its row from its first session.
+  let first = seats.first();
   let launched = ResearchRun {
     run_id: run,
     key: ask.key.clone(),
-    state,
-    provider: slot.provider.clone(),
-    model: slot.model.clone(),
+    state: ResearchRunState::Waiting,
+    provider: first.map(|seat| seat.provider.clone()).unwrap_or_default(),
+    model: first.map(|seat| seat.model.clone()).unwrap_or_default(),
   };
   let capabilities = capabilities(&app, kept.branches > 0, !rulebooks.is_empty());
   let going = Going {
@@ -1115,7 +1015,8 @@ async fn sent_out(
     question,
     filing,
     line,
-    slot,
+    seats,
+    role,
     system,
     review,
     prompt,
@@ -1124,7 +1025,6 @@ async fn sent_out(
     rulebooks,
     capabilities,
     reference,
-    demand,
     continued,
     lost: Mutex::new(None),
     owner,
@@ -1133,86 +1033,143 @@ async fn sent_out(
   Ok(launched)
 }
 
-/// The run to its end: let in, its session started on its road, its first answer, its rounds, its slot
-/// given back, its document filed, closed in the ledger and told to its room.
+/// The run to its end: its seat settled and its first session started, its first answer, its rounds, its
+/// sessions ended, its document filed, closed in the ledger and told to its room.
 async fn go(app: Arc<App>, going: Going) {
   let run = going.run;
-  let admitted = admitted(&app, &going).await;
-  // A slot that never ran is cancelled rather than finished.
-  let never_ran = admitted.is_err();
-  let road = match admitted {
-    Ok(slot) => on_road(&app, &going, slot).await,
-    Err(why) => Err(why),
-  };
-  let model = match &road {
+  let mut sitting = Sitting::new();
+  let settled = settled(&app, &going, &mut sitting).await;
+  let model = match &settled {
     Ok(road) => road.model.clone(),
     Err(_) => said(&going.ask.model).unwrap_or_default().to_owned(),
   };
-  // The slot the run stands on now and the session it is bound to (`docs/runner.md`, 「The slots' children」).
-  let mut seat = Seat::on(&going.slot.token);
-  let result = match &road {
-    Ok(road) => carried(&app, &going, road, &mut seat).await,
-    Err(why) => Err(why.clone()),
+  let result = match settled {
+    Ok(road) => carried(&app, &going, &road, &mut sitting).await,
+    Err(why) => Err(why),
   };
-  let outcome = match &result {
-    Ok(Finished::Written(_)) => "answered".to_string(),
-    Ok(Finished::Skipped(_)) => "skipped".to_string(),
-    Err(why) => format!("failed: {why}"),
-  };
-  // The slot is given back before the session it is bound to is ended, so its finish says whether agency
-  // still held it.
-  let held = give_back(&app, run, &seat.slot, &outcome, never_ran).await;
-  if let Some(session) = &seat.session {
-    end_session(&app, run, session).await;
+  // The session the run last stood in is ended once its work has come to its end; every session before it was
+  // ended as the next took its place (`docs/runner.md`, 「Ending a session」).
+  if let Some(session) = sitting.session.take() {
+    end_session(&app, run, &session).await;
   }
-  if !held {
-    going.lose("agency no longer held the run's slot when it was given back");
+  // The card the run asked for its road is read once more and then given back: the master is asked for it no
+  // more afterwards, and a try's end is judged on whether the card still carried the run.
+  if let Some(demand) = sitting.asked.take() {
+    crate::engine::read_before_giving_back(&app, run, demand).await;
+    pay_back(&app, Some(demand)).await;
   }
   ended(&app, &going, &model, result).await;
 }
 
-/// The run's slot let in (`let_in`); or why it was not.
-async fn admitted(app: &App, going: &Going) -> Result<Slot, String> {
-  let_in(app, going, going.slot.clone(), "the run's slot").await
-}
-
-/// A slot of the run's let in, asked for its place every half second however long its role's line takes, and
-/// asked no more once agency answers it given back; or why it was not let in. Agency binds it to each session
-/// started on it in turn (`docs/runner.md`, 「The slots' children」).
-async fn let_in(app: &App, going: &Going, mut slot: Slot, what: &str) -> Result<Slot, String> {
+/// The run's seat settled and its first session started (`docs/runner.md`, 「One run, step by step」): the seats
+/// its role's configuration gave it walked in their order, each asked for a session of the standing the run's
+/// first turn goes out in, its card asked of the arbiter first where its road is one the engine watch names. A
+/// seat whose road cannot carry the run now is passed over for the next; once every road of it is closed the run
+/// waits, its role's configuration read again, however long that takes and for as long as the run stands.
+/// Answers the road the run went out on, or why it never went out.
+async fn settled(app: &App, going: &Going, sitting: &mut Sitting) -> Result<Road, String> {
+  let run = going.run;
+  let mut waits = 0;
   loop {
-    if slot.admitted() {
-      return Ok(slot);
-    }
-    if slot.ended() {
-      let why = slot.given_back(&format!("{what} request"));
-      going.lose(&why);
-      return Err(why);
-    }
-    tokio::time::sleep(LOOK_EVERY).await;
-    match app
-      .peers
-      .move_slot(&slot.token, &admission(going.demand, app.settings.engine.agency_terms()))
-      .await
-    {
-      Ok(said) => slot = slot.admission(&said),
-      Err(fault) => {
-        return Err(going.met(fault, &format!("{what} could not be let in")));
+    // The card this walk asks belongs to the seat it was asked for and is paid back when the walk moves off it.
+    let mut asked: Option<i64> = None;
+    for seat in seats_of(app, going).await {
+      if !standing(app, run) {
+        pay_back(app, asked.take()).await;
+        return Err("the run was closed before it went out".to_string());
+      }
+      let road = road_of(app, going, &seat).await?;
+      let first = going.first(&road);
+      pay_back(app, asked.take()).await;
+      asked = card_for(app, going, &seat).await;
+      let demand = asked;
+      match started_on(app, going, &seat, demand, &first).await {
+        Ok(session) => {
+          let agent = seat.agent.clone().unwrap_or_else(|| "no seat of it".to_owned());
+          // The road the run went out on is the one its row keeps: a seat passed over left none behind.
+          let _ = app.store.keep_research_road(run, &road.provider, &road.model, &road.record);
+          let _ = app.store.research_running(run);
+          sitting.seat = Some(seat);
+          sitting.demand = demand;
+          sitting.asked = asked;
+          sitting.session = Some(session);
+          sitting.started = Some(first);
+          note(
+            app,
+            run,
+            "admitted",
+            &format!("Let in on {} · {} as {agent}.", road.provider, road.model),
+          );
+          return Ok(road);
+        }
+        // The road cannot carry the run: the next seat of the role is asked in its place.
+        Err(fault) if fault.closed => continue,
+        Err(fault) => {
+          pay_back(app, asked.take()).await;
+          return Err(going.met(fault, "agency started no session for the run"));
+        }
       }
     }
+    pay_back(app, asked.take()).await;
+    waits += 1;
+    if waits == 1 {
+      note(app, run, "admitted", "No road of the role can carry the research now, so it waits.");
+    }
+    tokio::time::sleep(seat_wait(app, waits)).await;
   }
 }
 
-/// The let-in run on its road (`docs/runner.md`, 「One run, step by step」): its road read off the ask and
-/// the slot, and its record composed on it and kept; or why it could not go out.
-async fn on_road(app: &App, going: &Going, slot: Slot) -> Result<Road, String> {
-  let run = going.run;
-  let _ = app.store.research_running(run);
-  let (provider, model) = (slot.provider.clone(), slot.model.clone());
-  if model.is_empty() {
-    return Err("the run's slot was let in with no model".to_string());
+/// A card this unit asked and no longer stands on given back, where it was asked.
+async fn pay_back(app: &App, demand: Option<i64>) {
+  if let Some(demand) = demand {
+    crate::engine::give_back(app, demand).await;
   }
-  note(app, run, "admitted", &format!("Let in on {provider} · {model}."));
+}
+
+/// Whether a run still stands open: `waiting` while no road of its role carries it, `running` once it went out.
+pub fn standing(app: &App, run: i64) -> bool {
+  app.store.research_run(run).is_ok_and(|row| row.state != ResearchRunState::Closed)
+}
+
+/// How long a run waits before its role's configuration is read again once no road of it can carry it: the
+/// peers' first wait, each next twice the one before, up to their most.
+fn seat_wait(app: &App, waits: u32) -> Duration {
+  let first = app.settings.agency.away_first_ms.max(1);
+  let most = app.settings.agency.away_most_ms.max(first);
+  Duration::from_millis(first.saturating_mul(1 << waits.min(10)).min(most))
+}
+
+/// The seats to walk now: the run's role read again, which is where a change of its model, its provider or its
+/// agents reaches a run that has not gone out yet; its seats as the run was asked for where the role cannot be
+/// read or names none.
+async fn seats_of(app: &App, going: &Going) -> Vec<Seat> {
+  match run_seats(app, &going.role, &going.ask).await {
+    Ok(seats) if !seats.is_empty() => seats,
+    Ok(_) => going.seats.clone(),
+    Err(fault) => {
+      eprintln!("bmo-research: research {}: its role was not read again: {fault}", going.run);
+      going.seats.clone()
+    }
+  }
+}
+
+/// The card a run's own road needs: none where the watch names no master or the road is not one it watches, and
+/// else the arbiter's grant for that engine, waited on however long it takes (`docs/design.md`, 「The engine a
+/// run needs」).
+async fn card_for(app: &App, going: &Going, seat: &Seat) -> Option<i64> {
+  let model = crate::engine::watched(app, &seat.provider, &seat.model)?;
+  crate::engine::run_card(app, going.run, &(seat.provider.clone(), seat.model.clone()), &model).await
+}
+
+/// The run's road as one seat gives it, its record composed on it (`docs/runner.md`, 「One run, step by
+/// step」). Nothing is kept in the ledger here: the walk keeps the road of the seat that carried the run, and a
+/// seat passed over leaves no road behind.
+async fn road_of(app: &App, going: &Going, seat: &Seat) -> Result<Road, String> {
+  let run = going.run;
+  let (provider, model) = (seat.provider.clone(), seat.model.clone());
+  if model.is_empty() {
+    return Err("the run's role names no road to go out on".to_string());
+  }
   let record = record(
     app,
     &Recorded {
@@ -1225,15 +1182,18 @@ async fn on_road(app: &App, going: &Going, slot: Slot) -> Result<Road, String> {
       rulebooks: &going.rulebooks,
     },
   );
-  let _ = app.store.keep_research_road(run, &provider, &model, &record);
-  Ok(Road { model, record })
+  Ok(Road {
+    provider,
+    model,
+    record,
+  })
 }
 
-/// What a seat is filled with: the instructions its session is composed of, the record it carries and the
-/// capabilities it holds. A session started again after agency gave the run's slot back is filled with the
-/// same as the session it replaces, so a review's session never comes back holding the search's instructions
-/// (`docs/runner.md`, 「A seat taken again」).
-#[derive(Clone)]
+/// What a session of the run is filled with: the instructions it is composed of, the record it carries and the
+/// capabilities it holds. A session started again after agency lost the run's is filled with the same as the
+/// session it replaces, so a review's session never comes back holding the search's instructions
+/// (`docs/runner.md`, 「Agency lost the session」).
+#[derive(Clone, PartialEq)]
 struct Seating {
   system: String,
   record: Value,
@@ -1289,107 +1249,102 @@ impl Seating {
   }
 }
 
-/// What the run stands on in agency now (`docs/runner.md`, 「The slots' children」, 「A seat taken again」): the
-/// slot, the session bound to it, what that session was started with, and how many slots the run took again
-/// once agency gave its slot back under it.
-struct Seat {
-  slot: String,
+/// What the run stands on in agency now (`docs/runner.md`, 「The run's sessions」): the session it works in, what
+/// that session was started with, the seat it goes out as, the demand its sessions stand on and the card it
+/// asked for itself. A session started again after agency lost the run's is started as the standing it replaces,
+/// so a review's session never comes back holding the search's instructions.
+struct Sitting {
   session: Option<String>,
   started: Option<Seating>,
-  taken_again: u32,
+  seat: Option<Seat>,
+  /// The demand every session of the run stands on: the card its road needed, granted by the arbiter.
+  demand: Option<i64>,
+  /// The same card, which the run gives back at its end while its road may still stand.
+  asked: Option<i64>,
 }
 
-impl Seat {
-  fn on(slot: &str) -> Seat {
-    Seat {
-      slot: slot.to_owned(),
+impl Sitting {
+  fn new() -> Sitting {
+    Sitting {
       session: None,
       started: None,
-      taken_again: 0,
+      seat: None,
+      demand: None,
+      asked: None,
     }
   }
-}
 
-/// A session started on the seat's slot with `seating`, which moves the slot's lease onto it, and the session
-/// the slot was bound to before then ended (`docs/runner.md`, 「The slots' children」).
-async fn seated(app: &App, going: &Going, seat: &mut Seat, seating: &Seating) -> Result<String, Fault> {
-  let start = Start {
-    line: going.line,
-    slot: &seat.slot,
-    system: &seating.system,
-    record: &seating.record,
-    capabilities: &seating.capabilities,
-    demand: going.demand,
-  };
-  let session = start_session(app, going.run, &start).await?;
-  if let Some(before) = seat.session.replace(session.clone()) {
-    end_session(app, going.run, &before).await;
+  /// The session the run stood in is gone: it and what that was started with let go, so the next session is
+  /// started afresh rather than handed an id agency no longer holds.
+  fn lost(&mut self) {
+    self.session = None;
+    self.started = None;
   }
-  seat.started = Some(seating.clone());
-  Ok(session)
 }
 
-/// A session started as `seated` starts one; where agency starts none because it gave the run's slot back,
-/// started again on a slot taken anew (「A seat taken again」). Answers why there is none, said after `what`.
-async fn seated_again(
+/// The session the run works in for `seating`: the one it stands in already where that session holds this
+/// standing, else a new one started as it, the session the run worked in before then ended (`docs/runner.md`,
+/// 「The run's sessions」). Where agency starts none because it lost the session the run stood in — its restart
+/// ends every one — a second is started as the same standing, and a second refusal is the run's own
+/// (「Agency lost the session」). Answers why there is none, said after `what`.
+async fn seated(
   app: &App,
   going: &Going,
-  seat: &mut Seat,
+  sitting: &mut Sitting,
   seating: &Seating,
   what: &str,
 ) -> Result<String, String> {
-  let fault = match seated(app, going, seat, seating).await {
-    Ok(session) => return Ok(session),
-    Err(fault) => fault,
-  };
-  match taken_again(app, going, seat).await {
-    Ok(true) => seated(app, going, seat, seating).await.map_err(|fault| going.met(fault, what)),
-    Ok(false) => Err(going.met(fault, what)),
-    Err(why) => Err(format!("{}; {why}", going.met(fault, what))),
+  if let Some(session) = &sitting.session
+    && sitting.started.as_ref() == Some(seating)
+  {
+    return Ok(session.clone());
   }
+  let seat = sitting.seat.clone().ok_or_else(|| format!("{what}: the run has no seat"))?;
+  let started = match started_on(app, going, &seat, sitting.demand, seating).await {
+    Ok(session) => session,
+    Err(fault) if fault.lost && !fault.away => {
+      // Agency's restart took the session from under the run: the run goes on in one started again.
+      if let Some(before) = sitting.session.take() {
+        end_session(app, going.run, &before).await;
+      }
+      sitting.started = None;
+      match started_on(app, going, &seat, sitting.demand, seating).await {
+        Ok(session) => session,
+        Err(fault) => return Err(going.met(fault, what)),
+      }
+    }
+    Err(fault) => return Err(going.met(fault, what)),
+  };
+  if let Some(before) = sitting.session.replace(started.clone()) {
+    end_session(app, going.run, &before).await;
+  }
+  sitting.started = Some(seating.clone());
+  Ok(started)
 }
 
-/// The run's slot read again after a call that named it, or its session, was answered lost: where agency gave
-/// it back, a new slot of the run's role on the run's road is asked under a key of its own, its hold kept in
-/// place of the old one's, and let in (「A seat taken again」). Answers whether a new slot was taken, or why
-/// none could be.
-async fn taken_again(app: &App, going: &Going, seat: &mut Seat) -> Result<bool, String> {
-  let run = going.run;
-  let asked = app
-    .peers
-    .move_slot(&seat.slot, &admission(going.demand, app.settings.engine.agency_terms()))
-    .await;
-  let gone = match asked {
-    Ok(said) => Slot::default().admission(&said).ended(),
-    Err(fault) if fault.away => return Err(going.met(fault, "the run's slot could not be read again")),
-    Err(fault) => fault.lost,
-  };
-  if !gone {
-    return Ok(false);
-  }
-  seat.taken_again += 1;
-  let key = format!("research:{run}:seat:{}", seat.taken_again);
-  note(
+/// A session started on the run's line as `seat`, carrying `seating` and standing on `demand`
+/// (`docs/runner.md`, 「One run, step by step」).
+async fn started_on(
+  app: &App,
+  going: &Going,
+  seat: &Seat,
+  demand: Option<i64>,
+  seating: &Seating,
+) -> Result<String, Fault> {
+  start_session(
     app,
-    run,
-    "admitted",
-    &format!("Agency gave the run's slot back under it, so a new slot is asked under {key}."),
-  );
-  let row = app.store.research_run(run).map_err(|why| why.to_string())?;
-  let named = Some((row.provider.as_str(), row.model.as_str()))
-    .filter(|(provider, model)| !provider.is_empty() && !model.is_empty());
-  let role = app.settings.runner.role();
-  let slot = take_slot(app, run, &slot_ask(&key, run, role, going.line, named))
-    .await
-    .map_err(|fault| going.met(fault, "agency gave the run no new slot"))?;
-  let _ = app.store.let_go(run, SLOT, &seat.slot);
-  seat.slot = slot.token.clone();
-  // The session agency ended with the old slot is ended here too, so its hold is let go.
-  if let Some(before) = seat.session.take() {
-    end_session(app, run, &before).await;
-  }
-  let_in(app, going, slot, "the run's new slot").await?;
-  Ok(true)
+    going.run,
+    &Start {
+      line: going.line,
+      role: &going.role,
+      seat,
+      system: &seating.system,
+      record: &seating.record,
+      capabilities: &seating.capabilities,
+      demand,
+    },
+  )
+  .await
 }
 
 /// What a run's work came to: the result written, or an advisory the scope check judged older than the
@@ -1399,32 +1354,32 @@ enum Finished {
   Skipped(String),
 }
 
-/// The run's work on its slot, each session started on it before the one before is ended: the scope check an
+/// The run's work on its seat, each session started before the one before is ended: the scope check an
 /// advisory's deep dive gets before any research, the first answer, or the earlier result a continuing run
 /// takes as its own, then the rounds, the whole document, the review and the narration. Answers the run's
 /// outcome.
-async fn carried(app: &App, going: &Going, road: &Road, seat: &mut Seat) -> Result<Finished, String> {
+async fn carried(app: &App, going: &Going, road: &Road, sitting: &mut Sitting) -> Result<Finished, String> {
   let writer = Seating::of(road, going);
   let first = match &going.continued {
     Some(earlier) => earlier.written.clone(),
     None => {
-      seated_again(app, going, seat, &writer, "agency started no session for the run").await?;
-      if let Some(floor) = scope_skip(app, going, seat).await {
+      seated(app, going, sitting, &writer, "agency started no session for the run").await?;
+      if let Some(floor) = scope_skip(app, going, sitting).await {
         return Ok(Finished::Skipped(floor));
       }
-      first_answer(app, going, seat).await?
+      first_answer(app, going, sitting).await?
     }
   };
   let result = match words::runner().rounds.get(&going.ask.key) {
-    Some(process) => rounds(app, going, &writer, process, first, seat).await?,
+    Some(process) => rounds(app, going, &writer, process, first, sitting).await?,
     None => {
-      if seat.session.is_none() {
-        seated_again(app, going, seat, &writer, "agency started no session for the run").await?;
+      if sitting.session.is_none() {
+        seated(app, going, sitting, &writer, "agency started no session for the run").await?;
       }
-      whole(app, going, seat, first).await
+      whole(app, going, sitting, first).await
     }
   };
-  Ok(Finished::Written(finished(app, going, road, seat, &writer, result).await?))
+  Ok(Finished::Written(finished(app, going, road, sitting, &writer, result).await?))
 }
 
 /// The run's result taken to its document: the review over it, each finding sent back to the run's own
@@ -1435,21 +1390,21 @@ async fn finished(
   app: &App,
   going: &Going,
   road: &Road,
-  seat: &mut Seat,
+  sitting: &mut Sitting,
   writer: &Seating,
   result: String,
 ) -> Result<String, String> {
-  let document = reviewed(app, going, road, seat, writer, result).await?;
+  let document = reviewed(app, going, road, sitting, writer, result).await?;
   if going.reference.is_some() {
     return Ok(document);
   }
-  Ok(narrated(app, going, seat, &writer.bounded(), document).await)
+  Ok(narrated(app, going, sitting, &writer.bounded(), document).await)
 }
 
 /// The floor an advisory's run is judged older than before its research begins, where its scope turn answers
 /// the marker; none for another shape, a run with no floor, or a turn that did not come back, which researches
 /// as it stands.
-async fn scope_skip(app: &App, going: &Going, seat: &mut Seat) -> Option<String> {
+async fn scope_skip(app: &App, going: &Going, sitting: &mut Sitting) -> Option<String> {
   let Filing::Page(page) = &going.filing else {
     return None;
   };
@@ -1461,7 +1416,7 @@ async fn scope_skip(app: &App, going: &Going, seat: &mut Seat) -> Option<String>
   let question = fill(&ask.question, &[("outside", &ask.outside), ("inside", &ask.inside)]);
   let prompt = format!("{question}\n\n## The task\n\n{}", going.question);
   let name = format!("research-{}-scope", going.run);
-  match turn(app, going, seat, &name, &prompt, Kept::Named).await {
+  match turn(app, going, sitting, &name, &prompt, Kept::Named).await {
     Ok(text) if scope_marker(&text, &ask.outside) => Some(floor.to_owned()),
     Ok(_) => None,
     Err(why) => {
@@ -1496,14 +1451,14 @@ enum Kept {
   Named,
 }
 
-/// One turn into the seat's session, answered once it ends however long that takes (`docs/runner.md`, 「A
-/// turn's send」): what it wrote, or why it wrote nothing. A turn answered lost is sent once more on a session
-/// started again the same way, on a slot taken anew where agency gave the run's back (「A seat taken again」).
-/// `keeps` says whether its text is what the run wrote or its judging of it.
+/// One turn into the session the run stands in, answered once it ends however long that takes
+/// (`docs/runner.md`, 「A turn's send」): what it wrote, or why it wrote nothing. A turn answered lost is sent
+/// once more on a session started again the same way (「Agency lost the session」). `keeps` says whether its text
+/// is what the run wrote or its judging of it.
 async fn turn(
   app: &App,
   going: &Going,
-  seat: &mut Seat,
+  sitting: &mut Sitting,
   name: &str,
   prompt: &str,
   keeps: Kept,
@@ -1518,18 +1473,23 @@ async fn turn(
     },
   );
   let what = format!("the turn {name} did not come back");
-  let session = seat.session.clone().ok_or_else(|| format!("{what}: the run holds no session"))?;
+  let session = sitting.session.clone().ok_or_else(|| format!("{what}: the run holds no session"))?;
   let answered = match sent_turn(app, going.run, &session, &body).await {
     Ok(answered) => answered,
     Err(fault) if fault.lost && !fault.away => {
-      let Some(started) = seat.started.clone() else {
+      let Some(started) = sitting.started.clone() else {
         return Err(going.met(fault, &what));
       };
-      let session = match taken_again(app, going, seat).await {
-        Ok(_) => seated_again(app, going, seat, &started, "agency started no session again").await,
-        Err(why) => Err(why),
-      };
-      let session = session.map_err(|why| format!("{}; {why}", going.met(fault.clone(), &what)))?;
+      // Agency's restart took the session from under the run: its end is asked all the same, so the hold is
+      // let go, and the turn goes again on one started afresh.
+      let gone = sitting.session.clone();
+      sitting.lost();
+      if let Some(before) = gone.as_deref() {
+        end_session(app, going.run, before).await;
+      }
+      let session = seated(app, going, sitting, &started, "agency started no session again")
+        .await
+        .map_err(|why| format!("{}; {why}", going.met(fault.clone(), &what)))?;
       note(
         app,
         going.run,
@@ -1555,9 +1515,9 @@ async fn turn(
   Ok(text)
 }
 
-async fn first_answer(app: &App, going: &Going, seat: &mut Seat) -> Result<String, String> {
+async fn first_answer(app: &App, going: &Going, sitting: &mut Sitting) -> Result<String, String> {
   let name = format!("research-{}", going.run);
-  let answer = turn(app, going, seat, &name, &going.prompt, Kept::Result).await;
+  let answer = turn(app, going, sitting, &name, &going.prompt, Kept::Result).await;
   match &answer {
     Ok(_) => note(app, going.run, "answer", "The first answer came back."),
     Err(why) => note(app, going.run, "answer", &format!("The first answer did not come: {why}")),
@@ -1571,22 +1531,22 @@ pub fn round_prompt(question: &str, task: &str, last: &str) -> String {
   format!("{question}\n\n## The task\n\n{task}\n\n## What you wrote last\n\n{last}")
 }
 
-/// The key's rounds after the first answer, in a session of their own started on the run's slot, the session
+/// The key's rounds after the first answer, in a session of their own started as the run's seat, the session
 /// before it then ended, each asked in turn to the last; a round that does not answer leaves the last answer
-/// standing. The fill and a result asked again whole go out on the same standing, which the slot stays bound
-/// to until the review takes the seat. Answers the run's result, or why the run ends without one.
+/// standing. The fill and a result asked again whole go out on the same standing, which the run keeps until the
+/// review starts a session of its own. Answers the run's result, or why the run ends without one.
 async fn rounds(
   app: &App,
   going: &Going,
   writer: &Seating,
   process: &Rounds,
   first: String,
-  seat: &mut Seat,
+  sitting: &mut Sitting,
 ) -> Result<String, String> {
   let run = going.run;
   let runner = words::runner();
   let rounds = writer.bounded();
-  match seated_again(app, going, seat, &rounds, "agency started no session for the rounds").await {
+  match seated(app, going, sitting, &rounds, "agency started no session for the rounds").await {
     Ok(_) => {}
     Err(why) => {
       note(
@@ -1607,7 +1567,7 @@ async fn rounds(
       continue;
     };
     let prompt = round_prompt(question, &going.prompt, &last);
-    match turn(app, going, seat, &format!("research-{run}-{name}"), &prompt, Kept::Result).await {
+    match turn(app, going, sitting, &format!("research-{run}-{name}"), &prompt, Kept::Result).await {
       Ok(answer) => {
         note(app, run, "round", &format!("The round {name} answered."));
         let _ = app.store.keep_round_answered(run, name);
@@ -1626,20 +1586,26 @@ async fn rounds(
   let last = if going.reference.is_some() {
     last
   } else {
-    filled(app, going, &rounds, seat, last).await
+    filled(app, going, &rounds, sitting, last).await
   };
-  let last = whole(app, going, seat, last).await;
+  let last = whole(app, going, sitting, last).await;
   if going.reference.is_some() {
-    return Ok(reference_whole(app, going, seat, last).await);
+    return Ok(reference_whole(app, going, sitting, last).await);
   }
   Ok(last)
 }
 
-/// A search's result checked for what it left unfilled (`docs/runner.md`, 「The fill」): where it carries product
-/// entries and leaves cells `unchecked`, rows without their product's page or no picture, a session of its own
-/// on the run's slot, with the fill's page budget, is asked to fill them, again while each answer leaves fewer,
-/// at most the fill's rounds; the answer leaving the fewest is the result.
-async fn filled(app: &App, going: &Going, rounds: &Seating, seat: &mut Seat, result: String) -> String {
+/// A search's result checked for what it left unfilled (`docs/runner.md`, 「The fill」): where it carries
+/// product entries and leaves cells `unchecked`, rows without their product's page or no picture, a session of
+/// its own started as the run's seat, with the fill's page budget, is asked to fill them, again while each
+/// answer leaves fewer, at most the fill's rounds; the answer leaving the fewest is the result.
+async fn filled(
+  app: &App,
+  going: &Going,
+  rounds: &Seating,
+  sitting: &mut Sitting,
+  result: String,
+) -> String {
   let run = going.run;
   let ask = &words::runner().fill;
   let mut best = result;
@@ -1662,9 +1628,7 @@ async fn filled(app: &App, going: &Going, rounds: &Seating, seat: &mut Seat, res
         gaps.join("; ")
       ),
     );
-    if let Err(why) =
-      seated_again(app, going, seat, &filler, "agency started no session for the fill").await
-    {
+    if let Err(why) = seated(app, going, sitting, &filler, "agency started no session for the fill").await {
       note(
         app,
         run,
@@ -1676,7 +1640,8 @@ async fn filled(app: &App, going: &Going, rounds: &Seating, seat: &mut Seat, res
     let question = fill(&ask.question, &[("gaps", &gaps.join("; "))]);
     let prompt = round_prompt(&question, &going.prompt, &best);
     let answer =
-      match turn(app, going, seat, &format!("research-{run}-fill-{asked}"), &prompt, Kept::Result).await {
+      match turn(app, going, sitting, &format!("research-{run}-fill-{asked}"), &prompt, Kept::Result).await
+      {
         Ok(answer) => answer,
         Err(why) => {
           note(app, run, "fill", &format!("The fill did not answer, so the result stands: {why}"));
@@ -1710,7 +1675,7 @@ async fn filled(app: &App, going: &Going, rounds: &Seating, seat: &mut Seat, res
 /// drawing service reads, `session` is asked once for the whole dossier, its problems set in, and that turn's
 /// text is the result judged. A turn that writes nothing leaves the result as it stands, and the filing
 /// judges it then.
-async fn reference_whole(app: &App, going: &Going, seat: &mut Seat, result: String) -> String {
+async fn reference_whole(app: &App, going: &Going, sitting: &mut Sitting, result: String) -> String {
   let run = going.run;
   let Some(reference) = &going.reference else {
     return result;
@@ -1727,7 +1692,7 @@ async fn reference_whole(app: &App, going: &Going, seat: &mut Seat, result: Stri
   let question = fill(&words::runner().references.whole, &[("problems", &problems)]);
   let prompt = round_prompt(&question, &going.prompt, &result);
   let name = format!("research-{run}-whole");
-  match turn(app, going, seat, &name, &prompt, Kept::Result).await {
+  match turn(app, going, sitting, &name, &prompt, Kept::Result).await {
     Ok(text) => {
       note(app, run, "whole", "The whole dossier was asked again and came back.");
       text
@@ -1757,15 +1722,20 @@ pub fn narration_script(text: &str) -> String {
 /// script, a session of the standing `writer` names is asked one more turn for the narration alone, and its
 /// text set after the result as the script and kept as what the run wrote. A result that has its script, or a
 /// turn that writes none, leaves the result as it stands.
-async fn narrated(app: &App, going: &Going, seat: &mut Seat, writer: &Seating, result: String) -> String {
+async fn narrated(
+  app: &App,
+  going: &Going,
+  sitting: &mut Sitting,
+  writer: &Seating,
+  result: String,
+) -> String {
   let run = going.run;
   let drawn = document::draw(&result, words::search_document(document::language_of(&going.ask.query)));
   if drawn.narration.is_some() {
     return result;
   }
   // The narration is the document writer's own work, and the review's session stood on the seat before it.
-  if let Err(why) =
-    seated_again(app, going, seat, writer, "agency started no session for the narration").await
+  if let Err(why) = seated(app, going, sitting, writer, "agency started no session for the narration").await
   {
     note(app, run, "narration", &format!("The narration's session did not start: {why}"));
   }
@@ -1778,7 +1748,7 @@ async fn narrated(app: &App, going: &Going, seat: &mut Seat, writer: &Seating, r
   };
   let name = format!("research-{run}-narration");
   // A script alone is not the run's result: what the ledger keeps is set below, the script after the document.
-  let script = match turn(app, going, seat, &name, &prompt, Kept::Named).await {
+  let script = match turn(app, going, sitting, &name, &prompt, Kept::Named).await {
     Ok(text) => narration_script(&text),
     Err(why) => {
       note(app, run, "narration", &format!("The narration did not come: {why}"));
@@ -1822,17 +1792,17 @@ pub fn rewrite_prompt(findings: &str, task: &str, document: &str) -> String {
   round_prompt(&question, task, document)
 }
 
-/// A run's document reviewed (`docs/runner.md`, 「The review」): the run's own slot carries the review's
-/// session, whose answer is `PASS` or the faults that send the document back. Each finding sends the whole
-/// document to a session of the run's own standing for a whole rewrite, at most `[review]` `sends` times;
-/// once those are spent the run ends with the faults its review still names, and nothing is filed. A
+/// A run's document reviewed (`docs/runner.md`, 「The review」): the review goes out as the run's own seat, in
+/// a session of its own, whose answer is `PASS` or the faults that send the document back. Each finding sends
+/// the whole document to a session of the run's own standing for a whole rewrite, at most `[review]` `sends`
+/// times; once those are spent the run ends with the faults its review still names, and nothing is filed. A
 /// references run is read by the drawing service and reviewed by no one. Answers the document to file, or why
 /// there is none.
 async fn reviewed(
   app: &App,
   going: &Going,
   road: &Road,
-  seat: &mut Seat,
+  sitting: &mut Sitting,
   writer: &Seating,
   result: String,
 ) -> Result<String, String> {
@@ -1845,10 +1815,10 @@ async fn reviewed(
   let mut ask = 0;
   loop {
     ask += 1;
-    seated_again(app, going, seat, &reader, "agency started no session for the review").await?;
+    seated(app, going, sitting, &reader, "agency started no session for the review").await?;
     let name = format!("research-{run}-review-{ask}");
     let answer =
-      turn(app, going, seat, &name, &review_prompt(&going.prompt, &document), Kept::Named).await?;
+      turn(app, going, sitting, &name, &review_prompt(&going.prompt, &document), Kept::Named).await?;
     let found = match review::read(&answer) {
       review::Answer::Pass => {
         note(app, run, "review", &format!("The review passed the document, on its ask {ask}."));
@@ -1866,18 +1836,18 @@ async fn reviewed(
       return Err(format!("the review still names faults after {sends} rewrites: {left}"));
     }
     note(app, run, "review", &format!("The review sent the document back, {said}"));
-    seated_again(app, going, seat, writer, "agency started no session for the rewrite").await?;
+    seated(app, going, sitting, writer, "agency started no session for the rewrite").await?;
     let rewrite = format!("research-{run}-rewrite-{ask}");
     let rewritten = turn(
       app,
       going,
-      seat,
+      sitting,
       &rewrite,
       &rewrite_prompt(&said, &going.prompt, &document),
       Kept::Result,
     )
     .await?;
-    document = whole(app, going, seat, rewritten).await;
+    document = whole(app, going, sitting, rewritten).await;
     if let Err(why) = app.store.keep_research_written(run, &document) {
       eprintln!("bmo-research: research {run}'s rewritten result was not kept: {why}");
     }
@@ -1897,62 +1867,53 @@ pub fn check_prompt(page: &str) -> String {
   format!("{}\n\n{page}", words::runner().check.question)
 }
 
-/// One check of a run's finished page (`docs/runner.md`, 「The page check」): what the closed run still holds of
-/// agency given back by its owner first, then a slot of the run's role on the run's road and, once it is let
-/// in, a session of its own, both held under the run, the slot waited on for its place however long that
-/// takes, one turn asked with `prompt` and waited on until it ends, the session ended and the slot given back.
-/// Answers what the turn wrote, or why it wrote nothing.
+/// One check of a run's finished page (`docs/runner.md`, 「The page check」): a session of the run's role on the
+/// run's road, started as the seat that road gives and held under the run, one turn asked with `prompt` and
+/// waited on until it ends, the session then ended. Where no road of the role can carry the check now it is not
+/// asked and stays pending, for the page's next retry wait. Answers what the turn wrote, or why it wrote nothing.
 pub async fn check(app: &App, run: i64, prompt: &str) -> Result<String, String> {
   let row = app.store.research_run(run).map_err(|why| why.to_string())?;
-  // An earlier ask whose admission or give-back was lost stands in the role's line until it is given back.
-  app
-    .peers
-    .release_owner(&format!("research:{run}"))
-    .await
-    .map_err(|fault| format!("what the run still held of agency was not given back: {fault}"))?;
   let line = LINE;
   let role = app.settings.runner.role();
   let system = check_instructions()?;
-  // A key is spent once its request is given back, and a stop stands over a turn's name until it is taken
-  // back, so each ask goes under a count of its own: its slot's key and its turn's name alike.
+  // A stop stands over a turn's name until it is taken back, so each ask of a page's check is named under a
+  // count of its own: a check asked again never runs under a name an earlier ask's stop still stands over.
   let ask = app
     .store
     .count_check_ask(run)
     .map_err(|why| format!("the page check's ask was not counted: {why}"))?;
-  let named = Some((row.provider.as_str(), row.model.as_str()))
-    .filter(|(provider, model)| !provider.is_empty() && !model.is_empty());
-  let asked = slot_ask(&format!("research:{run}:check:{ask}"), run, role, line, named);
-  let mut slot = take_slot(app, run, &asked)
+  let named = (!row.provider.is_empty() && !row.model.is_empty())
+    .then_some((row.provider.as_str(), row.model.as_str()));
+  let held = app
+    .peers
+    .role(role)
     .await
-    .map_err(|fault| format!("agency gave the page check no slot: {fault}"))?;
-  let mut session = None;
+    .map_err(|fault| format!("agency's role {role} was not read for the page check: {fault}"))?;
+  let mut session: Option<String> = None;
   let answered = async {
-    while !slot.admitted() {
-      if slot.ended() {
-        return Err(slot.given_back("the page check's slot request"));
-      }
-      tokio::time::sleep(LOOK_EVERY).await;
-      let said = app
-        .peers
-        .move_slot(&slot.token, &admission(None, app.settings.engine.agency_terms()))
-        .await;
-      match said {
-        Ok(said) => slot = slot.admission(&said),
-        Err(fault) => return Err(format!("the page check's slot could not be let in: {fault}")),
+    for seat in seats(&held, named) {
+      let start = Start {
+        line,
+        role,
+        seat: &seat,
+        system: &system,
+        record: &row.record,
+        capabilities: &[],
+        demand: None,
+      };
+      match start_session(app, run, &start).await {
+        Ok(started) => {
+          session = Some(started);
+          break;
+        }
+        // The road cannot carry the check now: the next seat of it is asked in its place.
+        Err(fault) if fault.closed => continue,
+        Err(fault) => return Err(format!("agency started no session for the page check: {fault}")),
       }
     }
-    let start = Start {
-      line,
-      slot: &slot.token,
-      system: &system,
-      record: &row.record,
-      capabilities: &[],
-      demand: None,
-    };
-    let started = start_session(app, run, &start)
-      .await
-      .map_err(|fault| format!("agency started no session for the page check: {fault}"))?;
-    let started: &str = session.insert(started);
+    let started = session
+      .clone()
+      .ok_or_else(|| "no road of the role can carry the page check now".to_string())?;
     let name = format!("research-{run}-check-{ask}");
     let title = format!("{line} research {run} page check");
     let body = turn_body(
@@ -1963,7 +1924,7 @@ pub async fn check(app: &App, run: i64, prompt: &str) -> Result<String, String> 
         chat: 0,
       },
     );
-    let turned = sent_turn(app, run, started, &body).await;
+    let turned = sent_turn(app, run, &started, &body).await;
     let _ = app.store.keep_research_turn(run, &name, None);
     let turned = turned.map_err(|fault| format!("the turn {name} did not come back: {fault}"))?;
     let text = written(&turned);
@@ -1977,11 +1938,6 @@ pub async fn check(app: &App, run: i64, prompt: &str) -> Result<String, String> 
   if let Some(session) = &session {
     end_session(app, run, session).await;
   }
-  let outcome = match &answered {
-    Ok(_) => "answered".to_string(),
-    Err(why) => format!("failed: {why}"),
-  };
-  give_back(app, run, &slot.token, &outcome, !slot.admitted()).await;
   answered
 }
 
@@ -2002,7 +1958,7 @@ pub fn whole_prompt(missing: &str, task: &str, last: &str) -> String {
 /// A deep dive's result whole (`docs/runner.md`, 「The deep dive's page」): where it is short of its shape,
 /// `session` is asked one more turn for the whole document, and that turn's text is the result judged. A run
 /// told to a room, a whole result, or a turn that writes nothing leaves the result as it stands.
-async fn whole(app: &App, going: &Going, seat: &mut Seat, result: String) -> String {
+async fn whole(app: &App, going: &Going, sitting: &mut Sitting, result: String) -> String {
   let run = going.run;
   let Filing::Page(page) = &going.filing else {
     return result;
@@ -2018,7 +1974,7 @@ async fn whole(app: &App, going: &Going, seat: &mut Seat, result: String) -> Str
   );
   let prompt = whole_prompt(&short, &going.prompt, &result);
   let name = format!("research-{run}-whole");
-  match turn(app, going, seat, &name, &prompt, Kept::Result).await {
+  match turn(app, going, sitting, &name, &prompt, Kept::Result).await {
     Ok(text) => {
       note(app, run, "whole", "The whole document was asked again and came back.");
       text
@@ -2505,15 +2461,15 @@ async fn release_owner(peers: &Peers, owner: &str) -> Option<Vec<String>> {
   }
 }
 
-/// A daemon's start (`docs/runner.md`, 「A restart」): every run its store holds open closed as cut, what it
-/// held of agency given back by its owner, and its room told; each session agency did not end with the release
-/// ended once its turn is over, and each notice to an agent left under way given back the same way. Answers
-/// how many were cut.
+/// A daemon's start (`docs/runner.md`, 「A restart」): every run its store holds open closed as cut and its room
+/// told, each session a run left standing ended once its turn is over, and each notice to an agent left under
+/// way given back the same way. Answers how many were cut.
 pub async fn sweep(app: &Arc<App>) -> usize {
-  let (cut, left) = give_back_runs(app, "the research unit restarted while the run was under way").await;
-  // A session agency did not end — the rounds' beside the first, or one still in a turn — is ended once its
-  // turn is over; the review is asked again on its page's retry wait.
-  for (run, session) in left {
+  let (cut, sessions) =
+    give_back_runs(app, "the research unit restarted while the run was under way").await;
+  // A session left standing — the rounds' beside the first, or one still in a turn — is ended once its turn is
+  // over; a page's check left pending is asked again on its retry wait.
+  for (run, session) in sessions {
     let app = app.clone();
     tokio::spawn(async move { end_session(&app, run, &session).await });
   }
@@ -2542,18 +2498,32 @@ pub async fn sweep(app: &Arc<App>) -> usize {
   cut
 }
 
-/// A daemon's stop once its drain has ended (`docs/runner.md`, 「A stop」): every run its store still holds
-/// open closed as cut and its room told, then what it held of agency given back by its owner. A session agency
-/// did not end with the release, and a notice to an agent under way, stay held for the next start, since no
-/// turn's end is waited for past the drain. Answers how many were cut.
+/// A daemon's stop once its drain has ended (`docs/runner.md`, 「A stop」): every run its store still holds open
+/// closed as cut and its room told, and every session it held ended as a start would end it, those ends waited
+/// on together up to `END_ON_STOP`. A session still in a turn by then keeps its hold for the next start.
+/// Answers how many were cut.
 pub async fn hand_back(app: &Arc<App>) -> usize {
-  give_back_runs(app, "the research unit stopped while the run was under way").await.0
+  let (cut, sessions) = give_back_runs(app, "the research unit stopped while the run was under way").await;
+  let ends: Vec<_> = sessions
+    .into_iter()
+    .map(|(run, session)| {
+      let app = app.clone();
+      tokio::spawn(async move { end_session(&app, run, &session).await })
+    })
+    .collect();
+  let _ = tokio::time::timeout(END_ON_STOP, async move {
+    for end in ends {
+      let _ = end.await;
+    }
+  })
+  .await;
+  cut
 }
 
-/// Every run held open closed as cut for `why`, its room told, then everything each one and each closed run's
-/// review held of agency given back by its owner, and every place by the places' owner. A run is closed
-/// before what it held is given back, so its own task, where one still goes, finds it closed and tells no
-/// room again. Answers how many were cut, and the sessions agency did not end, by run, still held.
+/// Every run held open closed as cut for `why` and its room told, and every session it or a closed run's page
+/// check still held answered back, to be ended. A run is closed before what it held is let go, so its own task,
+/// where one still goes, finds it closed and tells no room again. Answers how many were cut, and the sessions
+/// still held, by run.
 async fn give_back_runs(app: &Arc<App>, why: &str) -> (usize, Vec<(i64, String)>) {
   let open = match app.store.open_research_runs() {
     Ok(open) => open,
@@ -2563,12 +2533,20 @@ async fn give_back_runs(app: &Arc<App>, why: &str) -> (usize, Vec<(i64, String)>
     }
   };
   // What each run held is read before any is closed, so a run closed here is counted once.
-  let mut owned: BTreeMap<i64, Vec<(String, String)>> = BTreeMap::new();
-  for (run, kind, value) in app.store.closed_holds().unwrap_or_default() {
-    owned.entry(run).or_default().push((kind, value));
+  let mut held: Vec<(i64, String)> = Vec::new();
+  for (run, _, value) in app.store.closed_holds().unwrap_or_default() {
+    held.push((run, value));
   }
   for row in &open {
-    owned.entry(row.id).or_default().extend(app.store.holds(row.id).unwrap_or_default());
+    held.extend(
+      app
+        .store
+        .holds(row.id)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(kind, _)| kind == SESSION)
+        .map(|(_, value)| (row.id, value)),
+    );
   }
   for row in &open {
     if app.store.close_research_run(row.id, "cut", Some(why), None).unwrap_or(false) {
@@ -2578,23 +2556,5 @@ async fn give_back_runs(app: &Arc<App>, why: &str) -> (usize, Vec<(i64, String)>
       }
     }
   }
-  // Every place the daemon had asked, waiting or let in, is given back by the places' owner
-  // (`docs/design.md`, 「A node pulls」).
-  let places = release_owner(&app.peers, crate::pull::OWNER).await.unwrap_or_default();
-  let mut left = Vec::new();
-  for (run, held) in owned {
-    // A release that did not go through keeps what the run held, for the next start to give back.
-    let Some(mut ended) = release_owner(&app.peers, &format!("research:{run}")).await else {
-      continue;
-    };
-    ended.extend(places.iter().cloned());
-    for (kind, value) in held {
-      if kind == SESSION && !ended.contains(&value) {
-        left.push((run, value));
-      } else {
-        let _ = app.store.let_go(run, &kind, &value);
-      }
-    }
-  }
-  (open.len(), left)
+  (open.len(), held)
 }

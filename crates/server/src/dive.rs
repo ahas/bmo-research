@@ -1,6 +1,6 @@
 //! The deep dive and its notices (`docs/api.md`, 「The deep dive」, 「The page」 and 「The notices」): the next
-//! try on a place's road picked among the running categories, asked of the runner on the place's slot and
-//! card, read until it closes, its result read and its items filed, its page finished with its Korean
+//! try on a road picked among the running categories, asked of the runner as that road's research, read until
+//! it closes, its result read and its items filed, its page finished with its Korean
 //! side and its narrations, then checked once and each of the check's fixes applied to the part it names
 //! alone, and every recipient told once the page is whole; what a page still lacks asked again on every retry
 //! wait until it is had, each part alone; a try asked again continuing from what the run before it wrote, or
@@ -27,7 +27,7 @@ use crate::pagecheck::{self, Answer, Part, Shown};
 use crate::peers::{Peers, Synthesis};
 use crate::pull::{self, Road};
 use crate::reading::{self, Exposure};
-use crate::runner::{self, Filing, Handed, PageAsk, Refused};
+use crate::runner::{self, Filing, PageAsk, Refused};
 use crate::store::{Filed, PageCheck, Store, now_ms};
 use crate::translation::{self, English, Rendering};
 use crate::words::{self, fill};
@@ -187,7 +187,7 @@ pub fn take_up(app: &Arc<App>) {
       }
       Some(run_id) => {
         let app = app.clone();
-        tokio::spawn(async move { carry(app, run.id, Some(run_id), None).await });
+        tokio::spawn(async move { carry(app, run.id, Some(run_id)).await });
       }
     }
   }
@@ -542,38 +542,35 @@ fn prior_lines(priors: &[Item]) -> String {
     .join("\n")
 }
 
-/// One try carried to its end, the demand it held given back where it ended before its run did, and the pull
-/// woken, a run of its having ended.
-pub async fn carry(app: Arc<App>, run: i64, asked: Option<i64>, handed: Option<Handed>) {
-  carried(app.clone(), run, asked, handed).await;
-  engine::give_back_try(&app, run).await;
+/// One try carried to its end, and the pull woken, a run of its having ended. The card the run asked for its
+/// road belongs to the run and goes back with it.
+pub async fn carry(app: Arc<App>, run: i64, asked: Option<i64>) {
+  carried(app.clone(), run, asked).await;
   app.places.wake();
 }
 
-/// One try carried to its end: asked of the runner on the slot and the card its place was handed, where it
-/// was not asked before, read until its run closes, filed and told. A try that is interrupted goes back
-/// uncounted; one that fails on its content is counted. A try that asks no run gives its place's slot back.
-async fn carried(app: Arc<App>, run: i64, asked: Option<i64>, handed: Option<Handed>) {
-  let token = handed.as_ref().map(|handed| handed.slot.token.clone());
-  let unrun = |why: &'static str| {
-    let (app, token) = (app.clone(), token.clone());
-    async move {
-      if let Some(token) = token {
-        runner::give_back_unrun(&app, &token, why).await;
-      }
-    }
-  };
+/// Whether a category stands stopped now: its items are taken by no try, and a run of its own that has not
+/// gone out yet is stood down (`docs/api.md`, 「The state」).
+fn stopped(app: &App, category: &str) -> bool {
+  app.store.category(category).is_ok_and(|c| c.state == Running::Stopped)
+}
+
+/// One try carried to its end: asked of the runner as a research of the road its category goes out on, where
+/// it was not asked before, read until its run closes, filed and told. A try that is interrupted goes back
+/// uncounted; one that fails on its content is counted. A category stopped while its run still waits for a
+/// road and a card starts no run at all, so the wait is ended and its try put back uncounted.
+async fn carried(app: Arc<App>, run: i64, asked: Option<i64>) {
   let Ok(row) = app.store.run(run) else {
-    return unrun("the try could not be read").await;
+    return;
   };
   let items: Vec<Item> = row.item_ids.iter().filter_map(|id| app.store.item(*id).ok()).collect();
   let Some(lead) = items.first().cloned() else {
     let _ = app.store.end_run(run, "failed", None, Some("the try carries no item"));
-    return unrun("the try carries no item").await;
+    return;
   };
   let Ok(category) = app.store.category(&row.category_name) else {
     let _ = app.store.end_run(run, "failed", None, Some("the try's category no longer stands"));
-    return unrun("the try's category no longer stands").await;
+    return;
   };
   let earlier = app.store.earlier_research_run(lead.id, run).ok().flatten();
   // A run before this try that filed its document for the same question is taken up rather than asked again.
@@ -588,7 +585,6 @@ async fn carried(app: Arc<App>, run: i64, asked: Option<i64>, handed: Option<Han
     Some(id) => {
       if asked.is_none() {
         let _ = app.store.keep_run_id(run, id);
-        unrun("the try took up the document a run before it filed").await;
       }
       id
     }
@@ -617,12 +613,9 @@ async fn carried(app: Arc<App>, run: i64, asked: Option<i64>, handed: Option<Han
       });
       let owner = match app.store.item_owner(lead.id) {
         Ok(owner) => owner,
-        Err(why) => {
-          unrun("the try's owner could not be read").await;
-          return interrupt(&app, run, &lead, "refused", None, &why);
-        }
+        Err(why) => return interrupt(&app, run, &lead, "refused", None, &why),
       };
-      match runner::launch(app.clone(), ask, filing, handed, owner).await {
+      match runner::launch(app.clone(), ask, filing, owner).await {
         Ok(launched) => {
           let _ = app.store.keep_run_id(run, launched.run_id);
           launched.run_id
@@ -631,16 +624,27 @@ async fn carried(app: Arc<App>, run: i64, asked: Option<i64>, handed: Option<Han
           return interrupt(&app, run, &lead, "refused", None, &why);
         }
         Err(Refused::Ask(why) | Refused::Upstream(why) | Refused::Failed(why)) => {
-          return fail(&app, run, &lead, "refused", None, &why).await;
+          return fail(&app, run, &lead, None, "refused", None, &why).await;
         }
       }
     }
   };
   let closed = loop {
-    match app.store.research_run(run_id) {
+    let waits_for_a_road = match app.store.research_run(run_id) {
       Ok(row) if row.state == ResearchRunState::Closed => break row,
-      Ok(_) => {}
-      Err(why) => eprintln!("bmo-research: research run {run_id} could not be read: {why}"),
+      Ok(row) => row.state == ResearchRunState::Waiting,
+      Err(why) => {
+        eprintln!("bmo-research: research run {run_id} could not be read: {why}");
+        false
+      }
+    };
+    // A run that has not gone out yet is one a stopped category never started: it is cut, the wait on its
+    // card gives the card back when the run closes, and its items go back as they stood.
+    if waits_for_a_road && stopped(&app, &category.name) {
+      let why = format!("its category {} was stopped while the research waited for a road", category.name);
+      if app.store.close_research_run(run_id, "cut", Some(&why), None).unwrap_or(false) {
+        let _ = app.store.log_research(run_id, "ended", &format!("The research was cut: {why}."));
+      }
     }
     tokio::time::sleep(Duration::from_millis((app.settings.poll_seconds * 1000).max(50))).await;
   };
@@ -661,21 +665,19 @@ async fn carried(app: Arc<App>, run: i64, asked: Option<i64>, handed: Option<Han
   }
   let Some(document_id) = closed.document_id else {
     let why = closed.error.clone().unwrap_or_else(|| "the run closed with no document filed".into());
-    return fail(&app, run, &lead, "failed", outcome.as_deref(), &why).await;
+    return fail(&app, run, &lead, Some(run_id), "failed", outcome.as_deref(), &why).await;
   };
-  // The run has ended: its card is given back before its page is finished.
-  engine::give_back_try(&app, run).await;
   let source = match source(&app, run_id) {
     Ok(source) => source,
-    Err(why) => return fail(&app, run, &lead, "failed", outcome.as_deref(), &why).await,
+    Err(why) => return fail(&app, run, &lead, Some(run_id), "failed", outcome.as_deref(), &why).await,
   };
   let owner = match app.peers.acting(closed.owner).await {
     Ok(owner) => owner,
-    Err(why) => return fail(&app, run, &lead, "failed", outcome.as_deref(), &why).await,
+    Err(why) => return fail(&app, run, &lead, Some(run_id), "failed", outcome.as_deref(), &why).await,
   };
   let link = match app.peers.share(owner, document_id).await {
     Ok(link) => link,
-    Err(why) => return fail(&app, run, &lead, "failed", outcome.as_deref(), &why).await,
+    Err(why) => return fail(&app, run, &lead, Some(run_id), "failed", outcome.as_deref(), &why).await,
   };
   let content = source.drawn.body.clone();
   let _ = app.store.end_run(run, "closed", outcome.as_deref(), None);
@@ -1680,8 +1682,16 @@ fn interrupt(app: &App, run: i64, lead: &Item, state: &str, outcome: Option<&str
 /// A failed try: the arbiter's is interrupted instead; any other is counted and its items wait again after
 /// `retry_minutes`, `stuck` once the lead's tries pass `retries`, every recipient told once as it first
 /// becomes so.
-async fn fail(app: &App, run: i64, lead: &Item, state: &str, outcome: Option<&str>, why: &str) {
-  if let Some(gone) = engine::evicted(app, run).await {
+async fn fail(
+  app: &App,
+  run: i64,
+  lead: &Item,
+  research: Option<i64>,
+  state: &str,
+  outcome: Option<&str>,
+  why: &str,
+) {
+  if let Some(gone) = engine::evicted(app, research).await {
     return interrupt(app, run, lead, state, outcome, &format!("{why}; {gone}"));
   }
   let _ = app.store.end_run(run, state, outcome, Some(why));
@@ -1939,8 +1949,87 @@ const NOTICE_SOURCE: &str = "notice";
 pub const NOTICE_SLOT: &str = "notice-slot";
 pub const NOTICE_SESSION: &str = "notice-session";
 
+/// The notice's lock on one checkout, as agency answers its slot request: its token, its state, and who gave it
+/// back and why where it was given back before the notice was told. A notice is the one research work that
+/// stands in a role's line: its slot is the checkout's lock, not a place to run a model in, and it keeps a job
+/// out of the checkout the notice is being read in (`docs/runner.md`, 「The notices」).
+struct Notice {
+  token: String,
+  state: String,
+  ended_by: Option<String>,
+  outcome: Option<String>,
+}
+
+impl Notice {
+  fn of(said: &Value) -> Option<Notice> {
+    let text = |field: &str| said[field].as_str().filter(|value| !value.is_empty());
+    Some(Notice {
+      token: text("token")?.to_owned(),
+      state: text("state").unwrap_or_default().to_owned(),
+      ended_by: text("endedBy").map(str::to_owned),
+      outcome: text("outcome").map(str::to_owned),
+    })
+  }
+
+  /// The lock as an admission answers it: let in under `request`, else standing or given back in the `state`
+  /// the answer names.
+  fn moved(&mut self, said: &Value) {
+    if let Some(held) = said.get("request").and_then(Notice::of) {
+      *self = held;
+      return;
+    }
+    let text = |field: &str| said[field].as_str().filter(|value| !value.is_empty()).map(str::to_owned);
+    if let Some(state) = text("state") {
+      self.state = state;
+    }
+    self.ended_by = text("endedBy");
+    self.outcome = text("outcome");
+  }
+
+  fn let_in(&self) -> bool {
+    self.state == "active"
+  }
+
+  fn given_back(&self) -> bool {
+    matches!(self.state.as_str(), "released" | "cancelled")
+  }
+
+  /// Why a lock given back before the notice got the checkout ended the telling.
+  fn words(&self) -> String {
+    let by = self.ended_by.as_deref().unwrap_or("agency");
+    match self.outcome.as_deref() {
+      Some(outcome) => format!("the notice's lock was {} by {by}: {outcome}", self.state),
+      None => format!("the notice's lock was {} by {by}", self.state),
+    }
+  }
+}
+
+/// The notice's lock given back with the word its telling came to, its hold let go once agency answered;
+/// asked again while agency is away, so a hold is let go only once it was given back
+/// (`docs/runner.md`, 「Agency away」).
+async fn give_back_notice(
+  (peers, store): (&Peers, &Store),
+  item: i64,
+  token: &str,
+  outcome: &str,
+  cancel: bool,
+) {
+  let outcome: String = outcome.chars().take(300).collect();
+  let mut change = json!({ "state": "finished", "outcome": outcome });
+  if cancel {
+    change["cancel"] = json!(true);
+  }
+  if let Err(fault) = peers.move_slot(token, &change).await {
+    eprintln!("bmo-research: the notice's lock {token} held under {item} was not given back: {fault}");
+    if fault.away {
+      return;
+    }
+  }
+  let _ = store.let_go(item, NOTICE_SLOT, token);
+}
+
 /// A notice told to an agent by one run of agency's worker role at its repository's checkout (`docs/api.md`,
-/// 「The notices」): a slot asked at the checkout under a key drawn for it and waited for however long the
+/// 「The notices」): a lock asked at the checkout under a key drawn for it and waited for however long the
 /// role's line takes, a session started on it, which agency binds the slot to, the notice sent as the turn and
 /// waited on until it ends, the session ended, which gives the slot back with it, and the slot finished. Each
 /// is kept under the item while it stands, so a restart gives it back. Answers why it was not told, where it
@@ -1977,17 +2066,17 @@ pub async fn tell_by_run(
     .await
     .map_err(|fault| format!("agency gave the notice no slot: {fault}"))?;
   let mut slot =
-    runner::Slot::of(&said).ok_or_else(|| "agency answered the notice's slot with no token".to_string())?;
+    Notice::of(&said).ok_or_else(|| "agency answered the notice's slot with no token".to_string())?;
   let _ = store.hold(item, NOTICE_SLOT, &slot.token);
   let mut session = None;
   let told = async {
-    while !slot.admitted() {
-      if slot.ended() {
-        return Err(slot.given_back("the notice's slot request"));
+    while !slot.let_in() {
+      if slot.given_back() {
+        return Err(slot.words());
       }
       tokio::time::sleep(runner::LOOK_EVERY).await;
-      match peers.move_slot(&slot.token, &runner::admission(None, Default::default())).await {
-        Ok(said) => slot = slot.admission(&said),
+      match peers.move_slot(&slot.token, &json!({})).await {
+        Ok(said) => slot.moved(&said),
         Err(fault) => return Err(format!("the notice's slot could not be let in: {fault}")),
       }
     }
@@ -2017,8 +2106,7 @@ pub async fn tell_by_run(
     Ok(outcome) => outcome.clone(),
     Err(why) => format!("failed: {why}"),
   };
-  runner::give_back_held((peers, store), (item, NOTICE_SLOT), &slot.token, &outcome, !slot.admitted())
-    .await;
+  give_back_notice((peers, store), item, &slot.token, &outcome, !slot.let_in()).await;
   told.map(|_| ())
 }
 

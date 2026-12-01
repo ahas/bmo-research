@@ -54,7 +54,7 @@ the one to read.
 | 409 | `branch-refused` | a branch is not opened; the sentence says why (「research runs」) |
 | 500 | `failed` | the daemon failed; the sentence is the failure |
 | 502 | `upstream-failed` | a unit the daemon called failed, or refused what it was asked; the sentence names it |
-| 503 | `unavailable` | a research run cannot go out now: agency could not be reached or failed on its side for its slot, or the tool host gave no web listing; the sentence is theirs |
+| 503 | `unavailable` | a research run cannot go out now: agency could not be reached or failed on its side for its role, or the tool host gave no web listing; the sentence is theirs |
 
 ## Routes by resource
 
@@ -73,21 +73,24 @@ the one to read.
 
 - **The state** answers `state` (`stopped` where every category is stopped, `running` otherwise),
   `changedAt` (the latest change of any category's state, null where none was changed) and `categories`,
-  each `categoryName`, `state`, `waitingCount` (its items `waiting`, in the queue for a place),
-  `runningCount` (its items `running`, carried by a try whose run holds a place), `finishingCount` (its
+  each `categoryName`, `state`, `waitingCount` (its items `waiting`, in the queue for a try),
+  `runningCount` (its items `running`, carried by a try under way), `finishingCount` (its
   items whose page is finished before they are told) and `stuckCount` (its items stuck, 「The repair」), and
-  `holds`, the places asked that wait for their engine now (「The engine」), each `reason`
-  (`waiting-card`), `place` (the place's request key), `categoryNames` (the running categories on the
-  place's road), `registration`, `serviceName` (the arbiter service whose card it waits for), `demandId`
+  `holds`, the runs that wait for their engine's card now (「The engine」), each `reason`
+  (`waiting-card`), `place` (the waiting run, `run:<runId>`), `categoryNames` (the running categories on the
+  run's road), `registration`, `serviceName` (the arbiter service whose card it waits for), `demandId`
   (null until the master has answered the ask), `cause` and `causeText` (the master's reason the card
   waits — `starting`, `in-use`, `held` or `start-failed` — and its sentence, null where it gave none),
   `since` (when the demand was asked) and `reported` (whether the owner's room was told the engine has not
   come); empty where nothing waits. The queue has no cap, and none is answered.
-- **A place waiting for its card or its slot holds no item:** the items it may take stand `waiting` and
-  are counted so, and its category's sources are read and its part of the queue grows as ever.
-- **A stopped category starts no run** and its sources are not read; no place takes its items, which stay
-  `waiting`, and a place waiting on a road with no running category's try due gives itself back. A run
-  under way is waited on to its end and reported as any other. `running` starts it again, its items pulled
+- **A run waiting for its card holds its item already:** the try is taken before the card is asked, so the
+  item it was taken for stands `running` while the run waits, and the items still to come stand `waiting` and
+  are counted so, and their category's sources are read and its part of the queue grows as ever.
+- **A stopped category starts no run** and its sources are not read; no try takes its items, which stay
+  `waiting`, and a road with no running category's try due takes nothing. A run of its own still
+  `waiting` for a road has gone out nowhere, so it is closed `cut` and its try put back uncounted, its items
+  asked again on the next pass. A run under way is
+  waited on to its end and reported as any other. `running` starts it again, its items pulled
   at once. A category's state outlives a restart; a category starts running. A `categoryName` no category
   holds is 404 `not-found`.
 
@@ -212,15 +215,15 @@ the one to read.
   `foundAt` from oldest, then `id`. Between categories, the categories take turns: of those running with a
   try due (an item whose retry is due, or a brief's gathering that is due, 「The deep dive」), the next try
   goes to the one whose last try was asked longest ago, one never tried first, and the try it starts makes
-  it the latest. A place let in (「The deep dive」) takes the next try of the categories on its road in
+  it the latest. A try taken on a road (「The deep dive」) takes the next try of the categories on that road in
   this order. `priority` orders a category's own items and never crosses into another's turn, so no
-  category's flood, nor its asks, starves another of the places. `GET /queue` answers the running items,
+  category's flood, nor its asks, starves another of its turns. `GET /queue` answers the running items,
   then the waiting and stuck ones in their category's order, then the rest newest first; `after` continues
   past the named item's place in it.
 - **No cap.** The queue holds every item the scan takes in and every ask, however many, whole and per
   category: a seen candidate no item stands for is queued `waiting` in the pass that keeps it, oldest first
-  (`docs/sources.md`, 「From a candidate to an item」). An item is `waiting` until a place takes it and
-  `running` only while its try's run holds that place (「The deep dive」).
+  (`docs/sources.md`, 「From a candidate to an item」). An item is `waiting` until a pull takes it and
+  `running` from that take until its try's run comes to its end (「The deep dive」).
 - **An ask** names `name` and `address`, and may name `categoryName` (`it` where it names none) and `shape`
   (`manual` or `investigation`, for a `manual-or-investigation` category alone; `manual` where it names
   none); it is queued at once with `asked` true and a `priority` of 1, above every item a scan took in (0).
@@ -264,8 +267,9 @@ the one to read.
   asked for; a brief's first item), `itemIds` (every item it carries: one, or a brief's whole gathering),
   `try` (counted from 1), `runId` (the research run, null where the ask was refused), `state`
   (`running`, `closed`, `refused`, `cut` or `failed`), `outcome` (the research run's, as it closed),
-  `error`, `startedAt` and `endedAt`. A try is opened only once a place is let in for it (「The deep
-  dive」), so a `running` try is one whose run holds or is about to take its place's slot.
+  `error`, `startedAt` and `endedAt`. A try is opened as the pull takes its item (「The deep
+  dive」), so a `running` try is one whose item is taken: its run may still be waiting for a road of its role
+  to carry it or for the arbiter's card.
 
 ### recipients
 
@@ -331,13 +335,13 @@ the one to read.
   `references`) and `query`, and may name `asker`, `options` (text for a search, an object for a
   `references` run; 「The references dossier」), `roomId` (the room the result is told to; the owner's private
   room where none is named), `provider` and `model` (the road it goes out on: a `model` alone goes out on
-  the provider an agent of its role holds it under, and where neither is named the run goes out on its slot's
-  road, that of the agent of its role it is let in on; `docs/runner.md`, 「One run, step by step」). A key that is no research key, an
+  the provider an agent of its role holds it under, and where neither is named the run goes out on the road of
+  the first of its role's seats; `docs/runner.md`, 「One run, step by step」). A key that is no research key, an
   empty query, a `provider` named without a `model` or a `references` ask whose options do not stand is 400
-  `bad-request`. Where agency cannot be reached for the slot or the role's agents, or answers either with a
-  failure of its own (5xx), or a search's or a references run's web listing cannot be had, it is 503
-  `unavailable`; where agency refuses the slot or the role for what it asks, or answers the slot with no
-  token, it is 502 `upstream-failed`. Either carries the sentence, and nothing is left standing.
+  `bad-request`. Where agency cannot be reached for its role, or answers the read of it with a failure of its
+  own (5xx), or a search's or a references run's web listing cannot be had, it is 503
+  `unavailable`; where agency answers that it holds no such role, it is 502 `upstream-failed`. Either carries
+  the sentence, and nothing is left standing.
 - **A run is kept for its owner,** the account or the unit its `Owner-Key` or `Owner-Unit` names (「The wire
   format」), and its document is filed, read and finished for that owner; a run whose ask names neither, like
   a deep dive's try of an item the scan took in, is the platform's own. `asker` is a name the run's words
@@ -352,12 +356,14 @@ the one to read.
   (`docs/runner.md`, 「The references dossier」); its labels are `research`, `key` and `category`
   (`references`), `query`, `languages`, `paint.subject-key` and `paint.schema` `references-v1`, and no room
   is told.
-- **The ask is answered at once,** 202 with `runId`, `key`, `state` (`waiting` while its slot waits for its
-  place, `running` once let in), `provider` and `model`, the road its slot stands on as it is answered — the
-  one the ask named, else the one it was let in on where it is let in at once — each empty while a slot
-  whose ask named none waits: the run's road stands on the run once its slot is let in. Nothing the
-  research brings back stands in this answer: the reviewed document, its spoken narration and its share link
-  reach the room the run names once the run has ended (「The room」). The run goes on in the background to its end, with no clock (`docs/runner.md`, 「Nothing of a run is clocked」); a session
+- **The ask is answered at once,** 202 with `runId`, `key`, `state` (`waiting` until a session of it has
+  started, `running` from then on), `provider` and `model`: the road of the first seat the run was read for —
+  the one the ask named where it named a road — each empty where its role names no road at all. Where every
+  road of its role is closed the run stays `waiting`, its role read again before the seats are walked again,
+  which is how a change of the role's agents, models or providers reaches a run that has not gone out; the road
+  it went out on stands in its row once its first session has started, and that may be another seat's. Nothing
+  the research brings back stands in this answer: the reviewed document, its spoken narration and its share
+  link reach the room the run names once the run has ended (「The room」). The run goes on in the background to its end, with no clock (`docs/runner.md`, 「Nothing of a run is clocked」); a session
   agency does not start for it ends it `cut` or `failed` (`docs/runner.md`, 「One run, step by step」).
 - **A research run** is `runId`, `key`, `query`, `asker`, `roomId`, `provider`, `model`, `state` (`waiting`,
   `running` or `closed`), `outcome` (`answered`, `failed`, `skipped` where an advisory's fixed builds predate
@@ -384,13 +390,15 @@ the one to read.
   run that does not stand is 404 `not-found`, an empty angle 400 `bad-request`. It is 409 `branch-refused`,
   the sentence saying why, where the run is no longer running, the run is allowed no branches, or it has
   opened every branch it is allowed (the sentence names how many); every ask past the first two checks
-  counts against the allowance. Its slot is waited for however long its role's line takes, and a run that
-  stops running meanwhile has the branch refused the same way, with nothing left standing. A caller that lets
-  go ends its branch: its session ended once its turn is over, its slot given back and its demand with them.
+  counts against the allowance. Its session is started as one of the seats of the settings' branch role that
+  stand on the run's road, and where no road of that role can carry it now the seats are walked again, however
+  long the roads take and while the run runs; a run that stops running meanwhile has the branch refused the
+  same way, with nothing left standing. A caller that lets
+  go ends its branch: its session ended once its turn is over and its demand given back with it.
 - **A branch of a run holding a card** (「The engine」) asks its own demand first, for the service the
   engine watch maps the branch's model to, within the run's demand; it waits for the grant however long it
   takes, and a run that stops running meanwhile has it refused 409 `branch-refused` with nothing left
-  standing; its slot and session stand on the grant.
+  standing; its session stands on the grant.
 
 ### research settings
 
@@ -413,29 +421,26 @@ the one to read.
 
 ## The deep dive
 
-- **A node pulls** (`docs/design.md`, 「A node pulls」). Each pull counts the tries due on each road the
-  running categories go out on — each waiting or stuck item whose retry is due, a brief's gathering once it
-  is due — and asks one place for each that no place already waiting covers, never more across every road
-  than the cap agency's `GET /roles/{role}` answers for the search line's role (`maxConcurrent`) less the
-  places the daemon holds or waits for; a role that cannot be read asks none, said in the log once while
-  the failure stays the same. A place is a slot asked with `requestKey` `research:place:<key>`, a key drawn
-  for it, `owner` `research:places`, `role` the search line's role, `source` the line, and the road's
-  `provider` and `model` (「Calls this unit makes」), its card asked first where the road is watched
-  (「The engine」), then asked for its place however long the line takes. Once it is let in it takes the
-  next try on its road in the queue's order (「queue」) and opens the try with it; one let in with nothing
-  left to take is given back, cancelled, with its card. One that waits while its road has no try due gives
-  itself back the same way. A place agency gives no slot — agency not reached, failing on its side, or
-  refusing what was asked — takes no item and opens no try, its card given back; it is said in the log once
-  while the failure stays the same, and the next pull asks again. A pull is made on an event: a place let in, a scan's pass, an ask, an item asked
-  again or moved to the front, a category resumed, and a try's run ending.
-- **A try runs on its place.** It asks the runner
+- **A node pulls** (`docs/design.md`, 「A node pulls」). Each pull first reads the machine's launch room with
+  agency's `GET /launch-room` (「Calls this unit makes」): while launches are held it starts nothing, however
+  many items wait, and a room that cannot be read starts nothing either, each said in the log once while it
+  stays the same; the loop's next pass reads it again, which is what a hold waits on. Each pull then counts the
+  tries due on each road the running categories go out on — each waiting or stuck item whose retry is due, a
+  brief's or a topic's whole gathering once it is due — and takes one try for each that no try already standing
+  on that road covers, never more at once on a road the engine watch names than its `cards` (「The engine」). No
+  role's cap is read and no place in a line is asked. A try taken opens its row with the next item due on its
+  road in the queue's order (「queue」) and asks the runner for its run, which settles its own seat and asks its
+  own card; where its road turns out to have nothing left to take, nothing was taken and the pull is made
+  again. A pull is made on an event: an item arriving in the queue, an ask, an item asked
+  again or moved to the front, a category resumed, and a try's run ending, and on every pass of the loop.
+- **A try runs on its own seat.** It asks the runner
   (「research runs」, `docs/runner.md`) for a research run at the settings' `road.key`, on the category's
   provider and model (the settings' `road` where it names none), with the question its shape takes (「The
-  questions」), no room and the place's slot and demand, which the run stands on and asks none of its own
-  for (`docs/runner.md`, 「One run, step by step」), keeps the run's id on its items and its run row, and
+  questions」) and no room; the run settles its seat and asks its card as any other run's does, and the daemon
+  hands it nothing to stand on. The try keeps the run's id on its items and its run row, and
   reads the run's row every `poll_seconds` until its `state` is `closed`. A run the deep dive asks tells no
-  room itself. A try that asks no run — one that takes up a document an earlier run filed — gives its
-  place's slot back, cancelled, as it starts.
+  room itself. A try that asks no run — one that takes up a document an earlier run filed — starts nothing of
+  its own at agency and finishes the document it takes up.
 - **An advisory's run is judged against the age floor before its research** (`docs/runner.md`, 「The deep
   dive's page」): the try hands the runner the floor its question names, the run asks one scope turn of the
   advisory's fixed builds, and a run older than the floor closes `skipped` with no shape asked and no
@@ -453,28 +458,28 @@ the one to read.
 - **An interrupted try** is one that ended because something the run needs could not be reached or was
   taken away, not because of what it asked or wrote: the runner refusing the ask 503 (`docs/runner.md`,
   「One run, step by step」), a run that closed `cut` (this unit's stop or restart, or agency failing or no longer
-  holding the run's slot or session, `docs/runner.md`, 「A cut run」), or a try of a watched road whose card
+  holding the run's session, `docs/runner.md`, 「A cut run」), or a try of a watched road whose card
   was taken or no longer stands (「The engine」). It is not counted toward `retries`, and its items go back
   as they stood — `waiting`, or `stuck` — with no retry wait (`retryAt` null), and a pull is made, so the
-  next place let in takes them again, however long that takes. Its error stays
+  next pull takes them again, however long that takes. Its error stays
   on the items and on its try's row, saying what went away and that the try is not counted.
 - **A failed try** is one that ended on its own content: the runner refusing the ask 400, 500 or 502 (an ask
   of the wrong shape, the runner's own failure, agency refusing what was asked), or a closed run with no
   document whose outcome is not `skipped`, its error the run's — the result still short of its shape once
-  asked again whole, or a turn that wrote nothing while its slot stood. It counts toward `retries`: its items wait again with `retryAt`
+  asked again whole, or a turn that wrote nothing while its session stood. It counts toward `retries`: its items wait again with `retryAt`
   `retry_minutes` ahead. A failed try that takes the lead's tries past `retries` puts its items `stuck`
   (「The repair」), and every recipient of the category is told so once.
 - **A brief** gathers every waiting or stuck item of its category whose retry is due into one run, once its category's `gatherMinutes` have passed since the last of its tries that filed its
   document was asked (at once where none has). A try of it that was interrupted or failed has filed nothing,
-  so the gathering stays due: an interrupted one is taken again by the next place let in, as any
+  so the gathering stays due: an interrupted one is taken again by the next pull, as any
   interrupted try is, and a failed one once its retry wait ends, the gathering waiting while any item of it still waits on a
   retry so the items are not split.
 - **A daemon that starts** closes every research run it left open as `cut` (`docs/runner.md`, 「A
-  restart」) and gives back everything `research:places` holds of agency, every place it had asked, let in
-  or waiting, then takes up every try it left `running`: one with a run id is read again, and ends as a
+  restart」), ends every session its store still holds under a run, and gives back every demand its store
+  holds, then takes up every try it left `running`: one with a run id is read again, and ends as a
   cut run's try, interrupted; one without puts its items back as they stood, uncounted. Each item cut so
-  stands `waiting` again, or `stuck` where its tries already passed `retries`, for the places its first
-  pull asks. A page it left
+  stands `waiting` again, or `stuck` where its tries already passed `retries`, for the first
+  pull that has room for it. A page it left
   `finishing`, or with a part pending, is asked again on its retry wait as any pending page is (「The page」).
 - **A filed document's page is finished before it is told** (「The page」): its items are filed `finishing`
   first, the page read from the run's result as the ledger keeps it (`written`, drawn as the runner drew
@@ -514,30 +519,32 @@ the one to read.
 
 - **What is watched** is the settings' `[engine]` (`docs/settings.md`): the arbiter master's address, the
   provider, and each registration on it with the arbiter service its engine is. A master address left
-  empty watches nothing: no demand is asked and every place asks its slot at once.
+  empty watches nothing: no demand is asked, and every run starts its first session as its seats answer.
 - **Every demand this unit's work asks stands in the engine watch's pool, at its rank:** `pool` and `rank` on the
-  master's `POST /demands`, `cardPool` and `cardRank` on agency's slot admissions and session starts.
-- **A place on a watched road asks its card first:** the master's `POST /demands` with `serviceName` the
-  service its road's registration maps to, `count` 1, `workKey` `research:place:<key>` and `ref` naming the
-  place, kept in the store (`docs/store.md`, `demands`). Its slot is asked only once the demand is
-  `granted`, read with `GET /demands/{demandId}` and its answer held open; it waits however long that
-  takes, the hold in `GET /state` saying why. The try the place takes keeps the demand as its own. A demand the master no longer holds is
-  asked again; a master that cannot be reached is asked again on the next pass, and said in the log once
+  master's `POST /demands`, and `cardPool` and `cardRank` on a session's start that names no demand of this
+  unit's — a page check's session and every session of a run standing on no card among them.
+- **A run on a watched road asks its card before its first session:** the master's `POST /demands` with
+  `serviceName` the service its seat's road maps to, `count` 1, `workKey` `research:run:<runId>` and `ref`
+  naming the run, kept in the store (`docs/store.md`, `demands`). The demand is read with
+  `GET /demands/{demandId}`, its answer held open, and a session is started only once it is `granted`; the
+  wait has no clock, the hold in `GET /state` saying why. Where the walk moves the run to a seat of another
+  road, that demand is given back first and the new road's asked. A demand the master no longer holds is
+  asked again; a master that cannot be reached is asked again, and said in the log once
   while the failure stays the same.
-- **The demand is held for the whole run** and handed to it: the run's slot and its sessions stand on it,
-  so agency asks no card of its own for them (「Calls this unit makes」). It is given back with
-  `DELETE /demands/{demandId}` once the run has closed with its document, before the page is finished, or
-  as the try ends where it ends sooner, however it ends; a pass of the loop gives back any demand whose try
-  has ended or whose branch's run has closed. A daemon that starts gives back every
-  demand its store holds, since no run it asked is still under way.
-- **A place whose road has no try due** while it waits for its card gives its demand back and asks no
-  slot; no item was taken for it.
+- **The demand is held for the whole run:** every session of it stands on that one demand, its first answer's,
+  its rounds', its review's and its writer's again, so agency asks no card of its own for them (「Calls this
+  unit makes」). It is given back with `DELETE /demands/{demandId}` as the run's last session ends, before its
+  document is filed, however the run ends; a pass of the loop gives back any demand whose run has closed or no
+  longer stands. A daemon that starts gives back every demand its store holds, since no run it asked is still
+  under way. A branch's own demand, asked within its run's, is given back as the branch ends.
+- **A run that no longer stands gives its demand back:** where it closes while its card is still waiting — a
+  stop, or its own end — the demand is given back and no session is started on it.
 - **A failed try of a watched road is interrupted** where its demand, read as the try fails, names a
   claimant or a lower tier that took its card (`taken`), no longer stands granted, is no longer held by the
   master (404, as after the master's restart), or cannot be read because the master cannot be reached.
   Such a try ends in its state with its `error` saying which, and its items go back as they stood at once,
   the try not counted (「The deep dive」). The words of the failure are not read.
-- **An engine that does not come:** a place still waiting for its card `restore_wait_minutes` after its
+- **An engine that does not come:** a run still waiting for its card `restore_wait_minutes` after its
   demand was asked is told to the owner's private room once (「The notices」, `restore`); it goes on
   waiting.
 
@@ -810,7 +817,9 @@ search runner applies it, and the run writes its document in English, the questi
   `research-report:<itemId>` (a brief's first item), `said` `{"order": "<the notice>"}` and `summary`.
 - **An agent** is told by one run of agency's `worker` role at its repository's checkout, sent on a task of
   its own so the deep dive goes on while the run works. An agent recipient is a repository's worker, named
-  as its repository is, and its checkout is the `path` agency's `GET /repositories/{agentName}` answers.
+  as its repository is, and its checkout is the `path` agency's `GET /repositories/{agentName}` answers. This
+  is the one research work of this unit that asks a slot: the slot is the lock of that one checkout, which
+  keeps a job out of it while the notice is being read, and no place in a role's line for running a model.
   - **The slot:** `POST /slot-requests` with `role` `worker`, `source` `notice`, `owner`
     `research:notice:<itemId>`, `path` the checkout, `placeKey` the agent's name, so the notice's run takes
     the checkout as a job's does, `title` the notice's kind and the agent, and `requestKey`
@@ -842,8 +851,8 @@ search runner applies it, and the run writes its document in English, the questi
   switch shows them. What a worker does with its part is its own rules'; the notice decides nothing for
   it. The category's recipients are told the whole; a repository no stack row names a worker for is heard
   by them alone.
-- **An engine that does not come** is told to the owner's private room alone, once per waiting place, with
-  `restore`, the registration, its service and the minutes waited set in, under the kind
+- **An engine that does not come** is told to the owner's private room alone, once per run waiting for its
+  card, with `restore`, the registration, its service and the minutes waited set in, under the kind
   `research-restore:<registration>`.
 - **A recipient that refuses** is said in the log and kept as a report row in the state `refused`; the
   others are told all the same.
@@ -932,38 +941,47 @@ Each is the documented route of the unit that holds what must reach it; the daem
 of these units, and reads each one's address and token from that unit's own files under the data root's
 `env/`, named by the settings (`docs/settings.md`, 「Peers」).
 
-- **agency:** `POST /slot-requests` with `requestKey`, `owner`, `role` and `source`, and `provider` and
-  `model` together where the slot's road is named — a run's where its ask names a model, a place's its
-  road's, a branch's, a page check's and one a run takes again the run's road — a run's, a place's, a branch's
-  or a page check's slot, or one a run takes again once agency gave its own back under it (`docs/runner.md`, 「A seat
-  taken again」),
-  answered with its `token` and `state` and,
-  once let in, the `provider`, `model` and `effort` it goes out on, or 422 once its key was spent; a notice's
-  slot names `path` and `placeKey` beside them (「The notices」). `PATCH /slot-requests/{token}` naming no state
-  (its place asked for, answered with the request's `state`: asked again while it is `waiting` or `reserved`,
-  let in with `request` once it is `active`, and never asked again once it is `released` or `cancelled`, its
-  `endedBy` and `outcome` saying who gave it back and why) or `finished` with `outcome`, and `cancel` where it
-  never ran, a finish answered `held` false where agency gave the slot back first; this unit binds no slot
-  itself (`docs/runner.md`, 「The slots' children」); an admission of a slot whose place, run or branch holds
-  a card names `demandId`, that card's demand id, the slot standing on it with no card of its own asked. `POST
-  /sessions` with `scope` `role` and `slot`, the token of the active slot the session runs on, and beside them
-  `line`, `systemPrompt`, `labels` and `toolsAllowed` for a run's, a branch's or a page check's, and `demandId`
-  where its run or branch holds a card; never a role, a provider, a model, a folder or `boundMs`, the session
-  running as the slot's role on its road at its path, and agency binding the slot to it where the slot is
-  bound to no session yet. Answered with the session's `id`, `<role>@run:<n>`, or 422 `slot-not-active` or
-  `contradicts-slot`, or 503 `line-not-carried`. `DELETE /slot-requests?owner=`, at the daemon's start, for
-  the daemon's places, `research:places`, and for the owner of each run it closes and of each run or notice
-  its store still holds something under (`research:<run>`, `research:notice:<itemId>`), answered with the counts given back and `sessionsEnded`, the
-  sessions agency ended (`docs/runner.md`, 「A restart」). `POST /sessions/{id}/turns` with `prompt` and the
+- **agency:** `GET /roles/{roleName}`, the configuration of the role a run, a branch or a page check goes out
+  as: its `agents`, each with its `name`, its `provider`, its `model` and whether it is switched on, in the
+  order a run looks for one among them, which is also where an ask naming a model alone reads its provider.
+  Where agency cannot be reached for it, or answers a failure of its own (5xx), the run is refused 503; where
+  it holds no such role, 502 (`docs/runner.md`, 「One run, step by step」). `POST /sessions` with `scope`
+  `role`, `role` the role, and `agent` the seat's agent — or `provider` and `model` together, that road whole,
+  where the seat names no agent — beside `line`, `systemPrompt`, `labels` and `toolsAllowed`, and `demandId`
+  the card's demand where the work holds one; where it holds none, `cardPool` and `cardRank` instead, the
+  engine watch's (`docs/settings.md`, `[engine]`). Such a start names no folder, no `boundMs` and no slot: the
+  session runs as that agent on its road, its effort and its machine read off its row by agency, at the line's
+  own directory, and no turn of it is cut. Answered with the session's `id`, `<role>@run:<n>`; 409
+  `road-closed` where that road cannot carry the line now, the one refusal waited out: the work walks to the
+  next seat of its role, and once every seat is closed it waits — a run until its role is read again and the
+  seats walked, a branch while its run runs, a page's check until its page's next retry wait (`docs/runner.md`,
+  「One run, step by step」, 「Branches」, 「The page check」); 422 `unknown-agent`, `agent-off` or
+  `contradicts-seat`, or 503 `line-not-carried`, where it is refused for another reason, which ends the run or
+  the branch as a refusal and leaves a page's check pending. `POST /sessions/{id}/turns` with `prompt` and the
   turn's own parts (`resume`, `name`, `title`, `chat`, `hearsWords`, `variables`) and `key`, the turn's own,
   under which a send agency did not answer goes again and attaches to the turn standing under it, its road, effort and folder
   the session's, answered once the turn ends with its `answer`, or 409 `session-busy` while an earlier turn of
   the session still runs: `GET /sessions/{id}` is then read every two seconds until its `run` is null, and the
   turn sent again (`docs/runner.md`, 「A turn's send」). `DELETE /sessions/{id}`, the session ended, answered
-  409 while its turn runs. `GET /roles`, the roles a branch role is checked against; `GET /roles/{roleName}`,
-  the `agents` a run naming a model alone reads its provider off, and the `maxConcurrent` a pull reads the
-  search line's role's cap from, the count of its agents that are switched on; `GET /repositories/{repositoryName}`, the
-  checkout a notice to an agent runs at. No call of the slot and session routes carries a clock of this
+  409 while its turn runs. `GET /launch-room`, whether a launch may start now on the machine agency runs jobs
+  on, and every reason it is held — its memory, its load or its disk, the jobs at work, the launcher's own
+  notice: the deep dive's pull reads it before it takes a try, and takes none while it is held
+  (`docs/design.md`, 「A node pulls」). `GET /roles`, the roles a branch role is checked against;
+  `GET /repositories/{repositoryName}`, the checkout a notice to an agent runs at. **A notice's slot** is the
+  one slot this unit asks, the lock of that one checkout (「The notices」): `POST /slot-requests` with
+  `requestKey`, `owner` `research:notice:<itemId>`, `role` `worker`, `source` `notice`, `title`, and `path` the
+  checkout with `placeKey` the agent's name, answered with its `token` and `state` and, once let in, the
+  `provider`, `model` and `effort` it goes out on, or 422 once its key was spent; `PATCH /slot-requests/{token}`
+  naming no state (its place asked for, answered with the request's `state`: asked again while it is `waiting`
+  or `reserved`, let in with `request` once it is `active`, and never asked again once it is `released` or
+  `cancelled`, its `endedBy` and `outcome` saying who gave it back and why) or `finished` with `outcome`, and
+  `cancel` where it never ran, a finish answered `held` false where agency gave the slot back first; this unit
+  binds no slot itself. The notice's own session start names that `slot` beside `scope` `role` and nothing of a
+  road or a folder, and is answered 422 `slot-not-active` or `contradicts-slot`, or 503 `line-not-carried`.
+  `DELETE /slot-requests?owner=research:notice:<itemId>`, at the daemon's start, for the owner of a notice its
+  store still holds something under, answered with the counts given back and `sessionsEnded`, the sessions
+  agency ended (`docs/runner.md`, 「A restart」); what a run left standing is given back by ending each session
+  the store holds under it, never by an owner's release. No call into agency carries a clock of this
   unit's, a turn's send among them: each is waited on until agency answers, however long a card it waits on
   takes and however long the turn writes, and each is asked again, unchanged, while agency does not answer or
   answers 503 `stopping` (`docs/runner.md`, 「Agency away」). The calendar unit, for a topic that names a calendar
@@ -1012,7 +1030,7 @@ of these units, and reads each one's address and token from that unit's own file
   with `readings`, each `text` and `whole`, for every text a model is handed that holds a letter outside the Latin
   script: a run's question as its request is composed, whatever asked it (a room's research, a deep dive's question
   carrying an item's name or a topic's instruction, a references run), and a branch's angle before its card or
-  slot is asked (`docs/runner.md`, 「The request」). A text of Latin letters alone is handed over as written with
+  its seat is asked (`docs/runner.md`, 「The request」). A text of Latin letters alone is handed over as written with
   no call. The call is waited on for at most 120 seconds, since the gate's translator works through a queue, and
   nothing is refused for its language: a reading the gate gives whole goes on in English, one it gives in part
   goes on as given, and with no gate file, no answer within the ceiling, a refusal or an answer that does not read

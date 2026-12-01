@@ -1,7 +1,8 @@
-//! A node pulls (`docs/design.md`, 「A node pulls」) against a stand-in agency whose line lets in no more of a
-//! role's slots than its cap: three queued items under a cap of two run two and leave one waiting, a slot
-//! given back pulls the third, a stopped category's items are taken by no place, a daemon asked to stop asks
-//! no place, and no cap is answered anywhere.
+//! A node pulls (`docs/design.md`, 「A node pulls」) against stand-in agency and arbiter servers: a watched
+//! road starts no more tries at once than its engine's pool may use, and an item waits until one of them ends;
+//! no try is taken while agency holds the machine's launches; a stopped category's items are taken by no try
+//! until it runs again; a daemon asked to stop takes no try; a try is taken on a road of its own asking no
+//! slot; and no cap is answered anywhere.
 
 use crate::support;
 
@@ -56,55 +57,55 @@ fn count(ground: &Ground, state: ItemState) -> usize {
   ground.app.store.queue(None, &[state], None, 100).unwrap().items.len()
 }
 
-/// The places asked of agency, by their request keys.
-fn places(ground: &Ground) -> Vec<Value> {
+/// What the daemon ever asked of agency's slot line.
+fn slots_asked(ground: &Ground) -> Vec<Value> {
   ground
     .asked_path("agency", "POST", "/slot-requests")
     .into_iter()
     .map(|a| a.body)
-    .filter(|b| b["requestKey"].as_str().is_some_and(|key| key.starts_with("research:place:")))
     .collect()
 }
 
 #[tokio::test]
-async fn a_daemon_asked_to_stop_asks_no_place_and_leaves_its_items_waiting() {
+async fn a_daemon_asked_to_stop_takes_no_try_and_leaves_its_items_waiting() {
   let ground = support::ground(|_| {}).await;
   let item = ask(&ground, "it", "a", Shape::Investigation);
   ground.app.stop.ask();
   assert!(tick(&ground.app).await.is_empty());
-  assert!(places(&ground).is_empty(), "no place is asked once a stop is");
-  assert_eq!(ground.app.store.item(item).unwrap().tries, 0);
+  assert_eq!(ground.app.store.item(item).unwrap().tries, 0, "no try is taken once a stop is");
   assert_eq!(state_of(&ground, item), ItemState::Waiting);
 }
 
 #[tokio::test]
-async fn a_watched_road_asks_no_more_places_than_its_pool_may_use() {
+async fn a_watched_road_starts_no_more_tries_than_its_pool_may_use() {
   let ground = support::ground(|_| {}).await;
-  {
-    let mut world = ground.world.lock().unwrap();
-    world.role_cap = 4;
-    world.lining = true;
-    world.held_runs.extend([1, 2]);
-  }
-  file_all(&ground, 1..=2);
+  ground.world.lock().unwrap().held_runs.insert(1);
+  file_all(&ground, 1..=1);
   for name in ["a", "b"] {
     ask(&ground, "it", name, Shape::Investigation);
   }
   let started = tick(&ground.app).await;
-  assert_eq!(started.len(), 1, "one card of the engine, one place, whatever the role's cap");
-  assert_eq!(tick(&ground.app).await.len(), 0, "the place out counts until its try ends");
+  assert_eq!(started.len(), 1, "one card of the engine, one try, whatever the queue holds");
+  assert_eq!(tick(&ground.app).await.len(), 0, "the try out counts until its run ends");
+
+  // The run's end frees the road's standing, and the next pull takes what is left.
   ground.world.lock().unwrap().held_runs.clear();
+  file_all(&ground, 2..=2);
+  for handle in started {
+    handle.await.unwrap();
+  }
+  let more = tick(&ground.app).await;
+  assert_eq!(more.len(), 1, "the standing is free once the run its card stood on has ended");
+  for handle in more {
+    handle.await.unwrap();
+  }
+  until("both items reported", || count(&ground, ItemState::Reported) == 2).await;
 }
 
 #[tokio::test]
-async fn two_places_run_two_items_the_third_waits_and_a_slot_given_back_pulls_it() {
+async fn two_tries_run_two_items_the_third_waits_until_one_of_them_ends() {
   let ground = support::ground(|s| s.engine.cards = 2).await;
-  {
-    let mut world = ground.world.lock().unwrap();
-    world.role_cap = 2;
-    world.lining = true;
-    world.held_runs.extend([1, 2]);
-  }
+  ground.world.lock().unwrap().held_runs.extend([1, 2]);
   file_all(&ground, 1..=3);
   let items: Vec<i64> = ["a", "b", "c"]
     .into_iter()
@@ -113,16 +114,14 @@ async fn two_places_run_two_items_the_third_waits_and_a_slot_given_back_pulls_it
   tokio::spawn(pull::wakes(ground.app.clone()));
 
   let started = tick(&ground.app).await;
-  assert_eq!(started.len(), 2, "one place for each slot the cap leaves");
+  assert_eq!(started.len(), 2, "one try for each card the pool may use");
   until("two items running", || count(&ground, ItemState::Running) == 2).await;
   assert_eq!(count(&ground, ItemState::Waiting), 1, "the third waits in the queue");
   assert_eq!(state_of(&ground, items[2]), ItemState::Waiting);
-  assert_eq!(ground.world.lock().unwrap().slots_held(), 2, "each running item holds a slot");
   assert_eq!(ground.app.store.running_count().unwrap(), 2);
 
-  // A pull while both slots are held asks nothing more.
+  // A pull while both cards are out takes nothing more.
   assert!(tick(&ground.app).await.is_empty());
-  assert_eq!(places(&ground).len(), 2);
   let base = support::serve(research_server::routes::router(ground.app.clone())).await;
   let state: Value = reqwest::Client::new()
     .get(format!("{base}/state"))
@@ -141,49 +140,86 @@ async fn two_places_run_two_items_the_third_waits_and_a_slot_given_back_pulls_it
     .unwrap();
   assert_eq!((it["waitingCount"].as_i64(), it["runningCount"].as_i64()), (Some(1), Some(2)));
 
-  // The first run ends and gives its slot back: the pull it wakes takes the third.
+  // The first run ends, its card given back: the pull it wakes takes the third.
   ground.world.lock().unwrap().held_runs.remove(&1);
   until("the third pulled and reported", || state_of(&ground, items[2]) == ItemState::Reported).await;
   until("the first reported", || state_of(&ground, items[0]) == ItemState::Reported).await;
-  assert_eq!(state_of(&ground, items[1]), ItemState::Running, "the second still holds its slot");
-  assert_eq!(places(&ground).len(), 3);
+  assert_eq!(state_of(&ground, items[1]), ItemState::Running, "the second still stands on its card");
 
   ground.world.lock().unwrap().held_runs.clear();
   for handle in started {
     handle.await.unwrap();
   }
   until("every item reported", || count(&ground, ItemState::Reported) == 3).await;
+  assert!(slots_asked(&ground).is_empty(), "a try is taken and a run started with no slot asked");
 }
 
 #[tokio::test]
-async fn a_stopped_category_s_items_are_taken_by_no_place_until_it_runs_again() {
+async fn no_try_is_taken_while_agency_holds_the_machine_s_launches() {
   let ground = support::ground(|_| {}).await;
-  {
-    let mut world = ground.world.lock().unwrap();
-    world.role_cap = 2;
-    world.lining = true;
+  ground.world.lock().unwrap().launches_held = vec!["the machine is out of room".into()];
+  let item = ask(&ground, "it", "a", Shape::Investigation);
+
+  assert!(tick(&ground.app).await.is_empty(), "a hold stops the pull before it takes a try");
+  assert!(!ground.asked_path("agency", "GET", "/launch-room").is_empty(), "the room was read");
+  let waiting = ground.app.store.item(item).unwrap();
+  assert_eq!((waiting.state, waiting.tries), (ItemState::Waiting, 0), "nothing was taken");
+
+  // The room returning is what the hold waits on: the next pass reads it and takes the try.
+  ground.world.lock().unwrap().launches_held.clear();
+  file_all(&ground, 1..=1);
+  for handle in tick(&ground.app).await {
+    handle.await.unwrap();
   }
+  until("the item reported", || state_of(&ground, item) == ItemState::Reported).await;
+}
+
+/// A road the engine watch does not name is bounded by no count of this unit's, so the machine's room is read
+/// again for each launch of it (`docs/design.md`, 「A node pulls」).
+#[tokio::test]
+async fn an_unwatched_road_reads_the_machine_s_room_again_for_each_launch() {
+  let ground = support::ground(|s| s.engine.models.clear()).await;
+  ground.world.lock().unwrap().held_runs.extend([1, 2]);
+  file_all(&ground, 1..=2);
+  for name in ["a", "b"] {
+    ask(&ground, "it", name, Shape::Investigation);
+  }
+
+  let started = tick(&ground.app).await;
+  assert_eq!(started.len(), 2, "both tries go out, the road standing on no card");
+  let read = ground.asked_path("agency", "GET", "/launch-room").len();
+  assert!(read >= 3, "the room is read for the pass and again for each launch: {read} reads");
+  assert!(ground.app.store.demands().unwrap().is_empty(), "an unwatched road asks no card");
+
+  ground.world.lock().unwrap().held_runs.clear();
+  for handle in started {
+    handle.await.unwrap();
+  }
+  until("both items reported", || count(&ground, ItemState::Reported) == 2).await;
+}
+
+#[tokio::test]
+async fn a_stopped_category_s_items_are_taken_by_no_try_until_it_runs_again() {
+  let ground = support::ground(|_| {}).await;
   file_all(&ground, 1..=2);
   let stopped = ask(&ground, "security", "a", Shape::Advisory);
   let running = ask(&ground, "it", "b", Shape::Investigation);
   ground.app.store.set_running(Some("security"), Running::Stopped).unwrap();
 
   let started = tick(&ground.app).await;
-  assert_eq!(started.len(), 1, "a place for the running category's item alone");
+  assert_eq!(started.len(), 1, "a try for the running category's item alone");
   for handle in started {
     handle.await.unwrap();
   }
   assert_eq!(state_of(&ground, running), ItemState::Reported);
   let waiting = ground.app.store.item(stopped).unwrap();
-  assert_eq!((waiting.state, waiting.tries), (ItemState::Waiting, 0), "no place took it");
-  assert_eq!(places(&ground).len(), 1);
+  assert_eq!((waiting.state, waiting.tries), (ItemState::Waiting, 0), "no try took it");
 
   ground.app.store.set_running(Some("security"), Running::Running).unwrap();
   for handle in tick(&ground.app).await {
     handle.await.unwrap();
   }
-  assert_eq!(places(&ground).len(), 2);
-  assert_eq!(ground.app.store.item(stopped).unwrap().tries, 1, "a place took it once it ran again");
+  assert_eq!(ground.app.store.item(stopped).unwrap().tries, 1, "a try took it once it ran again");
 }
 
 #[tokio::test]

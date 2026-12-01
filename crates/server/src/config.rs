@@ -196,7 +196,7 @@ pub struct Runner {
 }
 
 impl Runner {
-  /// The role a run holds: its own slot's, its branches' and its page check's.
+  /// The role a run goes out as: its own sessions', its branches' and its page check's.
   pub fn role(&self) -> &str {
     &self.search_role
   }

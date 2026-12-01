@@ -1,10 +1,10 @@
 //! The engine a run needs against stand-in agency, artifact, receiver, tool host and arbiter servers
-//! (`docs/api.md`, 「The engine」): a place asks its card before its slot, its slot and its try's sessions
-//! stand on the grant and the demand is given back at the try's end; a place waiting for its card asks no
-//! slot, takes no item and the state says why; what a stopped daemon left held is given back; a branch asks
-//! its own card within its run's; a try failing after its card was taken, or after the master stopped
-//! holding its demand, waits again uncounted; a card that does not come is told to the owner's room once; a
-//! stopped category takes its waiting place's demand back; and no master named asks no demand.
+//! (`docs/api.md`, 「The engine」): a run asks its card before its first session, every session of it stands
+//! on the grant, and the demand is given back as the run ends; a run waiting for its card starts nothing,
+//! takes no item and the state says why; what a stopped daemon left held is given back; a branch asks its own
+//! card within its run's; a try failing after its card was taken, or after the master stopped holding its
+//! demand, waits again uncounted; a card that does not come is told to the owner's room once; a stopped
+//! category takes its waiting run's demand back; and no master named asks no demand.
 
 use crate::support;
 
@@ -89,20 +89,19 @@ fn restore_notices(ground: &Ground) -> Vec<Value> {
 }
 
 #[tokio::test]
-async fn a_place_asks_its_card_first_and_its_try_stands_on_the_grant_and_gives_it_back_at_its_end() {
+async fn a_run_asks_its_card_first_and_its_try_stands_on_the_grant_and_gives_it_back_at_its_end() {
   let ground = support::ground(|_| {}).await;
-  ground.world.lock().unwrap().slot_waits = 1;
   let item = ask(&ground, "a");
   file(&ground, 1, 11);
   settle(&ground).await;
 
   let asked = demands_asked(&ground);
-  assert_eq!(asked.len(), 1, "one demand for the place");
+  assert_eq!(asked.len(), 1, "one demand for the run");
   assert_eq!(
     (asked[0]["serviceName"].as_str(), asked[0]["count"].as_i64()),
     (Some("local-llm"), Some(1))
   );
-  assert!(asked[0]["workKey"].as_str().is_some_and(|key| key.starts_with("research:place:")));
+  assert!(asked[0]["workKey"].as_str().is_some_and(|key| key.starts_with("research:run:")));
   assert!(asked[0].get("within").is_none_or(Value::is_null));
   assert_eq!(asked[0]["pool"], serde_json::json!({ "key": "research", "cards": 1 }));
   assert!(asked[0].get("rank").is_none(), "no rank is named while the setting names none");
@@ -115,9 +114,10 @@ async fn a_place_asks_its_card_first_and_its_try_stands_on_the_grant_and_gives_i
       .unwrap()
   };
   assert!(
-    first("arbiter", "POST", "/demands") < first("agency", "POST", "/slot-requests"),
-    "the card first"
+    first("arbiter", "POST", "/demands") < first("agency", "POST", "/sessions"),
+    "the card before the run's first session"
   );
+  assert!(ground.run_slots().is_empty(), "a run asks no slot");
 
   // The page's review, asked after the run has ended and its card given back, stands on agency's own card.
   let started: Vec<Value> = sessions(&ground)
@@ -128,23 +128,16 @@ async fn a_place_asks_its_card_first_and_its_try_stands_on_the_grant_and_gives_i
   for session in &started {
     assert_eq!(session["demandId"], demand, "{session}");
   }
-  let admissions: Vec<Value> = ground
-    .asked_path("agency", "PATCH", "/slot-requests/slot-1")
-    .into_iter()
-    .map(|a| a.body)
-    .filter(|b| b.get("state").is_none())
-    .collect();
-  assert!(!admissions.is_empty());
-  assert!(admissions.iter().all(|a| a == &json!({"demandId": demand})), "{admissions:?}");
-
   assert_eq!(given_back(&ground), [format!("/demands/{demand}")]);
   assert!(ground.app.store.demands().unwrap().is_empty());
   let reported = ground.app.store.item(item).unwrap();
   assert_eq!((reported.state, reported.tries), (ItemState::Reported, 1));
 }
 
+/// A run whose card the arbiter will not grant starts nothing and the state says why, while the item its try
+/// was taken for stands running (`docs/api.md`, 「The state」, 「The engine」).
 #[tokio::test]
-async fn a_place_waiting_for_its_card_asks_no_slot_takes_no_item_and_the_state_says_why() {
+async fn a_run_waiting_for_its_card_starts_nothing_and_the_state_says_why() {
   let ground = support::ground(|_| {}).await;
   ground.world.lock().unwrap().cards_busy = true;
   let item = ask(&ground, "a");
@@ -152,7 +145,8 @@ async fn a_place_waiting_for_its_card_asks_no_slot_takes_no_item_and_the_state_s
   let carried = tick(&ground.app).await;
   until("the hold", || holds(&ground.app).first().is_some_and(|h| h.demand_id.is_some())).await;
 
-  assert!(ground.run_slots().is_empty(), "no slot while the card waits");
+  assert!(ground.run_slots().is_empty(), "no slot is asked at all");
+  assert!(sessions(&ground).is_empty(), "nothing started while the card waits");
   let base = support::serve(research_server::routes::router(ground.app.clone())).await;
   let state = ResearchClient::new(&base).with_token("test-token").state().await.unwrap();
   assert_eq!(state.holds.len(), 1);
@@ -164,9 +158,9 @@ async fn a_place_waiting_for_its_card_asks_no_slot_takes_no_item_and_the_state_s
       ["economy", "it", "security"].map(String::from).to_vec(),
       "flash-next"
     ),
-    "every running category on the place's road"
+    "every running category on the run's road"
   );
-  assert!(!hold.place.is_empty());
+  assert!(hold.place.starts_with("run:"), "the hold names the run it waits for");
   assert_eq!(
     (hold.service_name.as_str(), hold.demand_id, hold.cause.as_deref(), hold.reported),
     ("local-llm", Some(4001), Some("in-use"), false)
@@ -179,18 +173,18 @@ async fn a_place_waiting_for_its_card_asks_no_slot_takes_no_item_and_the_state_s
   let it = state.categories.iter().find(|c| c.category_name == "it").unwrap();
   assert_eq!(
     (it.waiting_count, it.running_count),
-    (1, 0),
-    "a place waiting for its card holds no item"
+    (0, 1),
+    "the try was taken before the card was asked, so the item it was taken for stands running"
   );
-  assert_eq!(ground.app.store.item(item).unwrap().state, ItemState::Waiting);
-  assert_eq!(ground.app.store.running_count().unwrap(), 0);
+  assert_eq!(ground.app.store.item(item).unwrap().state, ItemState::Running);
+  assert_eq!(ground.app.store.running_count().unwrap(), 1);
 
   ground.world.lock().unwrap().grant_cards();
   for handle in carried {
     handle.await.unwrap();
   }
-  assert!(holds(&ground.app).is_empty());
-  assert_eq!(ground.run_slots().len(), 1);
+  until("the hold let go", || holds(&ground.app).is_empty()).await;
+  assert!(ground.run_slots().is_empty(), "a run asks no slot");
   assert_eq!(demands_asked(&ground).len(), 1, "the same demand waited on");
   assert_eq!(ground.app.store.item(item).unwrap().state, ItemState::Reported);
   assert_eq!(given_back(&ground), ["/demands/4001"]);
@@ -200,8 +194,8 @@ async fn a_place_waiting_for_its_card_asks_no_slot_takes_no_item_and_the_state_s
 async fn demands_a_stopped_daemon_left_held_are_given_back() {
   let ground = support::ground(|_| {}).await;
   let store = &ground.app.store;
-  store.keep_demand(77, Some(3), Some(9), None, "local-llm").unwrap();
-  store.keep_demand(78, None, Some(9), Some(77), "local-llm").unwrap();
+  store.keep_demand(77, Some(9), None, "local-llm").unwrap();
+  store.keep_demand(78, Some(9), Some(77), "local-llm").unwrap();
   assert_eq!(give_back_all(&ground.app).await, 2);
   assert_eq!(given_back(&ground), ["/demands/77", "/demands/78"]);
   assert!(
@@ -209,8 +203,8 @@ async fn demands_a_stopped_daemon_left_held_are_given_back() {
     "a demand the master no longer holds is given back too"
   );
 
-  // A pass of the loop gives back what an ended try left held.
-  store.keep_demand(79, Some(42), None, None, "local-llm").unwrap();
+  // A pass of the loop gives back what a run that no longer stands left held.
+  store.keep_demand(79, Some(42), None, "local-llm").unwrap();
   settle(&ground).await;
   assert_eq!(given_back(&ground).last().map(String::as_str), Some("/demands/79"));
   assert!(store.demands().unwrap().is_empty());
@@ -241,8 +235,7 @@ async fn a_branch_of_a_run_holding_a_card_asks_its_own_within_the_run_s() {
     json!({"run": run, "source": "search", "role": "voyager", "branches": 2, "pages": 8, "branchPages": 4});
   store.keep_research_road(run, "registered", "flash-next", &record).unwrap();
   store.research_running(run).unwrap();
-  store.keep_demand(3000, Some(5), Some(run), None, "local-llm").unwrap();
-  ground.world.lock().unwrap().slot_waits = 1;
+  store.keep_demand(3000, Some(run), None, "local-llm").unwrap();
 
   let end = client
     .branch(&BranchAsk {
@@ -266,14 +259,6 @@ async fn a_branch_of_a_run_holding_a_card_asks_its_own_within_the_run_s() {
   assert_eq!(asked[0]["workKey"], format!("research:{run}:branch:1"));
   let branch = 4001;
   assert_eq!(sessions(&ground)[0]["demandId"], branch);
-  let admitted: Vec<Value> = ground
-    .asked_path("agency", "PATCH", "/slot-requests/slot-1")
-    .into_iter()
-    .map(|a| a.body)
-    .filter(|b| b.get("state").is_none())
-    .collect();
-  assert!(!admitted.is_empty());
-  assert!(admitted.iter().all(|a| a == &json!({"demandId": branch})), "{admitted:?}");
   assert_eq!(given_back(&ground), [format!("/demands/{branch}")], "the branch's own, not the run's");
   assert_eq!(store.demands().unwrap(), [3000]);
   assert_eq!(store.run_demand(run).unwrap(), Some(3000));
@@ -305,7 +290,7 @@ async fn a_branch_s_card_granted_late_still_opens_the_branch() {
     json!({"run": run, "source": "search", "role": "voyager", "branches": 2, "pages": 8, "branchPages": 4});
   store.keep_research_road(run, "registered", "flash-next", &record).unwrap();
   store.research_running(run).unwrap();
-  store.keep_demand(3000, Some(5), Some(run), None, "local-llm").unwrap();
+  store.keep_demand(3000, Some(run), None, "local-llm").unwrap();
   ground.world.lock().unwrap().cards_busy = true;
 
   let asked = tokio::spawn(async move {
@@ -433,17 +418,18 @@ async fn a_card_that_does_not_come_is_told_to_the_owner_s_room_once() {
   assert_eq!(told[0]["said"]["order"], expected.as_str());
   assert!(holds(&ground.app)[0].reported);
   assert!(ground.run_slots().is_empty(), "the demand goes on waiting");
+  assert!(sessions(&ground).is_empty(), "nothing started while the card waits");
 
   ground.world.lock().unwrap().grant_cards();
   for handle in carried {
     handle.await.unwrap();
   }
   assert_eq!(restore_notices(&ground).len(), 1);
-  assert_eq!(ground.run_slots().len(), 1);
+  assert!(!sessions(&ground).is_empty(), "the run went out on its card");
 }
 
 #[tokio::test]
-async fn a_stopped_category_gives_back_the_card_its_waiting_place_asked() {
+async fn a_stopped_category_gives_back_the_card_its_waiting_run_asked() {
   let ground = support::ground(|_| {}).await;
   ground.world.lock().unwrap().cards_busy = true;
   let item = ask(&ground, "a");
@@ -454,7 +440,7 @@ async fn a_stopped_category_gives_back_the_card_its_waiting_place_asked() {
   for handle in carried {
     handle.await.unwrap();
   }
-  assert!(holds(&ground.app).is_empty());
+  until("the hold let go", || holds(&ground.app).is_empty()).await;
   assert_eq!(given_back(&ground), ["/demands/4001"]);
   assert!(ground.app.store.demands().unwrap().is_empty());
   assert!(ground.run_slots().is_empty());

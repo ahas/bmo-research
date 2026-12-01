@@ -1,8 +1,8 @@
-//! The engine a run needs (`docs/api.md`, 「The engine」): a place on a watched road asks the arbiter's
-//! master for one card of its engine's service and waits for the grant with no clock of its own, and the try
-//! it takes holds the card for its run and gives it back as the try ends; a branch of such a run asks its own
-//! within the run's; what the daemon left behind given back; the holds the state answers; the owner's room
-//! told once where a card does not come; and why a failed try was the arbiter's, where it was.
+//! The engine a run needs (`docs/api.md`, 「The engine」): a run going out on a watched road asks the arbiter's
+//! master for one card of its engine's service and waits for the grant with no clock of its own, holds it for
+//! its whole run and gives it back as the run ends; a branch of such a run asks its own within the run's; what
+//! the daemon left behind given back; the holds the state answers; the owner's room told once where a card does
+//! not come; and why a failed try was the arbiter's, where it was.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -25,7 +25,7 @@ const HOLD_OPEN_MS: u64 = 25_000;
 /// `Retry-After` says.
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
 
-/// A place waiting for its card.
+/// A run waiting for its card.
 #[derive(Debug, Clone)]
 struct Waiting {
   road: Road,
@@ -38,19 +38,20 @@ struct Waiting {
   reported: bool,
 }
 
-/// What the engine watch keeps between its readings: each place waiting for its card, by its request key,
-/// and the last failure to reach the master, said once while it stays the same.
+/// What the engine watch keeps between its readings: each run waiting for its card, by its key, and the last
+/// failure to reach the master, said once while it stays the same.
 #[derive(Default)]
 pub struct Waits {
   waiting: Mutex<BTreeMap<String, Waiting>>,
   failure: Mutex<Option<String>>,
-  /// The runs a turn of which ended with its card taken: the evidence stands if its demand is granted again.
-  taken: Mutex<std::collections::BTreeSet<i64>>,
+  /// The runs whose card was taken away while they went on, each with the reason it was: kept for the try's
+  /// end, which is judged on it and cannot read the demand afterwards.
+  taken: Mutex<BTreeMap<i64, String>>,
 }
 
 impl Waits {
-  fn change(&self, place: &str, change: impl FnOnce(&mut Waiting)) {
-    if let Some(waiting) = self.waiting.lock().unwrap().get_mut(place) {
+  fn change(&self, run: &str, change: impl FnOnce(&mut Waiting)) {
+    if let Some(waiting) = self.waiting.lock().unwrap().get_mut(run) {
       change(waiting);
     }
   }
@@ -74,13 +75,28 @@ pub fn watched(app: &App, provider: &str, model: &str) -> Option<Watched> {
   app.settings.engine.model(provider, model).cloned()
 }
 
-/// A place's card, asked of the master and waited on until it is granted, however long that takes: the
-/// demand's id, kept in the store, or none where the place's road had no try due any longer first, its
-/// demand then given back.
-pub async fn card(app: &App, place: &str, road: &Road, model: &Watched) -> Option<i64> {
+/// A run's own card (`docs/design.md`, 「The engine a run needs」): what a run going out on a watched road asks
+/// for itself, waited on until granted however long that takes and given back when the run ends. None where the
+/// road is not one the watch names.
+pub async fn run_card(app: &App, run: i64, road: &Road, model: &Watched) -> Option<i64> {
+  let wanted = || crate::runner::standing(app, run);
+  asked(app, run, road, model, &wanted).await
+}
+
+/// One card asked of the master and waited on until it is granted: the demand kept in the store the while, the
+/// wait told to the owner once past `restore_wait_minutes`, and nothing left held where `wanted` answers that
+/// the work it was asked for no longer stands.
+async fn asked(
+  app: &App,
+  run: i64,
+  road: &Road,
+  model: &Watched,
+  wanted: &(dyn Fn() -> bool + Sync),
+) -> Option<i64> {
+  let (key, words) = (format!("run:{run}"), format!("research run {run}"));
   let since = now_ms();
   app.waits.waiting.lock().unwrap().insert(
-    place.to_owned(),
+    key.to_owned(),
     Waiting {
       road: road.clone(),
       registration: model.registration.clone(),
@@ -95,8 +111,8 @@ pub async fn card(app: &App, place: &str, road: &Road, model: &Watched) -> Optio
   let mut ask = json!({
     "serviceName": model.service,
     "count": 1,
-    "workKey": format!("research:place:{place}"),
-    "ref": format!("research place {place}"),
+    "workKey": format!("research:{key}"),
+    "ref": words,
   });
   ask
     .as_object_mut()
@@ -104,7 +120,7 @@ pub async fn card(app: &App, place: &str, road: &Road, model: &Watched) -> Optio
     .extend(app.settings.engine.demand_terms());
   let mut held: Option<i64> = None;
   let granted = loop {
-    if !pull::wanted(app, road) {
+    if !wanted() {
       if let Some(id) = held {
         give_back(app, id).await;
       }
@@ -131,26 +147,26 @@ pub async fn card(app: &App, place: &str, road: &Road, model: &Watched) -> Optio
     };
     app.waits.reached();
     if held != Some(demand.id) {
-      let _ = app.store.keep_demand(demand.id, None, None, None, &model.service);
+      let _ = app.store.keep_demand(demand.id, Some(run), None, &model.service);
       held = Some(demand.id);
     }
     if demand.granted() {
       break Some(demand.id);
     }
-    waits(app, place, &demand).await;
+    waits(app, &key, &demand).await;
     tokio::time::sleep(LOOK_AGAIN).await;
   };
-  app.waits.waiting.lock().unwrap().remove(place);
+  app.waits.waiting.lock().unwrap().remove(&key);
   granted
 }
 
-/// A waiting place's hold set from its demand's answer, and the owner's room told once where the card has
-/// not come past `restore_wait_minutes`.
-async fn waits(app: &App, place: &str, demand: &Demand) {
+/// A waiting run's hold set from its demand's answer, and the owner's room told once where the card has not
+/// come past `restore_wait_minutes`.
+async fn waits(app: &App, run: &str, demand: &Demand) {
   let reason = demand.reason.clone().unwrap_or_default();
   let due = app.settings.restore_wait_minutes.max(0) * 60_000;
   let mut told = None;
-  app.waits.change(place, |waiting| {
+  app.waits.change(run, |waiting| {
     waiting.demand = Some(demand.id);
     waiting.cause = reason.code.clone();
     waiting.cause_text = reason.text.clone();
@@ -200,13 +216,6 @@ pub async fn give_back(app: &App, id: i64) {
   }
 }
 
-/// The demand a try holds given back, where it holds one.
-pub async fn give_back_try(app: &App, try_id: i64) {
-  if let Ok(Some(id)) = app.store.try_demand(try_id) {
-    give_back(app, id).await;
-  }
-}
-
 /// Every demand the store holds given back, at the daemon's start and at its stop once every run it held open
 /// is closed, when no run it asked is still under way. Answers how many were.
 pub async fn give_back_all(app: &App) -> usize {
@@ -217,22 +226,23 @@ pub async fn give_back_all(app: &App) -> usize {
   held.len()
 }
 
-/// Every demand left behind given back: a try's whose try has ended, a branch's whose run has closed. A
-/// place's that has taken no try is its place's to give back.
+/// Every demand left behind given back: one whose run has closed, or whose run no longer stands.
 pub async fn give_back_left(app: &App) {
   for id in app.store.demands_left().unwrap_or_default() {
     give_back(app, id).await;
   }
 }
 
-/// Why a try that has just failed was the arbiter's, where it was: its demand, read afresh, names who took
-/// its card or no longer stands granted, the master no longer holds it, or the master cannot be reached. A
-/// try holding no demand never is.
-pub async fn evicted(app: &App, try_id: i64) -> Option<String> {
-  if app.waits.taken.lock().unwrap().remove(&try_id) {
-    return Some("the engine's card was taken".into());
+/// Why a try that has just failed was the arbiter's, where it was: the fact kept as the run gave its card
+/// back, or — where the run never paid one back — its demand read afresh, which names who took its card, or no
+/// longer stands granted, or is no longer held. A run standing on no demand, and a try that never reached one,
+/// never are.
+pub async fn evicted(app: &App, run: Option<i64>) -> Option<String> {
+  let run = run?;
+  if let Some(why) = app.waits.taken.lock().unwrap().remove(&run) {
+    return Some(why);
   }
-  let Ok(Some(id)) = app.store.try_demand(try_id) else {
+  let Ok(Some(id)) = app.store.run_demand(run) else {
     return None;
   };
   match app.peers.read_demand(id, 0).await {
@@ -245,7 +255,24 @@ pub async fn evicted(app: &App, try_id: i64) -> Option<String> {
 
 /// The fact that a turn of the run ended with its card taken, kept for the try's end.
 pub fn card_taken(app: &App, run: i64) {
-  app.waits.taken.lock().unwrap().insert(run);
+  taken_away(app, run, "the engine's card was taken");
+}
+
+fn taken_away(app: &App, run: i64, why: &str) {
+  app.waits.taken.lock().unwrap().insert(run, why.to_owned());
+}
+
+/// The run's card read one last time before it is given back: the master cannot be asked for it once it is
+/// back, so where it no longer carries the run the reason is kept here for the try's end (`evicted`).
+pub async fn read_before_giving_back(app: &App, run: i64, demand: i64) {
+  match app.peers.read_demand(demand, 0).await {
+    Ok(Some(demand)) if demand.taken() => taken_away(app, run, "the engine's card was taken"),
+    Ok(Some(_)) => {}
+    Ok(None) => taken_away(app, run, &format!("the arbiter no longer holds the run's demand {demand}")),
+    Err(why) => {
+      taken_away(app, run, &format!("the arbiter could not be asked for the run's demand: {why}"))
+    }
+  }
 }
 
 /// Why a branch got no card.
@@ -313,7 +340,7 @@ pub async fn branch_card(
       }
     };
     if held != Some(demand.id) {
-      let _ = app.store.keep_demand(demand.id, None, Some(run_id), Some(within), &model.service);
+      let _ = app.store.keep_demand(demand.id, Some(run_id), Some(within), &model.service);
       held = Some(demand.id);
     }
     if demand.granted() {
@@ -323,8 +350,8 @@ pub async fn branch_card(
   }
 }
 
-/// The places waiting for their card now, in the order they were asked, each with the running categories on
-/// its road.
+/// The runs waiting for their card now, in the order they were asked, each with the running categories on its
+/// road.
 pub fn holds(app: &App) -> Vec<Hold> {
   let waiting: Vec<(String, Waiting)> = app
     .waits
@@ -332,14 +359,14 @@ pub fn holds(app: &App) -> Vec<Hold> {
     .lock()
     .unwrap()
     .iter()
-    .map(|(place, waiting)| (place.clone(), waiting.clone()))
+    .map(|(run, waiting)| (run.clone(), waiting.clone()))
     .collect();
   let mut holds: Vec<Hold> = waiting
     .into_iter()
-    .map(|(place, waiting)| Hold {
+    .map(|(run, waiting)| Hold {
       reason: HoldReason::WaitingCard,
       category_names: pull::categories_on(app, &waiting.road),
-      place,
+      place: run,
       registration: waiting.registration.clone(),
       service_name: waiting.service.clone(),
       demand_id: waiting.demand,

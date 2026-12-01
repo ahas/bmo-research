@@ -588,7 +588,7 @@ async fn create_research_run(State(app): Shared, headers: HeaderMap, bytes: Byte
   } else {
     crate::runner::Filing::Room
   };
-  match crate::runner::launch(app, ask, filing, None, owner).await {
+  match crate::runner::launch(app, ask, filing, owner).await {
     Ok(run) => (StatusCode::ACCEPTED, Json(run)).into_response(),
     Err(Launch::Ask(why)) => bad(why),
     Err(Launch::Unavailable(why)) => failure(StatusCode::SERVICE_UNAVAILABLE, "unavailable", why),

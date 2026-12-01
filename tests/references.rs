@@ -273,7 +273,11 @@ async fn a_references_run_is_asked_filed_as_a_dossier_and_told_to_no_room() {
     })
     .await
     .unwrap();
-  assert_eq!((asked.key.as_str(), asked.state), ("references", ResearchRunState::Running));
+  assert_eq!(
+    (asked.key.as_str(), asked.state),
+    ("references", ResearchRunState::Waiting),
+    "the ask is answered at once, before a session of it has gone out"
+  );
 
   let run = closed(&ground, 1).await;
   assert_eq!((run.outcome.as_deref(), run.document_id), (Some("answered"), Some(901)));
