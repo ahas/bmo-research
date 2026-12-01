@@ -257,7 +257,7 @@ The runner's ledger (`docs/runner.md`): one row per research run.
 | `record` | The run's research record, the JSON object its sessions carry under `labels.research` |
 | `tells` | 1 where its end is told to its room, 0 for a run the deep dive asked |
 | `turns` | The names of the agency turns it went out under, a JSON list |
-| `written` | The result its writer's turns last wrote — a first answer, a round, a fill, a whole document, a rewrite or a narration. A turn that judges what was written, a scope marker or a review, stands in `turns` and never here. Kept for a cut run's room and for a run that continues from it |
+| `written` | The result its writer's turns last wrote — a first answer, a round, a whole document, a rewrite or a narration, and a fill's answer only where the fill's answer became the result. A turn that judges what was written, a scope marker or a review, and a fill whose answer was not accepted, stand in `turns` and never here. Kept for a cut run's room and for a run that continues from it |
 | `continues` | The run whose result it continues from (`docs/runner.md`, 「A run that continues」), or null |
 | `answered` | The rounds that answered, in the order they were asked, a JSON list |
 | `check_asks` | How many times its page's check has been asked, which numbers that ask's turn (`docs/runner.md`, 「The page check」) |

@@ -250,13 +250,26 @@ link, because those are what the runner, and nothing else, gives a run.
   - every row of its tables whose first cell names no page, a markdown link to the product's own page;
   - no `IMAGE:` line at all.
 - **A result short of any of them is asked to fill them,** in a session of its own started as the run's seat
-  with a page budget of its own, `pages` of `[fill]` in `prompts/runner.toml`, opening no branch: the fill's
-  question with the list of what is unfilled, then the task and the result as a round's prompt is made. The
-  turn's text is read again the same way, and the fill is asked again while it leaves fewer unfilled than the
-  answer before it, at most `rounds` times. A fill that leaves as many or more, or does not answer, stands
-  down and the better of the two answers is the result.
-- **The run's log names what was found unfilled and what stayed** under `fill`, so a result filed with a cell
-  still `unchecked` says it was asked for and why it could not be had.
+  with a page budget of its own, `pages` of `[fill]` in `prompts/runner.toml`, opening no branch and holding
+  the rulebook reader: it read nothing of what the task turn read, and it is held to what the products and
+  pictures rulebooks set. The fill's question with the list of what is unfilled, then the task and the result
+  as a round's prompt is made.
+- **What the answer filled is read off what it was asked, not off how many gaps it counts,** since the answer
+  is held to the result's shape at the same time and may change the products it carries. The turn's text is
+  read again the same way, and a gap of the list still stands where the answer carries the same product row
+  (one whose name the other's name contains) with that cell reading `unchecked` again, or naming no page
+  still. Of what it was asked: what no longer stands is *filled*; what stands is *unfilled*; a gap whose
+  product the answer carries no row of is *left out*, which counts for nothing filled, as leaving a product
+  out is not filling what was asked of it. What the answer leaves that it was never asked about is said
+  beside it and bars nothing, so a fill that brings in a further candidate and marks its unconfirmed cells
+  honestly is not thrown away for it. The answer stands while it fills at least one of what it was asked, and
+  the fill is asked again, of what that answer itself leaves, at most `rounds` times. A fill that fills
+  nothing of what it was asked, that leaves no product entries at all, or that does not answer stands down,
+  and the answer before it is the result.
+- **The run's log names what was found unfilled and what stayed** under `fill`, each round saying how many of
+  what it was asked the answer filled, what stays unfilled, what products it left out and what it leaves that
+  it was not asked about, so a result filed with a cell still `unchecked` says it was asked for and why it
+  could not be had. What the last note lists is what the result that was filed itself leaves.
 
 ## What a turn wrote
 

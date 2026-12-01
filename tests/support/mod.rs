@@ -194,6 +194,9 @@ pub struct World {
   pub review: VecDeque<String>,
   /// What a rewrite turn writes; none writes the run's own result again.
   pub rewrite: Option<String>,
+  /// What each fill turn of a run writes, in the order they are asked; once they run out the writes the run's
+  /// result again, which fills nothing of what it was asked.
+  pub fill: VecDeque<String>,
   /// What a deep dive's page-check turn writes; none writes `PASS`.
   pub check: Option<String>,
   /// While set, a page-check turn writes nothing.
@@ -979,6 +982,10 @@ async fn research_turn(w: &Shared, name: &str) -> Response {
   if name.contains("-rewrite-") {
     let result = world.rewrite.clone().unwrap_or_else(|| result_of(&world, run));
     return axum::Json(json!({"outcome": "answered", "answer": result})).into_response();
+  }
+  if name.contains("-fill-") && world.fill.front().is_some() {
+    let filled = world.fill.pop_front().unwrap_or_default();
+    return axum::Json(json!({"outcome": "answered", "answer": filled})).into_response();
   }
   if world.turns_lost.contains(&run) {
     return (

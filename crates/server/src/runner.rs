@@ -1211,8 +1211,8 @@ impl Seating {
     }
   }
 
-  /// The same standing opening no branch and reading no rulebook, which is what a round, the fill and a
-  /// result asked again whole go out on.
+  /// The same standing opening no branch and reading no rulebook, which is what a round and a result asked
+  /// again whole go out on.
   fn bounded(&self) -> Seating {
     Seating {
       system: self.system.clone(),
@@ -1224,6 +1224,20 @@ impl Seating {
         .cloned()
         .collect(),
     }
+  }
+
+  /// The fill's standing: the rounds', with the fill's own page budget and the rulebook reader kept. The fill
+  /// goes out in a session of its own, which read none of what the task turn read, and it is held to what the
+  /// products and pictures rulebooks set (`docs/runner.md`, 「The fill」).
+  fn filling(&self) -> Seating {
+    let mut filling = self.clone();
+    if let Some(fields) = filling.record.as_object_mut() {
+      fields.insert("pages".into(), json!(words::runner().fill.pages));
+    }
+    if !filling.capabilities.iter().any(|c| c == RULEBOOKS) {
+      filling.capabilities.push(RULEBOOKS.to_owned());
+    }
+    filling
   }
 
   /// A review's standing: the review's instructions, the run's record opening no branch, and the reading
@@ -1597,8 +1611,9 @@ async fn rounds(
 
 /// A search's result checked for what it left unfilled (`docs/runner.md`, 「The fill」): where it carries
 /// product entries and leaves cells `unchecked`, rows without their product's page or no picture, a session of
-/// its own started as the run's seat, with the fill's page budget, is asked to fill them, again while each
-/// answer leaves fewer, at most the fill's rounds; the answer leaving the fewest is the result.
+/// its own started as the run's seat, with the fill's page budget and the rulebook reader, is asked to fill
+/// them. What its answer filled is read off the list it was asked, and the answer stands while it fills at
+/// least one of them; it is then asked again, of what that answer itself leaves, at most the fill's rounds.
 async fn filled(
   app: &App,
   going: &Going,
@@ -1609,23 +1624,20 @@ async fn filled(
   let run = going.run;
   let ask = &words::runner().fill;
   let mut best = result;
-  let mut gaps = crate::fill::gaps(&best);
-  if gaps.is_empty() {
+  let mut asked = crate::fill::Reading::read(&best).gaps().to_vec();
+  if asked.is_empty() {
     return best;
   }
-  let mut filler = rounds.clone();
-  if let Some(fields) = filler.record.as_object_mut() {
-    fields.insert("pages".into(), json!(ask.pages));
-  }
-  for asked in 1..=ask.rounds {
+  let filler = rounds.filling();
+  for times in 1..=ask.rounds {
     note(
       app,
       run,
       "fill",
       &format!(
         "The result leaves {} unfilled, so it is asked to fill them: {}.",
-        gaps.len(),
-        gaps.join("; ")
+        asked.len(),
+        crate::fill::Reading::said(&asked)
       ),
     );
     if let Err(why) = seated(app, going, sitting, &filler, "agency started no session for the fill").await {
@@ -1637,38 +1649,103 @@ async fn filled(
       );
       break;
     }
-    let question = fill(&ask.question, &[("gaps", &gaps.join("; "))]);
+    let question = fill(&ask.question, &[("gaps", &crate::fill::Reading::said(&asked))]);
     let prompt = round_prompt(&question, &going.prompt, &best);
-    let answer =
-      match turn(app, going, sitting, &format!("research-{run}-fill-{asked}"), &prompt, Kept::Result).await
-      {
-        Ok(answer) => answer,
-        Err(why) => {
-          note(app, run, "fill", &format!("The fill did not answer, so the result stands: {why}"));
-          break;
-        }
-      };
-    let left = crate::fill::gaps(&answer);
-    if left.len() >= gaps.len() {
+    let answer = match turn(
+      app,
+      going,
+      sitting,
+      &format!("research-{run}-fill-{times}"),
+      &prompt,
+      Kept::Named,
+    )
+    .await
+    {
+      Ok(answer) => answer,
+      Err(why) => {
+        note(app, run, "fill", &format!("The fill did not answer, so the result stands: {why}"));
+        break;
+      }
+    };
+    let reading = crate::fill::Reading::read(&answer);
+    if !reading.holds_entries() {
       note(
         app,
         run,
         "fill",
-        &format!("The fill left {} unfilled, no fewer, so the answer before it stands.", left.len()),
+        "The fill's answer carries no product entries, so it is no result and the one before it stands.",
       );
       break;
     }
+    let judged = reading.judged(&asked);
+    note(app, run, "fill", &fill_said(&judged, asked.len()));
+    if !judged.improved() {
+      break;
+    }
     best = answer;
-    gaps = left;
-    if gaps.is_empty() {
+    if let Err(why) = app.store.keep_research_written(run, &best) {
+      eprintln!("bmo-research: research {run}'s filled result was not kept: {why}");
+    }
+    asked = reading.gaps().to_vec();
+    if asked.is_empty() {
       note(app, run, "fill", "The fill left nothing unfilled.");
       return best;
     }
   }
-  if !gaps.is_empty() {
-    note(app, run, "fill", &format!("What stays unfilled: {}.", gaps.join("; ")));
+  if !asked.is_empty() {
+    note(
+      app,
+      run,
+      "fill",
+      &format!("What stays unfilled: {}.", crate::fill::Reading::said(&asked)),
+    );
   }
   best
+}
+
+/// What one fill round came to, said for the run's log: the answer against the list it was asked, with what
+/// it left out and what it leaves that it was never asked about (`docs/runner.md`, 「The fill」).
+fn fill_said(judged: &crate::fill::Judged, asked: usize) -> String {
+  let mut said = format!("The fill filled {} of the {} it was asked", judged.filled.len(), asked);
+
+  if judged.unfilled.is_empty() {
+    said.push('.');
+  } else {
+    said.push_str(&format!(
+      "; {} of them {} unfilled: {}.",
+      judged.unfilled.len(),
+      if judged.unfilled.len() == 1 { "stands" } else { "stand" },
+      crate::fill::Reading::said(&judged.unfilled)
+    ));
+  }
+
+  if !judged.left_out.is_empty() {
+    let mut products: Vec<&str> = Vec::new();
+    for gap in &judged.left_out {
+      if !products.contains(&gap.product.as_str()) {
+        products.push(&gap.product);
+      }
+    }
+    said.push_str(&format!(
+      " Its answer carries no row of the {} it was asked about: {}.",
+      products.len(),
+      products.iter().map(|product| format!("{product:?}")).collect::<Vec<_>>().join(", ")
+    ));
+  }
+
+  if !judged.added.is_empty() {
+    said.push_str(&format!(
+      " Its answer leaves {} it was not asked about: {}.",
+      judged.added.len(),
+      crate::fill::Reading::said(&judged.added)
+    ));
+  }
+
+  if !judged.improved() {
+    said.push_str(" It filled nothing of what it was asked, so the answer before it stands.");
+  }
+
+  said
 }
 
 /// A references run's result held to the dossier's shape: where its last fenced block is not the JSON the

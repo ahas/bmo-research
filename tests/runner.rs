@@ -1486,11 +1486,11 @@ async fn a_product_result_left_unfilled_is_asked_to_fill_it_and_a_fill_no_better
     .await
     .unwrap();
 
-  let run = closed_saying(&ground, 1, "fill", "no fewer").await;
+  let run = closed_saying(&ground, 1, "fill", "filled nothing").await;
   assert!(run.turns.iter().any(|turn| turn == "research-1-fill-1"), "{:?}", run.turns);
   assert!(
     !run.turns.iter().any(|turn| turn == "research-1-fill-2"),
-    "a fill no better is not asked again"
+    "a fill that fills nothing of what it was asked is not asked again"
   );
   let log = ground.app.store.research_log(1).unwrap();
   let asked = log.iter().find(|line| line.kind == "fill").unwrap();
@@ -1501,6 +1501,82 @@ async fn a_product_result_left_unfilled_is_asked_to_fill_it_and_a_fill_no_better
     asked.text
   );
   assert_eq!(run.outcome.as_deref(), Some("answered"), "the result before the fill is filed");
+  let fill = log.iter().rev().find(|line| line.text.starts_with("What stays unfilled")).unwrap();
+  assert_eq!(
+    fill.text,
+    "What stays unfilled: the row \"Speaker A\" names no page it is sold on; Price of \"Speaker A\" is \
+     unchecked; no product has a picture.",
+    "the stand-down names what the result that was filed itself leaves"
+  );
+}
+
+#[tokio::test]
+async fn a_fill_that_fills_something_of_what_it_was_asked_becomes_the_result_and_is_asked_again() {
+  let (ground, _base, client) = served().await;
+  let result = format!(
+    "{}\nSECTION: Compared\n| Product | Price |\n|---|---|\n| Speaker A | unchecked |\n\n===ITEM===\nNAME: Speaker A\n",
+    narrated_result(1, "")
+  );
+  ground.world.lock().unwrap().raw.insert(1, result);
+  // The fill links the row it was asked about but settles no price, and brings in a second candidate whose
+  // own price it marks unchecked: as many gaps in all, and a better result.
+  ground.world.lock().unwrap().fill.push_back(format!(
+    "{}\nSECTION: Compared\n| Product | Price |\n|---|---|\n| [Speaker \
+     A](https://shop.example/filled) | unchecked |\n| [Amp \
+     B](https://shop.example/b) | unchecked |\n\n===ITEM===\nNAME: Speaker A\n",
+    narrated_result(1, "")
+  ));
+  client
+    .ask_research(&ResearchRunAsk {
+      key: "search:basic".into(),
+      query: "Which speaker answers fastest?".into(),
+      room_id: Some(5),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+
+  let run = closed_saying(&ground, 1, "fill", "filled 1 of the 3").await;
+  assert!(
+    run.turns.iter().any(|turn| turn == "research-1-fill-2"),
+    "asked again of what its own answer leaves: {:?}",
+    run.turns
+  );
+  let said = ground
+    .app
+    .store
+    .research_log(1)
+    .unwrap()
+    .iter()
+    .filter(|line| line.kind == "fill")
+    .map(|line| line.text.as_str())
+    .collect::<Vec<_>>()
+    .join("\n");
+  assert!(
+    said.contains("carries no row of"),
+    "the second round's answer left out the product it was asked about: {said}"
+  );
+  let filed = ground.run_documents();
+  let body = filed[0]["body"].as_str().unwrap();
+  assert!(
+    body.contains("shop.example/filled"),
+    "the fill's answer is the result that was filed: {body}"
+  );
+  assert!(
+    said.contains("no product has a picture"),
+    "what the fill could not settle is still named: {said}"
+  );
+  let pages = research_server::words::runner().fill.pages;
+  let fill = sessions(&ground)
+    .into_iter()
+    .find(|session| session["labels"]["research"]["pages"] == serde_json::json!(pages))
+    .expect("the fill goes out in a session with the fill's page budget");
+  assert!(
+    fill["toolsAllowed"]
+      .as_array()
+      .is_some_and(|tools| tools.iter().any(|tool| tool == "web.rulebooks")),
+    "the fill reads the rulebooks it is held to: {fill}"
+  );
 }
 
 // The review every research's document passes before it is filed (`docs/runner.md`, 「The review」).

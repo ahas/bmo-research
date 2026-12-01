@@ -63,7 +63,7 @@ tell_after_minutes = 3
 # (docs/runner.md, 「The fill」): the question, `{gaps}` set to the list; the fill's own page budget; and how many
 # times it is asked again while each answer leaves fewer unfilled.
 [fill]
-question = "The result below leaves these unfilled: {gaps}. Fill each one now: search for it and open the page that settles it, the product's own listing first, then a review or a spec sheet. In every table, write each product's name as a markdown link to the page it is sold on. Give every product its pictures as the products rulebook asks, as IMAGE lines with their SOURCE lines, each picture looked at first. Write `unchecked` again only where the page you opened does not say, and name that page. Then write the whole result again from its head, every section in order, with what you filled in place; this turn's text is taken whole as the result."
+question = "The result below leaves these unfilled: {gaps}. Fill each one now: search for it and open the page that settles it, the product's own listing first, then a review or a spec sheet. In every table, write each product's name as a markdown link to the page it is sold on. Give every product its pictures as the rulebooks ask, as IMAGE lines with their SOURCE lines, each picture looked at first. Keep every product the result carries, and keep each row asked about named so it is read as that row, adding to its name what you learn; leave a product out only where you name the page that says it is no longer sold. Write `unchecked` again only where the page you opened does not say, and name that page. Then write the whole result again from its head, every section in order, with what you filled in place; this turn's text is taken whole as the result."
 pages = 8
 rounds = 2
 
