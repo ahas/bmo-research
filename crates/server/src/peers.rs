@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use bmo_research_client::Owner;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::{Semaphore, watch};
@@ -352,6 +353,47 @@ impl Peers {
     })
   }
 
+  /// The platform administrator's account, which the platform's own work names to the artifact service, as
+  /// the receiver answers it (`GET /acting-account` naming no supervisor); a receiver naming none, or not
+  /// answering, is the failure's sentence.
+  pub async fn administrator(&self) -> Result<Owner, String> {
+    let receiver = self.receiver()?;
+    let request = self.request(&receiver, reqwest::Method::GET, "/acting-account");
+    let answer = self.call(&receiver, request, "GET /acting-account").await.map_err(|why| {
+      format!(
+        "no platform administrator was had for the platform's own work, so nothing is filed for it: {why}"
+      )
+    })?;
+    match answer["account"].as_i64().filter(|account| *account > 0) {
+      Some(account) => Ok(Owner::Account(account)),
+      None => Err(format!(
+        "no platform administrator was had for the platform's own work, so nothing is filed for it: the \
+         receiver's GET /acting-account named no account: {answer}"
+      )),
+    }
+  }
+
+  /// The owner the artifact service is called for: `owner` where the work names one, else, for the
+  /// platform's own work, the platform administrator's account.
+  pub async fn acting(&self, owner: Option<Owner>) -> Result<Owner, String> {
+    match owner {
+      Some(owner) => Ok(owner),
+      None => self.administrator().await,
+    }
+  }
+
+  /// A call of the artifact service acting for `owner`, named in its header.
+  fn archive(
+    &self,
+    artifact: &Peer,
+    owner: Owner,
+    method: reqwest::Method,
+    path: &str,
+  ) -> reqwest::RequestBuilder {
+    let (name, value) = owner.header();
+    self.request(artifact, method, path).header(name, value)
+  }
+
   /// A request with no clock of this unit's, waited on until its unit answers or its connection breaks.
   fn request(&self, peer: &Peer, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
     let request = self.http.request(method, format!("{}{path}", peer.address.trim_end_matches('/')));
@@ -662,6 +704,7 @@ impl Peers {
   /// named.
   pub async fn attach(
     &self,
+    owner: Owner,
     document_id: i64,
     name: &str,
     media_type: &str,
@@ -678,37 +721,43 @@ impl Peers {
       body["role"] = json!(role);
     }
     self
-      .artifact_send(reqwest::Method::POST, &format!("/documents/{document_id}/attachments"), &body)
+      .artifact_send(owner, reqwest::Method::POST, &format!("/documents/{document_id}/attachments"), &body)
       .await
       .map(|_| ())
   }
 
   /// A page document's HTML as the archive keeps it.
-  pub async fn kept_page(&self, document_id: i64) -> Result<String, String> {
+  pub async fn kept_page(&self, owner: Owner, document_id: i64) -> Result<String, String> {
     let artifact = self.artifact()?;
     let path = format!("/documents/{document_id}/content");
-    let request = self.request(&artifact, reqwest::Method::GET, &path).query(&[("download", "true")]);
+    let request = self
+      .archive(&artifact, owner, reqwest::Method::GET, &path)
+      .query(&[("download", "true")]);
     let (bytes, _) = self.bytes(&artifact, request, &format!("GET {path}")).await?;
     String::from_utf8(bytes).map_err(|e| format!("the artifact service's page did not read as text: {e}"))
   }
 
   /// A document's labels as the archive keeps them.
-  pub async fn kept_labels(&self, document_id: i64) -> Result<Value, String> {
+  pub async fn kept_labels(&self, owner: Owner, document_id: i64) -> Result<Value, String> {
     let artifact = self.artifact()?;
     let path = format!("/documents/{document_id}");
     let answer = self
-      .call(&artifact, self.request(&artifact, reqwest::Method::GET, &path), &format!("GET {path}"))
+      .call(
+        &artifact,
+        self.archive(&artifact, owner, reqwest::Method::GET, &path),
+        &format!("GET {path}"),
+      )
       .await?;
     Ok(answer["labels"].clone())
   }
 
   /// Whether the archive no longer holds a document: true where `GET /documents/{id}` answers 404, false where
   /// it answers it; any other answer is the failure's sentence.
-  pub async fn document_gone(&self, document_id: i64) -> Result<bool, String> {
+  pub async fn document_gone(&self, owner: Owner, document_id: i64) -> Result<bool, String> {
     let artifact = self.artifact()?;
     let path = format!("/documents/{document_id}");
     let answer = self
-      .request(&artifact, reqwest::Method::GET, &path)
+      .archive(&artifact, owner, reqwest::Method::GET, &path)
       .send()
       .await
       .map_err(|e| format!("{} GET {path}: {e}", artifact.name))?;
@@ -724,13 +773,13 @@ impl Peers {
   }
 
   /// A document's files, in the order the archive keeps them.
-  pub async fn attachments(&self, document_id: i64) -> Result<Vec<Attachment>, String> {
+  pub async fn attachments(&self, owner: Owner, document_id: i64) -> Result<Vec<Attachment>, String> {
     let artifact = self.artifact()?;
     let path = format!("/documents/{document_id}/attachments");
     let answer = self
       .call(
         &artifact,
-        self.request(&artifact, reqwest::Method::GET, &path).query(&[("limit", "1000")]),
+        self.archive(&artifact, owner, reqwest::Method::GET, &path).query(&[("limit", "1000")]),
         &format!("GET {path}"),
       )
       .await?;
@@ -742,27 +791,32 @@ impl Peers {
   /// One file a document keeps, by its number: its bytes and the type the archive serves it as.
   pub async fn attachment_bytes(
     &self,
+    owner: Owner,
     document_id: i64,
     attachment: i64,
   ) -> Result<(Vec<u8>, String), String> {
     let artifact = self.artifact()?;
     let path = format!("/documents/{document_id}/attachments/{attachment}");
     self
-      .bytes(&artifact, self.request(&artifact, reqwest::Method::GET, &path), &format!("GET {path}"))
+      .bytes(
+        &artifact,
+        self.archive(&artifact, owner, reqwest::Method::GET, &path),
+        &format!("GET {path}"),
+      )
       .await
   }
 
   /// Whether a document keeps a file under a name.
-  pub async fn attached(&self, document_id: i64, name: &str) -> Result<bool, String> {
-    Ok(self.attachments(document_id).await?.iter().any(|kept| kept.name == name))
+  pub async fn attached(&self, owner: Owner, document_id: i64, name: &str) -> Result<bool, String> {
+    Ok(self.attachments(owner, document_id).await?.iter().any(|kept| kept.name == name))
   }
 
-  async fn documents(&self, query: &[(&str, &str)]) -> Result<Vec<Document>, String> {
+  async fn documents(&self, owner: Owner, query: &[(&str, &str)]) -> Result<Vec<Document>, String> {
     let artifact = self.artifact()?;
     let answer = self
       .call(
         &artifact,
-        self.request(&artifact, reqwest::Method::GET, "/documents").query(query),
+        self.archive(&artifact, owner, reqwest::Method::GET, "/documents").query(query),
         "GET /documents",
       )
       .await?;
@@ -771,21 +825,21 @@ impl Peers {
     Ok(listed.items)
   }
 
-  /// Whether the archive holds a document saying the name.
-  pub async fn archive_holds(&self, name: &str) -> Result<bool, String> {
+  /// Whether the archive holds a document saying the name, among those `owner` reaches.
+  pub async fn archive_holds(&self, owner: Owner, name: &str) -> Result<bool, String> {
     let phrase: String = name.chars().take(200).collect();
-    Ok(!self.documents(&[("q", phrase.as_str()), ("limit", "1")]).await?.is_empty())
+    Ok(!self.documents(owner, &[("q", phrase.as_str()), ("limit", "1")]).await?.is_empty())
   }
 
   /// The document's live share link, made where none stands.
-  pub async fn share(&self, document_id: i64) -> Result<String, String> {
+  pub async fn share(&self, owner: Owner, document_id: i64) -> Result<String, String> {
     let artifact = self.artifact()?;
     let id = document_id.to_string();
     let standing = self
       .call(
         &artifact,
         self
-          .request(&artifact, reqwest::Method::GET, "/shares")
+          .archive(&artifact, owner, reqwest::Method::GET, "/shares")
           .query(&[("documentId", id.as_str())]),
         "GET /shares",
       )
@@ -799,7 +853,7 @@ impl Peers {
       .call(
         &artifact,
         self
-          .request(&artifact, reqwest::Method::POST, "/shares")
+          .archive(&artifact, owner, reqwest::Method::POST, "/shares")
           .json(&json!({ "documentId": document_id })),
         "POST /shares",
       )
@@ -1006,7 +1060,6 @@ impl Peers {
     self.call(&receiver, request, "POST /instructions").await.map(|_| ())
   }
 
-  /// One call of the artifact service's routes with a JSON body: its answer.
   /// One event written to a calendar of the calendar unit, in the realm named, as this unit acting for the
   /// owner; the same `id` written again is answered as the event stands (`docs/api.md`, 「Calls this unit
   /// makes」).
@@ -1017,15 +1070,19 @@ impl Peers {
     self.call(&calendar, request, &format!("POST {path}")).await
   }
 
+  /// One call of the artifact service's routes with a JSON body, acting for `owner`: its answer.
   pub async fn artifact_send(
     &self,
+    owner: Owner,
     method: reqwest::Method,
     path: &str,
     body: &Value,
   ) -> Result<Value, String> {
     let artifact = self.artifact()?;
     let what = format!("{method} {path}");
-    self.call(&artifact, self.request(&artifact, method, path).json(body), &what).await
+    self
+      .call(&artifact, self.archive(&artifact, owner, method, path).json(body), &what)
+      .await
   }
 }
 

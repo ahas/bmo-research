@@ -1,7 +1,7 @@
 //! The scan (`docs/sources.md`): every source due read, each candidate judged once against the seen rows and
 //! the archive, and each category's free slots filled from what waits unqueued.
 
-use bmo_research_client::{Category, Running, Source};
+use bmo_research_client::{Category, Owner, Running, Source};
 
 use crate::App;
 use crate::store::{Yield, now_ms};
@@ -35,7 +35,8 @@ pub async fn scan(app: &App) -> Result<(), String> {
 }
 
 /// One source read: a failure said once in the log and counted, each new candidate kept as seen, and what the
-/// reading left written on the source.
+/// reading left written on the source. The archive is asked as the platform administrator's account, the scan
+/// being the platform's own work, the account asked of the receiver once a reading.
 pub async fn read_source(app: &App, category: &Category, source: &Source) {
   let candidates = match crate::sources::fetch(app, source).await {
     Ok(c) => c,
@@ -52,6 +53,7 @@ pub async fn read_source(app: &App, category: &Category, source: &Source) {
     taken: 0,
   };
   let mut archive_said = false;
+  let mut administrator: Option<Result<Owner, String>> = None;
   for candidate in candidates {
     match app.store.is_seen(&candidate.key()) {
       Ok(false) => {}
@@ -61,7 +63,15 @@ pub async fn read_source(app: &App, category: &Category, source: &Source) {
         return;
       }
     }
-    match app.peers.archive_holds(&candidate.name).await {
+    let acting = match &administrator {
+      Some(had) => had.clone(),
+      None => administrator.insert(app.peers.administrator().await).clone(),
+    };
+    let held = match acting {
+      Ok(owner) => app.peers.archive_holds(owner, &candidate.name).await,
+      Err(why) => Err(why),
+    };
+    match held {
       Ok(held) => match app.store.keep_seen(&candidate, &category.name, Some(source.id), held) {
         Ok(made) => found.taken += i64::from(made && !held),
         Err(why) => eprintln!("bmo-research: the store: {why}"),

@@ -14,7 +14,7 @@
 
 use crate::support;
 
-use bmo_research_client::{ItemState, NewStackRow, RecipientKind, ResearchRunState, Running, Shape};
+use bmo_research_client::{ItemState, NewStackRow, Owner, RecipientKind, ResearchRunState, Running, Shape};
 use research_server::App;
 use research_server::dive::{
   VOICE_MOST_CHARACTERS, give_owner_room, redraw_filed, speakable, take_up, tick,
@@ -1156,6 +1156,7 @@ async fn a_follow_up_is_asked_and_drawn_with_the_document_it_follows_and_told_na
     )
     .unwrap();
   let asked = Asked {
+    owner: None,
     because: Some(BECAUSE.into()),
     parent: Some(Parent {
       item_id: Some(40),
@@ -1995,6 +1996,37 @@ async fn a_brief_gathers_its_category_s_items_into_one_run_and_keeps_the_figures
   assert_eq!(ground.run_slots().len(), 1);
 }
 
+// A gathering holds the items asked for its first item's owner alone, since its one document is filed for that
+// owner; an item of another owner's waits for a gathering of its own (docs/api.md, 「categories」).
+#[tokio::test]
+async fn a_brief_gathers_the_items_of_its_first_item_s_owner_alone() {
+  let ground = support::ground(|_| {}).await;
+  give_owner_room(&ground.app).await;
+  let store = &ground.app.store;
+  let platform = store
+    .ask("economy", "example.org/e1", "E1", "https://example.org/e1", Shape::Brief)
+    .unwrap();
+  let asked = Asked {
+    owner: Some(Owner::Account(12)),
+    because: None,
+    parent: None,
+  };
+  let owned = store
+    .ask_from("economy", "example.org/e2", "E2", "https://example.org/e2", Shape::Brief, &asked)
+    .unwrap();
+  file(&ground, 1, 300, brief_document());
+
+  settle(&ground).await;
+
+  let query = ground.turns_named("research-1")[0]["prompt"].as_str().unwrap().to_owned();
+  assert!(
+    query.contains("https://example.org/e1") && !query.contains("https://example.org/e2"),
+    "{query}"
+  );
+  assert_eq!(store.item(platform.id).unwrap().state, ItemState::Reported);
+  assert_eq!(store.item(owned.id).unwrap().state, ItemState::Waiting);
+}
+
 /// A brief document holding one figure.
 fn brief_document() -> String {
   let w = &words::document().brief[0];
@@ -2155,6 +2187,7 @@ async fn a_restarted_daemon_cuts_the_runs_it_left_open_and_takes_up_its_tries() 
   let open = |tells: bool, room: Option<i64>| {
     store
       .open_research_run(&NewResearchRun {
+        owner: None,
         key: "search:exhaustive",
         line: "search",
         query: "R1",
@@ -2789,6 +2822,7 @@ async fn a_continuing_run_asks_the_rounds_after_the_last_its_chain_answered() {
   let open = |query: &str| {
     store
       .open_research_run(&NewResearchRun {
+        owner: None,
         key: "search:exhaustive",
         line: "search",
         query,

@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
-use axum::http::{Method, StatusCode, Uri};
+use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use research_server::App;
@@ -20,14 +20,42 @@ use research_server::store::Store;
 use research_server::structure::skeleton;
 use serde_json::{Value, json};
 
-/// One request a stand-in was asked: the unit, the method, the path with its query, and the body.
+/// One request a stand-in was asked: the unit, the method, the path with its query, the body and, for the
+/// archive, the owner its `Owner-Key` or `Owner-Unit` named.
 #[derive(Debug, Clone)]
 pub struct Asked {
   pub unit: &'static str,
   pub method: String,
   pub path: String,
   pub body: Value,
+  pub owner: Named,
 }
+
+/// The owner headers a call of the archive named, each as written.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Named {
+  pub key: Option<String>,
+  pub unit: Option<String>,
+}
+
+impl Named {
+  pub fn account(account: i64) -> Named {
+    Named {
+      key: Some(account.to_string()),
+      unit: None,
+    }
+  }
+
+  pub fn unit(unit: i64) -> Named {
+    Named {
+      key: None,
+      unit: Some(unit.to_string()),
+    }
+  }
+}
+
+/// The account the stand-in receiver names the platform administrator.
+pub const ADMINISTRATOR: i64 = 41;
 
 /// A run's result as the stand-in agency's turns write it, and the document the archive files it as: its id,
 /// its head and the text the archive answers for it.
@@ -128,6 +156,8 @@ pub struct World {
   /// The names the archive already holds.
   pub archived: Vec<String>,
   pub owner_room: i64,
+  /// The account the receiver names the platform administrator; none answers 409 `no-administrator`.
+  pub administrator: Option<i64>,
   pub shares_made: i64,
   /// The statuses the next translation asks are answered with; 200 once these run out.
   pub translation_answers: VecDeque<u16>,
@@ -252,6 +282,7 @@ pub type Shared = Arc<Mutex<World>>;
 pub fn world() -> Shared {
   Arc::new(Mutex::new(World {
     owner_room: 7,
+    administrator: Some(ADMINISTRATOR),
     role_cap: 1,
     next_document: 900,
     next_demand: 4000,
@@ -303,12 +334,42 @@ pub fn spoken(text: &str) -> Vec<u8> {
 }
 
 fn keep(world: &Shared, unit: &'static str, method: &Method, uri: &Uri, body: &Bytes) {
+  keep_named(world, unit, Named::default(), method, uri, body);
+}
+
+// A call of the archive kept with the owner its headers named, answered with the archive's refusal of a call
+// naming no owner (403) or both (400), none where it names one.
+fn keep_owned(
+  world: &Shared,
+  headers: &HeaderMap,
+  method: &Method,
+  uri: &Uri,
+  body: &Bytes,
+) -> Option<Response> {
+  let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_owned);
+  let named = Named {
+    key: header("Owner-Key"),
+    unit: header("Owner-Unit"),
+  };
+  let refusal = match (&named.key, &named.unit) {
+    (None, None) => Some((StatusCode::FORBIDDEN, "forbidden", "the call names no owner")),
+    (Some(_), Some(_)) => Some((StatusCode::BAD_REQUEST, "bad-request", "the call names two owners")),
+    _ => None,
+  };
+  keep_named(world, "artifact", named, method, uri, body);
+  refusal.map(|(status, code, error)| {
+    (status, axum::Json(json!({"code": code, "error": error}))).into_response()
+  })
+}
+
+fn keep_named(world: &Shared, unit: &'static str, owner: Named, method: &Method, uri: &Uri, body: &Bytes) {
   let body = serde_json::from_slice(body).unwrap_or(Value::Null);
   world.lock().unwrap().asked.push(Asked {
     unit,
     method: method.to_string(),
     path: uri.to_string(),
     body,
+    owner,
   });
 }
 
@@ -978,11 +1039,14 @@ pub fn agency(world: Shared) -> Router {
 async fn artifact_documents(
   State(w): State<Shared>,
   Query(q): Query<BTreeMap<String, String>>,
+  headers: HeaderMap,
   method: Method,
   uri: Uri,
   body: Bytes,
 ) -> Response {
-  keep(&w, "artifact", &method, &uri, &body);
+  if let Some(refused) = keep_owned(&w, &headers, &method, &uri, &body) {
+    return refused;
+  }
   let mut world = w.lock().unwrap();
   if method == Method::POST {
     let mut document: Value = serde_json::from_slice(&body).unwrap_or_default();
@@ -1019,11 +1083,14 @@ async fn artifact_documents(
 async fn artifact_content(
   State(w): State<Shared>,
   Path(id): Path<i64>,
+  headers: HeaderMap,
   method: Method,
   uri: Uri,
   body: Bytes,
 ) -> Response {
-  keep(&w, "artifact", &method, &uri, &body);
+  if let Some(refused) = keep_owned(&w, &headers, &method, &uri, &body) {
+    return refused;
+  }
   let world = w.lock().unwrap();
   if let Some(html) = world.kept_pages.get(&id) {
     return ([(axum::http::header::CONTENT_TYPE, "text/html")], html.clone()).into_response();
@@ -1042,11 +1109,14 @@ async fn artifact_content(
 async fn artifact_document(
   State(w): State<Shared>,
   Path(id): Path<i64>,
+  headers: HeaderMap,
   method: Method,
   uri: Uri,
   body: Bytes,
 ) -> Response {
-  keep(&w, "artifact", &method, &uri, &body);
+  if let Some(refused) = keep_owned(&w, &headers, &method, &uri, &body) {
+    return refused;
+  }
   let mut world = w.lock().unwrap();
   if world.gone_documents.contains(&id) {
     return (StatusCode::NOT_FOUND, axum::Json(json!({"code": "not-found", "error": "not found"})))
@@ -1067,12 +1137,15 @@ async fn artifact_document(
 async fn artifact_attach(
   State(w): State<Shared>,
   Path(id): Path<i64>,
+  headers: HeaderMap,
   method: Method,
   uri: Uri,
   body: Bytes,
 ) -> Response {
   use base64::Engine;
-  keep(&w, "artifact", &method, &uri, &body);
+  if let Some(refused) = keep_owned(&w, &headers, &method, &uri, &body) {
+    return refused;
+  }
   let mut world = w.lock().unwrap();
   if method == Method::GET {
     let items: Vec<Value> = world
@@ -1110,11 +1183,14 @@ async fn artifact_attach(
 async fn artifact_attachment(
   State(w): State<Shared>,
   Path((id, attachment)): Path<(i64, i64)>,
+  headers: HeaderMap,
   method: Method,
   uri: Uri,
   body: Bytes,
 ) -> Response {
-  keep(&w, "artifact", &method, &uri, &body);
+  if let Some(refused) = keep_owned(&w, &headers, &method, &uri, &body) {
+    return refused;
+  }
   let world = w.lock().unwrap();
   match world.attachments.iter().find(|kept| kept.document == id && kept.id == attachment) {
     Some(kept) => {
@@ -1126,8 +1202,16 @@ async fn artifact_attachment(
   }
 }
 
-async fn artifact_shares(State(w): State<Shared>, method: Method, uri: Uri, body: Bytes) -> Response {
-  keep(&w, "artifact", &method, &uri, &body);
+async fn artifact_shares(
+  State(w): State<Shared>,
+  headers: HeaderMap,
+  method: Method,
+  uri: Uri,
+  body: Bytes,
+) -> Response {
+  if let Some(refused) = keep_owned(&w, &headers, &method, &uri, &body) {
+    return refused;
+  }
   let mut world = w.lock().unwrap();
   if method == Method::GET {
     let asked = uri
@@ -1179,9 +1263,24 @@ async fn receiver_instruction(State(w): State<Shared>, method: Method, uri: Uri,
   (StatusCode::CREATED, axum::Json(json!({"id": n}))).into_response()
 }
 
+async fn receiver_acting(State(w): State<Shared>, method: Method, uri: Uri, body: Bytes) -> Response {
+  keep(&w, "receiver", &method, &uri, &body);
+  match w.lock().unwrap().administrator {
+    Some(account) => {
+      axum::Json(json!({"supervisor": null, "account": account, "administrator": true})).into_response()
+    }
+    None => (
+      StatusCode::CONFLICT,
+      axum::Json(json!({"code": "no-administrator", "error": "the web unit names no administrator"})),
+    )
+      .into_response(),
+  }
+}
+
 pub fn receiver(world: Shared) -> Router {
   Router::new()
     .route("/owner", get(receiver_owner))
+    .route("/acting-account", get(receiver_acting))
     .route("/instructions", post(receiver_instruction))
     .with_state(world)
 }
@@ -1700,6 +1799,7 @@ pub fn running(ground: &Ground, branches: i64) -> i64 {
   let store = &ground.app.store;
   let run = store
     .open_research_run(&research_server::store::NewResearchRun {
+      owner: None,
       key: "search:thorough",
       line: "search",
       query: "Q",

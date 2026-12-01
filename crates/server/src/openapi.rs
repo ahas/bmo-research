@@ -47,6 +47,27 @@ const fn query(name: &'static str, kind: &'static str, description: &'static str
   }
 }
 
+const fn header(name: &'static str, description: &'static str) -> Param {
+  Param {
+    name,
+    place: "header",
+    kind: "string",
+    description,
+  }
+}
+
+/// The headers naming the owner work is asked for, at most one of them (`docs/api.md`, 「The wire format」).
+const OWNER_HEADERS: [Param; 2] = [
+  header(
+    OWNER_KEY,
+    "the account the work is asked for, its number in decimal; not with Owner-Unit",
+  ),
+  header(
+    OWNER_UNIT,
+    "the organisation unit the work is asked for, its number in decimal; not with Owner-Key",
+  ),
+];
+
 const CATEGORY: Param = path("categoryName", "the category's name");
 const RUN: Param = path("runId", "the research run's id");
 const LIMIT: Param = query("limit", "integer", "50 where none is named, at most 200");
@@ -254,8 +275,8 @@ pub const OPERATIONS: &[Operation] = &[
     path: "/queue",
     id: "createAsk",
     tag: "queue",
-    summary: "Ask for a thing by its name and its maker's address.",
-    params: &[],
+    summary: "Ask for a thing by its name and its maker's address, for the owner its headers name.",
+    params: &OWNER_HEADERS,
     body: Some("Ask"),
     answer: (201, Some("Item")),
     codes: &["bad-request", "not-found", "conflict", "failed"],
@@ -362,8 +383,8 @@ pub const OPERATIONS: &[Operation] = &[
     path: "/research-runs",
     id: "createResearchRun",
     tag: "research runs",
-    summary: "Ask a research: a search at a depth or a browse, answered at once.",
-    params: &[],
+    summary: "Ask a research: a search at a depth or a browse, for the owner its headers name, answered at once.",
+    params: &OWNER_HEADERS,
     body: Some("ResearchRunAsk"),
     answer: (202, Some("ResearchRun")),
     codes: &["bad-request", "unavailable", "failed"],

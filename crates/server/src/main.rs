@@ -186,6 +186,15 @@ fn client() -> Result<(Settings, ResearchClient), String> {
   Ok((settings, client))
 }
 
+/// The owner the environment names as a program acting for someone holds it (`docs/api.md`, 「The command」):
+/// `BMO_OWNER_ACCOUNT`, else `BMO_OWNER_UNIT`, else none, the platform's own.
+fn environment_owner() -> Result<Option<Owner>, String> {
+  let variable = |name: &str| std::env::var(name).ok();
+  let (account, unit) = (variable("BMO_OWNER_ACCOUNT"), variable("BMO_OWNER_UNIT"));
+  Owner::named(account.as_deref(), unit.as_deref())
+    .map_err(|why| format!("BMO_OWNER_ACCOUNT and BMO_OWNER_UNIT do not name one owner: {why}"))
+}
+
 async fn health() -> Result<(), String> {
   let (settings, client) = client()?;
   let health = client.health().await?;
@@ -204,6 +213,7 @@ fn print_json<T: serde::Serialize>(value: &T) -> Result<(), String> {
 
 async fn command(verb: Verb) -> Result<(), String> {
   let (_, client) = client()?;
+  let client = client.for_owner(environment_owner()?);
   match verb {
     Verb::State { json } => {
       let state = client.state().await?;

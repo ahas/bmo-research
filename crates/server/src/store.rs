@@ -7,17 +7,27 @@ use std::sync::{Arc, Mutex};
 
 use bmo_research_client::{
   CalendarTarget, Category, CategoryChange, CategoryShape, CategoryState, DaemonState, Fact, Filter, Item,
-  ItemState, NewCategory, NewSource, NewStackRow, Origin, OriginKind, Page, Recipient, RecipientKind,
-  ResearchLogLine, ResearchRunState, ResearchRunView, Run, Running, Shape, Source, SourceChange, StackRow,
+  ItemState, NewCategory, NewSource, NewStackRow, Origin, OriginKind, Owner, Page, Recipient,
+  RecipientKind, ResearchLogLine, ResearchRunState, ResearchRunView, Run, Running, Shape, Source,
+  SourceChange, StackRow,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::sources::{Candidate, ItemKind};
 use crate::translation::Rendering;
 
-/// The schema's version, kept in the store's own `user_version`: the 1.0.0 baseline's, which `baseline.sql`
-/// makes whole (`docs/store.md`). An install from the last release before 1.0.0 holds this version already.
+/// The 1.0.0 baseline's schema version, kept in the store's own `user_version`, which `baseline.sql` makes
+/// whole (`docs/store.md`). An install from the last release before 1.0.0 holds this version already.
 const BASELINE: i64 = 20;
+
+/// The steps after the baseline, each bringing the store one version up from it: the first keeps the owner an
+/// item and a research run are asked for, every row standing before it the platform's own.
+const STEPS: &[&str] = &["
+  alter table queue add column owner_account integer;
+  alter table queue add column owner_unit integer;
+  alter table research_runs add column owner_account integer;
+  alter table research_runs add column owner_unit integer;
+"];
 
 /// The three categories the unit starts with, registered once as the baseline is laid, so a category taken
 /// away is not brought back.
@@ -46,6 +56,8 @@ pub struct Review {
 pub struct Asked {
   pub because: Option<String>,
   pub parent: Option<Parent>,
+  /// The account or the unit it is asked for; none for the platform's own.
+  pub owner: Option<Owner>,
 }
 
 /// The earlier research a follow-up follows from: its item where one filed it, its document, and that
@@ -60,7 +72,21 @@ pub struct Parent {
 
 /// The schema version this binary holds.
 pub fn schema_version() -> i64 {
-  BASELINE
+  BASELINE + STEPS.len() as i64
+}
+
+/// The owner two columns name, the account's where it is named, else the unit's; none for the platform's own.
+fn owner_of(account: Option<i64>, unit: Option<i64>) -> Option<Owner> {
+  account.map(Owner::Account).or(unit.map(Owner::Unit))
+}
+
+/// The two columns an owner is kept in: its account and its unit, at most one of them named.
+fn owner_columns(owner: Option<Owner>) -> (Option<i64>, Option<i64>) {
+  match owner {
+    Some(Owner::Account(account)) => (Some(account), None),
+    Some(Owner::Unit(unit)) => (None, Some(unit)),
+    None => (None, None),
+  }
 }
 
 pub fn now_ms() -> i64 {
@@ -163,6 +189,8 @@ pub struct NewResearchRun<'a> {
   pub model: &'a str,
   pub branches_allowed: i64,
   pub tells: bool,
+  /// The account or the unit it is asked for; none for the platform's own.
+  pub owner: Option<Owner>,
 }
 
 /// A research run's row, whole (`docs/store.md`, `research_runs`).
@@ -200,6 +228,8 @@ pub struct ResearchRunRow {
   pub narrations: Vec<String>,
   /// What its document still lacks, from its document's page.
   pub pending: Vec<String>,
+  /// The account or the unit it is asked for; none for the platform's own.
+  pub owner: Option<Owner>,
 }
 
 impl ResearchRunRow {
@@ -241,7 +271,8 @@ const RESEARCH_RUN_COLUMNS: &str = "id, key, line, query, asker, options, room_i
   outcome, error, started_at, finished_at, branches_allowed, branches, record, tells, turns, written,
   document_id, title, description, link, continues, answered,
   coalesce((select pages.narrations from pages where pages.document_id = research_runs.document_id), '[]'),
-  coalesce((select pages.pending from pages where pages.document_id = research_runs.document_id), '[]')";
+  coalesce((select pages.pending from pages where pages.document_id = research_runs.document_id), '[]'),
+  owner_account, owner_unit";
 
 /// The shape an item of a category is asked in: the category's, and in a `manual-or-investigation`
 /// category the one its item kind takes.
@@ -736,7 +767,15 @@ impl Store {
   /// name where it has none) and live link; a named document's from the item that filed it, else from the
   /// research run that filed it, else its number alone. An item that does not stand, or has filed no document
   /// yet, is refused.
-  pub fn parent(&self, item: Option<i64>, document: Option<i64>) -> Result<Parent, Refusal> {
+  /// The earlier work a follow-up of `owner`'s follows, by its item or its document. Work another owner asked for
+  /// is refused as one that does not stand, so a follow-up never carries another owner's document or link.
+  pub fn parent(
+    &self,
+    item: Option<i64>,
+    document: Option<i64>,
+    owner: Option<Owner>,
+  ) -> Result<Parent, Refusal> {
+    let theirs = |what: String| Refusal::NotFound(format!("no {what} of this owner's"));
     let of_item = |item: Item| Parent {
       item_id: Some(item.id),
       document_id: item.document_id,
@@ -745,6 +784,9 @@ impl Store {
     };
     if let Some(id) = item {
       let item = self.item(id)?;
+      if self.item_owner(id).map_err(Refusal::Failed)? != owner {
+        return Err(theirs(format!("item {id}")));
+      }
       if item.document_id.is_none() {
         return Err(Refusal::Conflict(format!("item {id} has filed no document yet")));
       }
@@ -762,17 +804,30 @@ impl Store {
       )
       .optional()?;
     if let Some(id) = filer {
+      if self.item_owner(id).map_err(Refusal::Failed)? != owner {
+        return Err(theirs(format!("document {document}")));
+      }
       return Ok(of_item(self.item(id)?));
     }
-    let run: Option<(Option<String>, Option<String>)> = self
+    type RunRow = (Option<String>, Option<String>, Option<i64>, Option<i64>);
+    let run: Option<RunRow> = self
       .lock()
       .query_row(
-        "select title, link from research_runs where document_id = ?1 order by id desc limit 1",
+        "select title, link, owner_account, owner_unit from research_runs where document_id = ?1
+         order by id desc limit 1",
         params![document],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
       )
       .optional()?;
-    let (title, share_url) = run.unwrap_or_default();
+    let (title, share_url) = match run {
+      Some((title, link, account, unit)) => {
+        if owner_of(account, unit) != owner {
+          return Err(theirs(format!("document {document}")));
+        }
+        (title, link)
+      }
+      None => Default::default(),
+    };
     Ok(Parent {
       item_id: None,
       document_id: Some(document),
@@ -795,6 +850,7 @@ impl Store {
     let now = now_ms();
     let parent = asked.parent.clone().unwrap_or_default();
     let origin = if asked.parent.is_some() { OriginKind::FollowUp } else { OriginKind::Asked };
+    let (owner_account, owner_unit) = owner_columns(asked.owner);
     let mut conn = self.lock();
     let tx = conn.transaction()?;
     let standing: Option<i64> = tx
@@ -810,8 +866,8 @@ impl Store {
     tx.execute(
       "insert into queue (category, key, name, address, kind, shape, asked, priority, state, found_at,
          created_at, changed_at, origin, because, parent_item_id, parent_document_id, parent_title,
-         parent_share_url)
-       values (?1, ?2, ?3, ?4, 'asked', ?5, 1, 1, 'waiting', ?6, ?6, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+         parent_share_url, owner_account, owner_unit)
+       values (?1, ?2, ?3, ?4, 'asked', ?5, 1, 1, 'waiting', ?6, ?6, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
       params![
         category,
         key,
@@ -824,7 +880,9 @@ impl Store {
         parent.item_id,
         parent.document_id,
         parent.title,
-        parent.share_url
+        parent.share_url,
+        owner_account,
+        owner_unit
       ],
     )?;
     let id = tx.last_insert_rowid();
@@ -1878,12 +1936,13 @@ impl Store {
 
   /// A research run opened, waiting for its slot, with the record its sessions carry: its id.
   pub fn open_research_run(&self, new: &NewResearchRun<'_>) -> Result<i64, String> {
+    let (owner_account, owner_unit) = owner_columns(new.owner);
     let conn = self.lock();
     conn
       .execute(
         "insert into research_runs (key, line, query, asker, options, room_id, provider, model, state,
-           started_at, branches_allowed, record, tells)
-         values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'waiting', ?9, ?10, '{}', ?11)",
+           started_at, branches_allowed, record, tells, owner_account, owner_unit)
+         values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'waiting', ?9, ?10, '{}', ?11, ?12, ?13)",
         params![
           new.key,
           new.line,
@@ -1895,7 +1954,9 @@ impl Store {
           new.model,
           now_ms(),
           new.branches_allowed,
-          new.tells
+          new.tells,
+          owner_account,
+          owner_unit
         ],
       )
       .map_err(|e| e.to_string())?;
@@ -1918,6 +1979,19 @@ impl Store {
       )
       .map_err(|e| e.to_string())?;
     Ok(())
+  }
+
+  /// The account or the unit an item was asked for; none for the platform's own.
+  pub fn item_owner(&self, id: i64) -> Result<Option<Owner>, String> {
+    let columns = self
+      .lock()
+      .query_row("select owner_account, owner_unit from queue where id = ?1", params![id], |r| {
+        Ok((r.get(0)?, r.get(1)?))
+      })
+      .optional()
+      .map_err(|e| e.to_string())?;
+    let (account, unit) = columns.ok_or_else(|| format!("no item {id}"))?;
+    Ok(owner_of(account, unit))
   }
 
   pub fn research_run(&self, id: i64) -> Result<ResearchRunRow, Refusal> {
@@ -2337,6 +2411,7 @@ fn read_research_run(r: &rusqlite::Row<'_>) -> rusqlite::Result<ResearchRunRow> 
     answered: serde_json::from_str(&r.get::<_, String>(25)?).unwrap_or_default(),
     narrations: serde_json::from_str(&r.get::<_, String>(26)?).unwrap_or_default(),
     pending: serde_json::from_str(&r.get::<_, String>(27)?).unwrap_or_default(),
+    owner: owner_of(r.get(28)?, r.get(29)?),
   })
 }
 
@@ -2392,9 +2467,10 @@ fn wait_for_the_lock(_asked: i32) -> bool {
   true
 }
 
-/// A store with no schema laid with the 1.0.0 baseline and its seed in one transaction; a store at the
-/// baseline's version read as it stands; one of an older version, from a release before 1.0.0 short of its
-/// last, refused, and a newer one too.
+/// A store with no schema laid with the 1.0.0 baseline and its seed in one transaction, then brought up by
+/// each step after it, each in a transaction of its own; a store at or past the baseline's version brought
+/// up by the steps it has not taken; one of an older version, from a release before 1.0.0 short of its last,
+/// refused, and one newer than this binary too.
 fn migrate(conn: &Connection) -> Result<(), String> {
   let version: i64 = conn.query_row("pragma user_version", [], |r| r.get(0)).map_err(|e| e.to_string())?;
   if version == 0 {
@@ -2411,8 +2487,22 @@ fn migrate(conn: &Connection) -> Result<(), String> {
       "the store is at schema version {version}, from a release before 1.0.0 short of its last; that release \
        brings it to version {BASELINE} first"
     ));
-  } else if version > BASELINE {
-    return Err(format!("the store is at schema version {version}, newer than this binary's {BASELINE}"));
+  } else if version > schema_version() {
+    return Err(format!(
+      "the store is at schema version {version}, newer than this binary's {}",
+      schema_version()
+    ));
+  }
+  let taken: i64 = conn.query_row("pragma user_version", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+  for (at, step) in STEPS.iter().enumerate().skip((taken - BASELINE) as usize) {
+    let to = BASELINE + at as i64 + 1;
+    let stepped = || -> rusqlite::Result<()> {
+      let unit = conn.unchecked_transaction()?;
+      unit.execute_batch(step)?;
+      unit.pragma_update(None, "user_version", to)?;
+      unit.commit()
+    };
+    stepped().map_err(|e| format!("the schema's step to version {to}: {e}"))?;
   }
   Ok(())
 }

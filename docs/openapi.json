@@ -2774,6 +2774,26 @@
       },
       "post": {
         "operationId": "createAsk",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Owner-Key",
+            "required": false,
+            "schema": {
+              "description": "the account the work is asked for, its number in decimal; not with Owner-Unit",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Owner-Unit",
+            "required": false,
+            "schema": {
+              "description": "the organisation unit the work is asked for, its number in decimal; not with Owner-Key",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -2811,7 +2831,7 @@
             "$ref": "#/components/responses/Failed"
           }
         },
-        "summary": "Ask for a thing by its name and its maker's address.",
+        "summary": "Ask for a thing by its name and its maker's address, for the owner its headers name.",
         "tags": [
           "queue"
         ],
@@ -2939,6 +2959,26 @@
     "/research-runs": {
       "post": {
         "operationId": "createResearchRun",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Owner-Key",
+            "required": false,
+            "schema": {
+              "description": "the account the work is asked for, its number in decimal; not with Owner-Unit",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Owner-Unit",
+            "required": false,
+            "schema": {
+              "description": "the organisation unit the work is asked for, its number in decimal; not with Owner-Key",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -2973,7 +3013,7 @@
             "$ref": "#/components/responses/Unavailable"
           }
         },
-        "summary": "Ask a research: a search at a depth or a browse, answered at once.",
+        "summary": "Ask a research: a search at a depth or a browse, for the owner its headers name, answered at once.",
         "tags": [
           "research runs"
         ],

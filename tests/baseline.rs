@@ -1,6 +1,6 @@
 //! The schema's starting point (`docs/store.md`): a store with no schema takes the 1.0.0 baseline whole with
-//! its three first categories, an install from the last release before 1.0.0 is read as it stands, and one of
-//! an older version is refused.
+//! its three first categories and the steps after it, an install from the last release before 1.0.0 takes
+//! those steps with what it holds kept, and one of an older version is refused.
 
 use std::path::Path;
 
@@ -38,18 +38,27 @@ fn installed(dir: &Path, version: i64) {
     .unwrap();
 }
 
+// The columns a table of the store at `path` holds.
+fn columns(path: &Path, table: &str) -> Vec<String> {
+  let conn = rusqlite::Connection::open(path).unwrap();
+  let mut statement = conn.prepare(&format!("select name from pragma_table_info('{table}')")).unwrap();
+  statement.query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+}
+
 #[test]
 fn a_store_with_no_schema_takes_the_baseline_whole_with_its_first_categories() {
   let dir = support::scratch().join("research");
   drop(Store::open(&dir).unwrap());
-  let laid = support::scratch().join("laid.db");
-  rusqlite::Connection::open(&laid)
-    .unwrap()
-    .execute_batch(&format!("{BASELINE} pragma user_version = 20;"))
-    .unwrap();
+  let install = support::scratch().join("install");
+  installed(&install, 20);
+  drop(Store::open(&install).unwrap());
 
-  assert_eq!(shape(&dir.join("research.db")), shape(&laid));
-  assert_eq!(schema_version(), 20);
+  assert_eq!(schema_version(), 21);
+  assert_eq!(shape(&dir.join("research.db")), shape(&install.join("research.db")));
+  for table in ["queue", "research_runs"] {
+    let held = columns(&dir.join("research.db"), table);
+    assert!(held.ends_with(&["owner_account".into(), "owner_unit".into()]), "{table}: {held:?}");
+  }
   let conn = rusqlite::Connection::open(dir.join("research.db")).unwrap();
   let names: String = conn
     .query_row(
@@ -62,18 +71,24 @@ fn a_store_with_no_schema_takes_the_baseline_whole_with_its_first_categories() {
 }
 
 #[test]
-fn an_install_at_the_last_release_before_the_baseline_is_read_as_it_stands() {
+fn an_install_at_the_last_release_before_the_baseline_takes_the_steps_after_it_once() {
   let dir = support::scratch().join("research");
   installed(&dir, 20);
   let path = dir.join("research.db");
-  let before = shape(&path);
+  drop(Store::open(&dir).unwrap());
+  let stepped = shape(&path);
 
   for _ in 0..2 {
     let store = Store::open(&dir).unwrap();
-    assert_eq!(store.version().unwrap(), 20);
+    assert_eq!(store.version().unwrap(), 21);
     assert!(store.categories().unwrap().is_empty(), "no category is seeded into an install");
+    assert_eq!(
+      store.item_owner(1).unwrap(),
+      None,
+      "an item standing before the step is the platform's own"
+    );
     drop(store);
-    assert_eq!(shape(&path), before);
+    assert_eq!(shape(&path), stepped);
     let names: String = rusqlite::Connection::open(&path)
       .unwrap()
       .query_row("select group_concat(name) from queue", [], |r| r.get(0))

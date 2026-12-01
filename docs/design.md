@@ -38,10 +38,13 @@ research feature; agency supplies it slots and sessions and nothing more.
   - artifact, to file a run's document, draw a deep dive's page again and keep a document's narration beside it
     (`POST /documents`, `PATCH /documents/{id}`, `POST /documents/{id}/attachments`, `POST /shares`), and to
     read a filed page as it keeps it, so a page drawn otherwise now is set again
-    (`GET /documents/{id}/content`);
+    (`GET /documents/{id}/content`), each call naming the account or the organisation unit the work was asked
+    for, and the platform administrator's for the platform's own work (`docs/api.md`, 「Calls this unit
+    makes」);
   - the voice unit, to speak a document's narration, a deep dive's page's and a room's research's alike
     (`POST /syntheses`);
-  - the receiver, to tell a room (`POST /instructions`) and to learn the owner's private room (`GET /owner`);
+  - the receiver, to tell a room (`POST /instructions`), to learn the owner's private room (`GET /owner`) and
+    the platform administrator's account (`GET /acting-account`);
   - the arbiter's master, to ask for the engine each run needs and to read why it waits (「The engine a run
     needs」).
   - the job service, for one item alone: the repair of an item stuck past its retries, filed for the repair worker

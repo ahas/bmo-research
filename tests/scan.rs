@@ -67,11 +67,12 @@ async fn a_scan_reads_every_kind_and_queues_what_is_new() {
   );
   assert!(asked.iter().any(|a| a.path == "/feed.xml"));
 
-  let archive: Vec<String> = ground
-    .asked_path("artifact", "GET", "/documents")
-    .iter()
-    .map(|a| a.path.clone())
-    .collect();
+  let archived = ground.asked_path("artifact", "GET", "/documents");
+  assert!(
+    archived.iter().all(|a| a.owner == support::Named::account(support::ADMINISTRATOR)),
+    "the scan is the platform's own work, asked as its administrator"
+  );
+  let archive: Vec<String> = archived.iter().map(|a| a.path.clone()).collect();
   assert!(archive.iter().all(|p| p.contains("limit=1") && p.contains("q=")), "{archive:?}");
 
   let it = store.queue(Some("it"), &[ItemState::Waiting], None, 50).unwrap().items;

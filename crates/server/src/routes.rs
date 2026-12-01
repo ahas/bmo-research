@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
@@ -73,6 +73,16 @@ pub fn failure(status: StatusCode, code: &str, error: impl Into<String>) -> Resp
     }),
   )
     .into_response()
+}
+
+/// The owner a call's `Owner-Key` or `Owner-Unit` names (`docs/api.md`, 「The wire format」): none where it
+/// names neither; refused where it names both, or one that is no positive whole number.
+fn owner(headers: &HeaderMap) -> Result<Option<Owner>, String> {
+  let named = |name: &str| match headers.get(name) {
+    None => Ok(None),
+    Some(value) => value.to_str().map(Some).map_err(|_| format!("{name} is not readable text")),
+  };
+  Owner::named(named(OWNER_KEY)?, named(OWNER_UNIT)?)
 }
 
 fn bad(why: impl Into<String>) -> Response {
@@ -434,10 +444,10 @@ async fn list_queue(State(app): Shared, Query(q): Queries) -> Response {
   listed(app.store.queue(q.get("categoryName").map(String::as_str), &states, after, limit))
 }
 
-async fn create_ask(State(app): Shared, bytes: Bytes) -> Response {
-  let ask: Ask = match body(&bytes) {
-    Ok(a) => a,
-    Err(r) => return bad(r),
+async fn create_ask(State(app): Shared, headers: HeaderMap, bytes: Bytes) -> Response {
+  let (ask, owner) = match (body::<Ask>(&bytes), owner(&headers)) {
+    (Ok(a), Ok(o)) => (a, o),
+    (Err(r), _) | (_, Err(r)) => return bad(r),
   };
   let (name, address) = (ask.name.trim(), ask.address.trim());
   if name.is_empty() || address.is_empty() {
@@ -456,7 +466,7 @@ async fn create_ask(State(app): Shared, bytes: Bytes) -> Response {
   };
   let parent = match (ask.follows_item_id, ask.follows_document_id) {
     (None, None) => None,
-    (item, document) => match app.store.parent(item, document) {
+    (item, document) => match app.store.parent(item, document, owner) {
       Ok(parent) if document.is_some() && item.is_some() && parent.document_id != document => {
         return bad(format!(
           "item {} filed no document {}",
@@ -471,6 +481,7 @@ async fn create_ask(State(app): Shared, bytes: Bytes) -> Response {
   let asked = Asked {
     because: ask.because.as_deref().map(str::trim).filter(|b| !b.is_empty()).map(str::to_owned),
     parent,
+    owner,
   };
   let made = app.store.ask_from(&category.name, &address_key(address), name, address, shape, &asked);
   app.places.wake();
@@ -567,17 +578,17 @@ async fn list_facts(State(app): Shared, Query(q): Queries) -> Response {
 
 // research runs
 
-async fn create_research_run(State(app): Shared, bytes: Bytes) -> Response {
-  let ask: ResearchRunAsk = match body(&bytes) {
-    Ok(a) => a,
-    Err(r) => return bad(r),
+async fn create_research_run(State(app): Shared, headers: HeaderMap, bytes: Bytes) -> Response {
+  let (ask, owner) = match (body::<ResearchRunAsk>(&bytes), owner(&headers)) {
+    (Ok(a), Ok(o)) => (a, o),
+    (Err(r), _) | (_, Err(r)) => return bad(r),
   };
   let filing = if ask.key == crate::references::KEY {
     crate::runner::Filing::References
   } else {
     crate::runner::Filing::Room
   };
-  match crate::runner::launch(app, ask, filing, None).await {
+  match crate::runner::launch(app, ask, filing, None, owner).await {
     Ok(run) => (StatusCode::ACCEPTED, Json(run)).into_response(),
     Err(Launch::Ask(why)) => bad(why),
     Err(Launch::Unavailable(why)) => failure(StatusCode::SERVICE_UNAVAILABLE, "unavailable", why),

@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use bmo_research_client::ResearchRunAsk;
+use bmo_research_client::{Owner, ResearchRunAsk};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use url::Url;
@@ -493,9 +493,11 @@ fn cell(text: &str) -> String {
 
 /// A dossier filed in the artifact service for the drawing service: kind `search`, the labels the design
 /// names and the research labels, the body the design's sections, and its last fenced block the candidate
-/// JSON. No room is told, no picture is attached, and the share link is opened but not required.
+/// JSON, filed for `owner`, the run's. No room is told, no picture is attached, and the share link is opened
+/// but not required.
 pub async fn file(
   app: &App,
+  owner: Owner,
   run: i64,
   ask: &ResearchRunAsk,
   reference: &ReferenceAsk,
@@ -522,9 +524,9 @@ pub async fn file(
       "paint.schema": SCHEMA,
     },
   });
-  let filed = app.peers.artifact_send(reqwest::Method::POST, "/documents", &filing).await?;
+  let filed = app.peers.artifact_send(owner, reqwest::Method::POST, "/documents", &filing).await?;
   let id = filed["id"].as_i64().ok_or("the artifact service named no document for the dossier")?;
-  let link = app.peers.share(id).await.unwrap_or_default();
+  let link = app.peers.share(owner, id).await.unwrap_or_default();
   Ok(RunDocument {
     id,
     title,

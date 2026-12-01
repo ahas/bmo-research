@@ -14,6 +14,53 @@ pub struct Failure {
   pub error: String,
 }
 
+/// The header naming the account a call acts for, its number in decimal.
+pub const OWNER_KEY: &str = "Owner-Key";
+
+/// The header naming the organisation unit a call acts for, its number in decimal.
+pub const OWNER_UNIT: &str = "Owner-Unit";
+
+/// Whom work is asked for (`docs/api.md`, 「The wire format」): an account or an organisation unit, each by
+/// its number. Work naming neither is the platform's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Owner {
+  Account(i64),
+  Unit(i64),
+}
+
+impl Owner {
+  /// The header the owner is named in and its value.
+  pub fn header(&self) -> (&'static str, String) {
+    match self {
+      Owner::Account(account) => (OWNER_KEY, account.to_string()),
+      Owner::Unit(unit) => (OWNER_UNIT, unit.to_string()),
+    }
+  }
+
+  /// The owner an account and a unit, as written, name: none where neither is written, an empty one counted
+  /// as unwritten; refused where both are, or where one is no positive whole number.
+  pub fn named(account: Option<&str>, unit: Option<&str>) -> Result<Option<Owner>, String> {
+    match (written(account), written(unit)) {
+      (None, None) => Ok(None),
+      (Some(_), Some(_)) => Err(format!("{OWNER_KEY} and {OWNER_UNIT} are both named; a call names one")),
+      (Some(account), None) => number(OWNER_KEY, account).map(|n| Some(Owner::Account(n))),
+      (None, Some(unit)) => number(OWNER_UNIT, unit).map(|n| Some(Owner::Unit(n))),
+    }
+  }
+}
+
+fn written(value: Option<&str>) -> Option<&str> {
+  value.map(str::trim).filter(|value| !value.is_empty())
+}
+
+fn number(name: &str, value: &str) -> Result<i64, String> {
+  value
+    .parse::<i64>()
+    .ok()
+    .filter(|n| *n > 0)
+    .ok_or_else(|| format!("{name} {value} is no positive whole number"))
+}
+
 /// The daemon's readiness and version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Health {
@@ -899,6 +946,7 @@ pub struct ResearchClient {
   base: String,
   http: reqwest::Client,
   token: Option<String>,
+  owner: Option<Owner>,
 }
 
 impl ResearchClient {
@@ -907,6 +955,7 @@ impl ResearchClient {
       base: base.into().trim_end_matches('/').to_string(),
       http: reqwest::Client::new(),
       token: None,
+      owner: None,
     }
   }
 
@@ -915,10 +964,20 @@ impl ResearchClient {
     self
   }
 
+  /// The client asking for `owner`'s work, named in its header on every call; none asks for the platform's
+  /// own.
+  pub fn for_owner(mut self, owner: Option<Owner>) -> ResearchClient {
+    self.owner = owner;
+    self
+  }
+
   fn req(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
     let mut r = self.http.request(method, format!("{}{}", self.base, path));
     if let Some(t) = &self.token {
       r = r.bearer_auth(t);
+    }
+    if let Some((name, value)) = self.owner.map(|owner| owner.header()) {
+      r = r.header(name, value);
     }
     r
   }

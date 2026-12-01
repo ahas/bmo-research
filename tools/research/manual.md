@@ -122,4 +122,5 @@ Read one rulebook this search run was handed, whole, once its deciding section s
 | `404 not-found: ...` | the item, category or source does not exist: read the ids with `research/queue` or the entry's `list` |
 | `409 conflict: ...` | the item's state does not allow it, or the name is taken: read it back with `research/queue` or `list` |
 | `503 unavailable: ...` from `research/run` | the run cannot go out now: tell the room and try again later |
+| `the record's ownerAccount: ...`, `the record's labels.unit: ...`, `the session record names no owner: ...` from `research/ask` or `research/run` | the session's record is broken: do not retry; tell the room what failed, with the sentence |
 | `401`, `500 failed`, `502 upstream-failed`, the daemon's settings or `BMO_DATA_DIR` not read, no `prompts/skills`, a connection error | the research unit is broken: tell the room what failed, with the sentence |

@@ -7,6 +7,7 @@
 use std::time::Duration;
 
 use base64::Engine;
+use bmo_research_client::Owner;
 use serde_json::{Value, json};
 
 use crate::App;
@@ -480,11 +481,11 @@ pub fn figures(drawn: &Drawn, kept: &[KeptPicture]) -> Vec<Figure> {
 /// The pictures kept beside a filed document, read back for a page drawn again: each picture the document
 /// keeps by the name the result gave it, at most the bound. None where the archive cannot be read; a
 /// picture whose bytes are not had is left out and drawn from its address.
-pub async fn kept_pictures(app: &App, document: i64, drawn: &Drawn) -> Vec<KeptPicture> {
+pub async fn kept_pictures(app: &App, owner: Owner, document: i64, drawn: &Drawn) -> Vec<KeptPicture> {
   if drawn.pictures.is_empty() {
     return Vec::new();
   }
-  let Ok(attachments) = app.peers.attachments(document).await else {
+  let Ok(attachments) = app.peers.attachments(owner, document).await else {
     return Vec::new();
   };
   let mut kept = Vec::new();
@@ -492,7 +493,7 @@ pub async fn kept_pictures(app: &App, document: i64, drawn: &Drawn) -> Vec<KeptP
     let Some(one) = attachments.iter().find(|one| base_name(&one.name) == picture.name) else {
       continue;
     };
-    let Ok((bytes, media_type)) = app.peers.attachment_bytes(document, one.id).await else {
+    let Ok((bytes, media_type)) = app.peers.attachment_bytes(owner, document, one.id).await else {
       continue;
     };
     kept.push(KeptPicture {
@@ -520,20 +521,26 @@ fn pictured_body(drawn: &Drawn, kept: &[KeptPicture]) -> String {
 
 /// A result's document filed in the artifact service and given its share link, which ends a day after it is
 /// made; the document stays in the archive. Its pictures are fetched and kept beside it before it is filed,
-/// and one the archive refuses is drawn from its address instead.
-pub async fn file(app: &App, drawn: &Drawn, filing: &Value, run: i64) -> Result<RunDocument, String> {
+/// and one the archive refuses is drawn from its address instead. Every call acts for `owner`, the run's.
+pub async fn file(
+  app: &App,
+  owner: Owner,
+  drawn: &Drawn,
+  filing: &Value,
+  run: i64,
+) -> Result<RunDocument, String> {
   let kept = fetch_pictures(app, drawn, run).await;
   let mut filing = filing.clone();
   let mut body = pictured_body(drawn, &kept);
   filing["body"] = body.clone().into();
-  let filed = app.peers.artifact_send(reqwest::Method::POST, "/documents", &filing).await?;
+  let filed = app.peers.artifact_send(owner, reqwest::Method::POST, "/documents", &filing).await?;
   let id = filed["id"].as_i64().ok_or("the artifact service named no document for the result")?;
   let mut patched = false;
   for picture in &drawn.pictures {
     let Some(one) = kept.iter().find(|one| base_name(&one.name) == picture.name) else {
       continue;
     };
-    if app.peers.attach(id, &one.name, &one.media_type, None, &one.bytes).await.is_err() {
+    if app.peers.attach(owner, id, &one.name, &one.media_type, None, &one.bytes).await.is_err() {
       body = body.replace(&format!("]({})", one.name), &format!("]({})", picture.url));
       patched = true;
     }
@@ -542,13 +549,14 @@ pub async fn file(app: &App, drawn: &Drawn, filing: &Value, run: i64) -> Result<
     app
       .peers
       .artifact_send(
+        owner,
         reqwest::Method::PATCH,
         &format!("/documents/{id}"),
         &json!({ "body": body, "labels": filing["labels"] }),
       )
       .await?;
   }
-  let link = share_for_a_day(app, id).await?;
+  let link = share_for_a_day(app, owner, id).await?;
   Ok(RunDocument {
     id,
     title: filing["title"].as_str().unwrap_or_default().to_owned(),
@@ -658,24 +666,32 @@ pub fn page_filing(
 }
 
 // A filed document's share link, ending a day after it is made.
-async fn share_for_a_day(app: &App, id: i64) -> Result<String, String> {
+async fn share_for_a_day(app: &App, owner: Owner, id: i64) -> Result<String, String> {
   let ends = now_ms() + SHARE_LIFE.as_millis() as i64;
   let shared = app
     .peers
-    .artifact_send(reqwest::Method::POST, "/shares", &json!({ "documentId": id, "expiresAt": ends }))
+    .artifact_send(owner, reqwest::Method::POST, "/shares", &json!({ "documentId": id, "expiresAt": ends }))
     .await?;
   Ok(shared["url"].as_str().ok_or("the artifact service named no link")?.to_owned())
 }
 
 /// A deep dive's page filed in the artifact service, its pictures kept beside it, and given its share link,
-/// which ends a day after it is made.
-pub async fn file_page(app: &App, filing: &Value, kept: &[KeptPicture]) -> Result<RunDocument, String> {
-  let filed = app.peers.artifact_send(reqwest::Method::POST, "/documents", filing).await?;
+/// which ends a day after it is made. Every call acts for `owner`, the run's.
+pub async fn file_page(
+  app: &App,
+  owner: Owner,
+  filing: &Value,
+  kept: &[KeptPicture],
+) -> Result<RunDocument, String> {
+  let filed = app.peers.artifact_send(owner, reqwest::Method::POST, "/documents", filing).await?;
   let id = filed["id"].as_i64().ok_or("the artifact service named no document for the result")?;
   for picture in kept {
-    let _ = app.peers.attach(id, &picture.name, &picture.media_type, None, &picture.bytes).await;
+    let _ = app
+      .peers
+      .attach(owner, id, &picture.name, &picture.media_type, None, &picture.bytes)
+      .await;
   }
-  let link = share_for_a_day(app, id).await?;
+  let link = share_for_a_day(app, owner, id).await?;
   Ok(RunDocument {
     id,
     title: filing["title"].as_str().unwrap_or_default().to_owned(),

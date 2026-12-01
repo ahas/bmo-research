@@ -5,7 +5,7 @@
 use crate::support;
 
 use bmo_research_client::{
-  CategoryShape, ItemState, NewCategory, NewSource, OriginKind, RecipientKind, Running, Shape,
+  CategoryShape, ItemState, NewCategory, NewSource, OriginKind, Owner, RecipientKind, Running, Shape,
 };
 use research_server::sources::{Candidate, ItemKind};
 use research_server::stack::AgeFloor;
@@ -369,6 +369,7 @@ fn an_item_keeps_where_it_came_from_a_source_an_ask_or_the_document_it_follows()
   assert_eq!((found.origin.because.as_deref(), found.origin.document_id), (None, None));
 
   let asked = Asked {
+    owner: None,
     because: Some("Which small model answers on one card?".into()),
     parent: None,
   };
@@ -385,10 +386,10 @@ fn an_item_keeps_where_it_came_from_a_source_an_ask_or_the_document_it_follows()
   assert_eq!(parent.origin.kind, OriginKind::Asked);
   assert_eq!(parent.origin.because.as_deref(), Some("Which small model answers on one card?"));
   assert!(
-    matches!(store.parent(Some(parent.id), None), Err(Refusal::Conflict(_))),
+    matches!(store.parent(Some(parent.id), None, None), Err(Refusal::Conflict(_))),
     "nothing filed yet"
   );
-  assert!(matches!(store.parent(Some(9999), None), Err(Refusal::NotFound(_))));
+  assert!(matches!(store.parent(Some(9999), None, None), Err(Refusal::NotFound(_))));
 
   store.start_try("it", &[parent.id]).unwrap();
   let filed = Filed {
@@ -398,8 +399,8 @@ fn an_item_keeps_where_it_came_from_a_source_an_ask_or_the_document_it_follows()
     ..Filed::default()
   };
   assert!(store.file(parent.id, &filed).unwrap());
-  let from_document = store.parent(None, Some(812)).unwrap();
-  assert_eq!(from_document, store.parent(Some(parent.id), None).unwrap());
+  let from_document = store.parent(None, Some(812), None).unwrap();
+  assert_eq!(from_document, store.parent(Some(parent.id), None, None).unwrap());
   assert_eq!(
     (
       from_document.item_id,
@@ -408,10 +409,17 @@ fn an_item_keeps_where_it_came_from_a_source_an_ask_or_the_document_it_follows()
     ),
     (Some(parent.id), Some("Parent-7B manual"), Some("https://share.example/d812"))
   );
-  let unknown = store.parent(None, Some(900)).unwrap();
+  for (item, document) in [(Some(parent.id), None), (None, Some(812))] {
+    assert!(
+      matches!(store.parent(item, document, Some(Owner::Account(12))), Err(Refusal::NotFound(_))),
+      "another owner follows no work of the platform's own"
+    );
+  }
+  let unknown = store.parent(None, Some(900), None).unwrap();
   assert_eq!((unknown.item_id, unknown.document_id, unknown.title), (None, Some(900), None));
 
   let follow = Asked {
+    owner: None,
     because: Some("The manual names a lighter variant; what is it?".into()),
     parent: Some(from_document),
   };
@@ -444,6 +452,7 @@ fn each_review_ask_of_a_run_is_counted_anew_from_one() {
   let open = || {
     store
       .open_research_run(&NewResearchRun {
+        owner: None,
         key: "search:exhaustive",
         line: "search",
         query: "R1",

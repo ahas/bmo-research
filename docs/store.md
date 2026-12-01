@@ -1,12 +1,14 @@
 # The store
 
 One SQLite file, `research.db`, in the folder the settings' `store` names under the data root. Its schema
-starts at the 1.0.0 baseline, version 20 in the file's own `user_version`: the daemon, and `bmo-research
-migrate`, make every table below as they start where the file has none, with the three first categories
-(`docs/api.md`, 「categories」), and record that version. An install from the last release before 1.0.0
-already holds that version and that schema, and is read as it stands. A store of an older version is refused,
-with its version named: the last release before 1.0.0 brings it up first. One newer than the binary is
-refused too. A write that finds
+starts at the 1.0.0 baseline, version 20 in the file's own `user_version`, and is at version 21 now: the
+daemon, and `bmo-research migrate`, make the baseline's tables as they start where the file has none, with
+the three first categories (`docs/api.md`, 「categories」), and then take each step after the baseline, each in
+a transaction of its own that records its version. Version 21 keeps the owner an item and a research run are
+asked for (`owner_account` and `owner_unit` on `queue` and `research_runs`), every row standing before it
+the platform's own. An install from the last release before 1.0.0 holds version 20 and the baseline's schema,
+and takes the steps after it. A store of an older version is refused, with its version named: the last
+release before 1.0.0 brings it up first. One newer than the binary is refused too. A write that finds
 the file locked by another process waits for the lock to be let go, however long that takes. Times are epoch
 milliseconds; lists are JSON arrays.
 
@@ -76,6 +78,7 @@ The items (`docs/api.md`, 「queue」).
 | `asked` | 1 for an ask, 0 for an item the scan took in |
 | `origin` | Where it came from: `source`, `asked` or `follow-up` |
 | `because` | The words its ask was made with, or null |
+| `owner_account`, `owner_unit` | The account or the organisation unit it was asked for, at most one of them; both null for the platform's own, every item the scan took in among them (`docs/api.md`, 「The wire format」) |
 | `parent_item_id`, `parent_document_id` | The item and the document a follow-up follows from, or null |
 | `parent_title`, `parent_share_url` | That document's title and live link as they stood when it was asked, or null |
 | `priority` | Its place in its category's queue, highest first |
@@ -241,6 +244,7 @@ The runner's ledger (`docs/runner.md`): one row per research run.
 | `id` | The run's key |
 | `key`, `line` | The research key it was asked at, and the line it goes out on |
 | `query`, `asker`, `options`, `room_id` | What was asked, by whom, with which options, and the room it is told to, or null |
+| `owner_account`, `owner_unit` | The account or the organisation unit it was asked for, its item's for a deep dive's run, at most one of them; both null for the platform's own, whose document is filed as the platform administrator's (`docs/runner.md`, 「The document」) |
 | `provider`, `model` | The road it goes out on |
 | `state`, `outcome`, `error` | `waiting`, `running` or `closed`; `answered`, `failed`, `skipped` or `cut` once closed; and why it failed or the floor it was skipped against |
 | `started_at`, `finished_at` | When it was asked, and when it closed |

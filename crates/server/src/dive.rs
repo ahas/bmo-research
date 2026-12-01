@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bmo_research_client::{
-  Category, CategoryShape, Item, ItemState, OriginKind, RecipientKind, ResearchRunAsk, ResearchRunState,
-  Running, Shape,
+  Category, CategoryShape, Item, ItemState, OriginKind, Owner, RecipientKind, ResearchRunAsk,
+  ResearchRunState, Running, Shape,
 };
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
@@ -233,6 +233,22 @@ pub async fn tick(app: &Arc<App>) -> Vec<JoinHandle<()>> {
   started
 }
 
+// The items one gathered try takes: the lead's and those asked for the same owner as it, since a try files its one
+// document for one owner (docs/runner.md, 「The document」); the others wait for a try of their own owner's.
+fn same_owner(app: &App, items: Vec<Item>) -> Option<Vec<Item>> {
+  let Some(lead) = items.first() else {
+    return Some(items);
+  };
+  let owner = app.store.item_owner(lead.id).ok()?;
+  let mut kept = Vec::with_capacity(items.len());
+  for item in items {
+    if app.store.item_owner(item.id).ok()? == owner {
+      kept.push(item);
+    }
+  }
+  Some(kept)
+}
+
 /// The next try a place on `road` takes: in each running category on that road, its next waiting item whose
 /// retry is due, or a brief's or a topic's whole gathering once it is due, a topic given its standing item
 /// first so it runs on its instruction where nothing waits; among them, the category whose last try was
@@ -256,7 +272,7 @@ pub fn next(app: &App, road: &Road) -> Option<(Category, Vec<Item>)> {
       if category.shape == CategoryShape::Topic {
         stand_topic(app, &category, now);
       }
-      app.store.waiting(&category.name, now, -1).ok()?
+      same_owner(app, app.store.waiting(&category.name, now, -1).ok()?)?
     } else {
       app.store.waiting(&category.name, now, 1).ok()?
     };
@@ -599,7 +615,14 @@ async fn carried(app: Arc<App>, run: i64, asked: Option<i64>, handed: Option<Han
         continues: earlier,
         floor,
       });
-      match runner::launch(app.clone(), ask, filing, handed).await {
+      let owner = match app.store.item_owner(lead.id) {
+        Ok(owner) => owner,
+        Err(why) => {
+          unrun("the try's owner could not be read").await;
+          return interrupt(&app, run, &lead, "refused", None, &why);
+        }
+      };
+      match runner::launch(app.clone(), ask, filing, handed, owner).await {
         Ok(launched) => {
           let _ = app.store.keep_run_id(run, launched.run_id);
           launched.run_id
@@ -646,7 +669,11 @@ async fn carried(app: Arc<App>, run: i64, asked: Option<i64>, handed: Option<Han
     Ok(source) => source,
     Err(why) => return fail(&app, run, &lead, "failed", outcome.as_deref(), &why).await,
   };
-  let link = match app.peers.share(document_id).await {
+  let owner = match app.peers.acting(closed.owner).await {
+    Ok(owner) => owner,
+    Err(why) => return fail(&app, run, &lead, "failed", outcome.as_deref(), &why).await,
+  };
+  let link = match app.peers.share(owner, document_id).await {
     Ok(link) => link,
     Err(why) => return fail(&app, run, &lead, "failed", outcome.as_deref(), &why).await,
   };
@@ -709,7 +736,7 @@ async fn carried(app: Arc<App>, run: i64, asked: Option<i64>, handed: Option<Han
   let Some(_held) = app.pages.hold(document_id) else {
     return;
   };
-  if let Some(page) = finish(&app, run_id, &lead, &filed, &source).await {
+  if let Some(page) = finish(&app, owner, run_id, &lead, &filed, &source).await {
     report(&app, &category, run_id, &lead, &filed, &page, &exposure).await;
   }
 }
@@ -843,15 +870,17 @@ pub enum Speech<'a> {
 /// unit speaks, the run's log saying so — its synthesis kept until its sound is attached, so the narration has
 /// one synthesis living at a time. A kept synthesis that has failed or is gone is set aside and another asked;
 /// the one followed is followed however long it waits, the run's log saying what on whenever that changes, and
-/// attached under `role`, `head` for the sound heard at the document's head.
+/// attached under `role`, `head` for the sound heard at the document's head. The archive is called for
+/// `owner`, the run's.
 pub async fn narration(
   app: &App,
+  owner: Owner,
   (run, document_id): (i64, i64),
   (code, speech): (&str, Speech<'_>),
   name: &str,
   role: Option<&str>,
 ) -> Result<(), String> {
-  if app.peers.attached(document_id, name).await? {
+  if app.peers.attached(owner, document_id, name).await? {
     let _ = app.store.forget_synthesis(document_id, code);
     return Ok(());
   }
@@ -908,7 +937,7 @@ pub async fn narration(
     return Err(format!("the voice unit's synthesis {id} of {size} characters {how}"));
   }
   let (bytes, media_type) = app.peers.synthesis_sound(id).await?;
-  app.peers.attach(document_id, name, &media_type, role, &bytes).await?;
+  app.peers.attach(owner, document_id, name, &media_type, role, &bytes).await?;
   app.store.forget_synthesis(document_id, code)
 }
 
@@ -990,10 +1019,11 @@ fn page_labels(source: &Source, lead: &Item, languages: &[&str], pending: &[Stri
 }
 
 /// A page's labels set in the archive alone, as what it lacks changes.
-async fn set_labels(app: &App, document_id: i64, labels: &Value) -> Result<(), String> {
+async fn set_labels(app: &App, owner: Owner, document_id: i64, labels: &Value) -> Result<(), String> {
   app
     .peers
     .artifact_send(
+      owner,
       reqwest::Method::PATCH,
       &format!("/documents/{document_id}"),
       &json!({ "labels": labels }),
@@ -1003,10 +1033,11 @@ async fn set_labels(app: &App, document_id: i64, labels: &Value) -> Result<(), S
 }
 
 /// A page drawn set in the archive.
-async fn set_page(app: &App, document_id: i64, drawn: &Drawing) -> Result<(), String> {
+async fn set_page(app: &App, owner: Owner, document_id: i64, drawn: &Drawing) -> Result<(), String> {
   app
     .peers
     .artifact_send(
+      owner,
       reqwest::Method::PATCH,
       &format!("/documents/{document_id}"),
       &json!({ "title": drawn.title, "html": drawn.html, "labels": drawn.labels }),
@@ -1019,15 +1050,22 @@ async fn set_page(app: &App, document_id: i64, drawn: &Drawing) -> Result<(), St
 /// band referring to each narration attached by the name it is kept under, and set in the archive.
 async fn redraw(
   app: &App,
+  owner: Owner,
   lead: &Item,
   document_id: i64,
   drawn_from: (&Source, &str),
   rendering: Option<&Rendering>,
   narrations: &[(&str, String)],
 ) -> Result<(), String> {
-  let kept = document::kept_pictures(app, document_id, &drawn_from.0.drawn).await;
+  let kept = document::kept_pictures(app, owner, document_id, &drawn_from.0.drawn).await;
   let figures = document::figures(&drawn_from.0.drawn, &kept);
-  set_page(app, document_id, &drawing(app, lead, drawn_from, rendering, narrations, &figures)).await
+  set_page(
+    app,
+    owner,
+    document_id,
+    &drawing(app, lead, drawn_from, rendering, narrations, &figures),
+  )
+  .await
 }
 
 /// The narrations a page plays, each by the name its sound is kept under now.
@@ -1059,10 +1097,17 @@ pub async fn redraw_filed(app: &App) -> usize {
     let Some(_held) = app.pages.hold(document_id) else {
       continue;
     };
-    if gone(app, run_id, document_id).await {
+    let owner = match page_owner(app, run_id).await {
+      Ok(owner) => owner,
+      Err(why) => {
+        eprintln!("bmo-research: item {}'s page {document_id} was not drawn again: {why}", item.id);
+        continue;
+      }
+    };
+    if gone(app, owner, run_id, document_id).await {
       continue;
     }
-    match drawn_again(app, &item, document_id, run_id).await {
+    match drawn_again(app, owner, &item, document_id, run_id).await {
       Ok(again) => {
         set += again.set as usize;
         set_aside += again.set_aside as usize;
@@ -1077,12 +1122,20 @@ pub async fn redraw_filed(app: &App) -> usize {
   set
 }
 
+/// The owner a page's calls of the archive act for: the account or the unit its run was asked for, else, for
+/// the platform's own, the platform administrator's account (`docs/runner.md`, 「The document」).
+async fn page_owner(app: &App, run_id: i64) -> Result<Owner, String> {
+  let row = app.store.research_run(run_id).map_err(|why| why.to_string())?;
+  app.peers.acting(row.owner).await
+}
+
 /// Whether a page's document is gone, the page closed as failed where it is (`docs/runner.md`, 「The page」):
 /// read with the artifact service's `GET /documents/{id}`, and on its 404 the page closed, never asked again,
 /// every item its document was filed for keeping why, one still `finishing` waiting for a try of its own, and
-/// its run's log saying so. A read answered otherwise leaves the page to its work as it stands.
-pub async fn gone(app: &App, run: i64, document_id: i64) -> bool {
-  match app.peers.document_gone(document_id).await {
+/// its run's log saying so. A read answered otherwise leaves the page to its work as it stands. The read acts
+/// for `owner`, the run's, so a document it does not reach is never taken for gone.
+pub async fn gone(app: &App, owner: Owner, run: i64, document_id: i64) -> bool {
+  match app.peers.document_gone(owner, document_id).await {
     Ok(false) => false,
     Err(why) => {
       eprintln!("bmo-research: whether research {run}'s document {document_id} stands was not read: {why}");
@@ -1122,7 +1175,13 @@ struct DrawnAgain {
 /// its labels differ from what the archive keeps. A Korean side that does not agree with its English is set
 /// aside first, the parts of it that still agree kept, and the page drawn without it, its labels saying it
 /// lacks its Korean side (`docs/api.md`, 「The page」).
-async fn drawn_again(app: &App, item: &Item, document_id: i64, run_id: i64) -> Result<DrawnAgain, String> {
+async fn drawn_again(
+  app: &App,
+  owner: Owner,
+  item: &Item,
+  document_id: i64,
+  run_id: i64,
+) -> Result<DrawnAgain, String> {
   let source = source(app, run_id)?;
   let mut rendering = match item.languages.iter().any(|code| code == LANGUAGES[0]) {
     true => app.store.rendering(document_id)?,
@@ -1153,18 +1212,18 @@ async fn drawn_again(app: &App, item: &Item, document_id: i64, run_id: i64) -> R
   }
   let review = app.store.review(document_id)?;
   let narrations = played(&item.narrations, review.as_ref());
-  let kept = document::kept_pictures(app, document_id, &source.drawn).await;
+  let kept = document::kept_pictures(app, owner, document_id, &source.drawn).await;
   let figures = document::figures(&source.drawn, &kept);
   let drawn = drawing(app, &item, (&source, &english), rendering.as_ref(), &narrations, &figures);
-  if app.peers.kept_page(document_id).await? == drawn.html
-    && app.peers.kept_labels(document_id).await? == drawn.labels
+  if app.peers.kept_page(owner, document_id).await? == drawn.html
+    && app.peers.kept_labels(owner, document_id).await? == drawn.labels
   {
     return Ok(DrawnAgain {
       set: false,
       set_aside,
     });
   }
-  set_page(app, document_id, &drawn).await?;
+  set_page(app, owner, document_id, &drawn).await?;
   Ok(DrawnAgain {
     set: true,
     set_aside,
@@ -1176,6 +1235,7 @@ async fn drawn_again(app: &App, item: &Item, document_id: i64, run_id: i64) -> R
 /// was attached, each added to `sounds`.
 async fn make_sounds(
   app: &App,
+  owner: Owner,
   (run, lead, document_id): (i64, &Item, i64),
   (script, review): (Option<&str>, Option<&Review>),
   asked: &[&str],
@@ -1200,7 +1260,7 @@ async fn make_sounds(
         Some("head"),
       ),
     };
-    match narration(app, (run, document_id), (code, speech), &name, role).await {
+    match narration(app, owner, (run, document_id), (code, speech), &name, role).await {
       Ok(()) => {
         heard = true;
         sounds.push(code.to_owned());
@@ -1381,8 +1441,15 @@ async fn apply_fixes(
 /// review asked while its items stand `finishing`, and each of the review's fixes not yet applied applied to
 /// the part it names alone, the narrations a fix had made again made; the page drawn again with what was had,
 /// and what it still lacks kept, to be asked again `retry_minutes` from now. Answers how it stands, or none
-/// where the store could not be read.
-async fn finish(app: &App, run: i64, lead: &Item, filed: &Filed, source: &Source) -> Option<Finished> {
+/// where the store could not be read. The archive is called for `owner`, the run's.
+async fn finish(
+  app: &App,
+  owner: Owner,
+  run: i64,
+  lead: &Item,
+  filed: &Filed,
+  source: &Source,
+) -> Option<Finished> {
   let document_id = filed.document_id;
   let unread = |why: String| eprintln!("bmo-research: item {}'s page could not be read: {why}", lead.id);
   let state = app.store.page_state(document_id).map_err(unread).ok()?;
@@ -1421,7 +1488,7 @@ async fn finish(app: &App, run: i64, lead: &Item, filed: &Filed, source: &Source
   let page = (run, lead, document_id);
   let mut sounds: Vec<String> = state.narrations.clone();
   let mut heard =
-    make_sounds(app, page, (script.as_deref(), review.as_ref()), &LANGUAGES, &mut sounds).await;
+    make_sounds(app, owner, page, (script.as_deref(), review.as_ref()), &LANGUAGES, &mut sounds).await;
   let whole = script.is_none() || LANGUAGES.iter().all(|code| sounds.iter().any(|had| had == code));
   if reviewing
     && review.is_none()
@@ -1442,10 +1509,10 @@ async fn finish(app: &App, run: i64, lead: &Item, filed: &Filed, source: &Source
     .filter(|code| fixing.iter().any(|had| had == code) && !sounds.iter().any(|had| had == code))
     .collect();
   let script = english_script(app, document_id, source);
-  heard |= make_sounds(app, page, (script.as_deref(), review.as_ref()), &dropped, &mut sounds).await;
+  heard |= make_sounds(app, owner, page, (script.as_deref(), review.as_ref()), &dropped, &mut sounds).await;
   if fresh || heard || !fixed.is_empty() {
     let names = played(&sounds, review.as_ref());
-    match redraw(app, lead, document_id, (source, &english), rendering.as_ref(), &names).await {
+    match redraw(app, owner, lead, document_id, (source, &english), rendering.as_ref(), &names).await {
       Ok(()) => {
         if let Some(korean) = rendering.as_ref().filter(|_| fresh || !fixed.is_empty()) {
           let _ = app.store.keep_rendering(document_id, korean);
@@ -1491,7 +1558,8 @@ async fn finish(app: &App, run: i64, lead: &Item, filed: &Filed, source: &Source
   let changed = pending != state.pending;
   if changed {
     let languages: &[&str] = if rendering.is_some() { &LANGUAGES } else { &LANGUAGES[1..] };
-    if let Err(why) = set_labels(app, document_id, &page_labels(source, lead, languages, &pending)).await {
+    let labels = page_labels(source, lead, languages, &pending);
+    if let Err(why) = set_labels(app, owner, document_id, &labels).await {
       eprintln!("bmo-research: item {}'s labels were not set: {why}", lead.id);
     }
   }
@@ -1524,7 +1592,16 @@ async fn render_again(app: Arc<App>, item: Item) {
   let Some(_held) = app.pages.hold(document_id) else {
     return;
   };
-  if gone(&app, run_id, document_id).await {
+  let owner = match page_owner(&app, run_id).await {
+    Ok(owner) => owner,
+    Err(why) => {
+      eprintln!("bmo-research: item {}'s page cannot be drawn again now: {why}", item.id);
+      let next = now_ms() + app.settings.retry_minutes * 60_000;
+      let _ = app.store.pend_page(document_id, &item.pending, Some(next));
+      return;
+    }
+  };
+  if gone(&app, owner, run_id, document_id).await {
     return;
   }
   let source = match source(&app, run_id) {
@@ -1537,7 +1614,7 @@ async fn render_again(app: Arc<App>, item: Item) {
     }
   };
   let filed = filed_of(&item, document_id);
-  let Some(page) = finish(&app, run_id, &item, &filed, &source).await else {
+  let Some(page) = finish(&app, owner, run_id, &item, &filed, &source).await else {
     return;
   };
   match app.store.category(&item.category_name) {

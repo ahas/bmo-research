@@ -204,14 +204,20 @@ async fn a_request_that_is_no_call_or_names_no_entry_is_refused() {
 #[tokio::test]
 async fn a_research_is_sent_out_through_the_runner() {
   let (ground, root) = daemon().await;
-  let answer = research_tool::answer(handed(
+  let mut call = handed(
     &root,
     "research/run",
     json!({"key": "search:basic", "query": "What does Thing-7B cost?", "roomId": 5}),
     &["research.ask"],
-  ))
-  .await;
+  );
+  call["session"]["ownerAccount"] = json!(12);
+  let answer = research_tool::answer(call).await;
   assert_eq!(answer["isError"], false, "{answer}");
+  assert_eq!(
+    ground.app.store.research_run(1).unwrap().owner,
+    Some(bmo_research_client::Owner::Account(12)),
+    "the run is asked for the record's account"
+  );
   assert!(text(&answer).starts_with("Research run 1 on search:basic is "), "{answer}");
   assert!(text(&answer).contains("registered · slot-model"), "{answer}");
   let slots = ground.run_slots();

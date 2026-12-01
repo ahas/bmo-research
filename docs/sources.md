@@ -75,8 +75,10 @@ links to.
 1. **Its key** is its address, its scheme and a trailing slash dropped and lower-cased, else its name
    lower-cased.
 2. **A candidate whose key a seen row holds** is passed over: it was judged once.
-3. **The archive is asked** with the artifact service's `GET /documents?q=<name>&limit=1`. A document there
-   keeps the candidate as seen in the state `archived`. An archive that cannot be asked leaves the candidate
+3. **The archive is asked** with the artifact service's `GET /documents?q=<name>&limit=1`, as the platform
+   administrator's account, since the scan is the platform's own work (`docs/api.md`, 「Calls this unit
+   makes」): it finds what that account reaches. A document there keeps the candidate as seen in the state
+   `archived`. An archive that cannot be asked, or no administrator had to ask it as, leaves the candidate
    unseen, so the next reading judges it again.
 4. **Otherwise the candidate is kept as seen,** `unqueued`, the moment it is judged.
 5. **Every `unqueued` seen row is queued** in the same pass, its category's oldest found first, each becoming

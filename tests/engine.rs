@@ -224,6 +224,7 @@ async fn a_branch_of_a_run_holding_a_card_asks_its_own_within_the_run_s() {
   let store = &ground.app.store;
   let run = store
     .open_research_run(&NewResearchRun {
+      owner: None,
       key: "search:thorough",
       line: "search",
       query: "Q",
@@ -287,6 +288,7 @@ async fn a_branch_s_card_granted_late_still_opens_the_branch() {
   let store = &ground.app.store;
   let run = store
     .open_research_run(&NewResearchRun {
+      owner: None,
       key: "search:thorough",
       line: "search",
       query: "Q",

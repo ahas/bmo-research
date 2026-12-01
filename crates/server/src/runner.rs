@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bmo_research_client::{
-  ResearchKeySettings, ResearchRun, ResearchRunAsk, ResearchRunState, ResearchSettings,
+  Owner, ResearchKeySettings, ResearchRun, ResearchRunAsk, ResearchRunState, ResearchSettings,
   ResearchSettingsChange, SearchEngineState, Shape,
 };
 use serde::{Deserialize, Serialize};
@@ -893,6 +893,8 @@ struct Going {
   continued: Option<Continued>,
   /// The first loss the run met, what it stands on going away (「A cut run」), or none.
   lost: Mutex<Option<String>>,
+  /// The account or the unit the run is asked for, its document filed for; none for the platform's own.
+  owner: Option<Owner>,
 }
 
 impl Going {
@@ -958,15 +960,17 @@ pub async fn sent_turn(app: &App, run: i64, session: &str, body: &Value) -> Resu
 /// slot it was handed taken as its own — and the rest carried on in the background; answered at once with
 /// the road it names so far. A run asked for a room queues its end for it; a deep dive's tells nothing. A run
 /// handed its place's slot and demand stands on them: its sessions stand on the demand. A handed slot the run
-/// is refused before it takes is given back.
+/// is refused before it takes is given back. The run is kept for `owner`, whose document it files; none is
+/// the platform's own (`docs/runner.md`, 「The document」).
 pub async fn launch(
   app: Arc<App>,
   ask: ResearchRunAsk,
   filing: Filing,
   handed: Option<Handed>,
+  owner: Option<Owner>,
 ) -> Result<ResearchRun, Refused> {
   let token = handed.as_ref().map(|handed| handed.slot.token.clone());
-  let launched = sent_out(app.clone(), ask, filing, handed).await;
+  let launched = sent_out(app.clone(), ask, filing, handed, owner).await;
   if let (Err(refused), Some(token)) = (&launched, token) {
     give_back_unrun(&app, &token, &format!("the run was not sent out: {}", refused.why())).await;
   }
@@ -978,6 +982,7 @@ async fn sent_out(
   ask: ResearchRunAsk,
   filing: Filing,
   handed: Option<Handed>,
+  owner: Option<Owner>,
 ) -> Result<ResearchRun, Refused> {
   let demand = handed.as_ref().and_then(|handed| handed.demand);
   let tells = filing == Filing::Room;
@@ -1030,6 +1035,7 @@ async fn sent_out(
       model: said(&ask.model).unwrap_or_default(),
       branches_allowed: kept.branches,
       tells,
+      owner,
     })
     .map_err(Refused::Failed)?;
   note(&app, run, "asked", &format!("Research on {}: {}", ask.key, ask.query.trim()));
@@ -1102,6 +1108,7 @@ async fn sent_out(
     demand,
     continued,
     lost: Mutex::new(None),
+    owner,
   };
   tokio::spawn(go(app, going));
   Ok(launched)
@@ -1853,12 +1860,19 @@ async fn file_page(
     note(app, run, "filed", &format!("The result was not filed, since {short}."));
     return ("failed", Some(why), None);
   }
+  let owner = match app.peers.acting(going.owner).await {
+    Ok(owner) => owner,
+    Err(why) => {
+      note(app, run, "filed", &format!("The result was not filed: {why}"));
+      return ("failed", Some(format!("the result was not filed: {why}")), None);
+    }
+  };
   let drawn = document::draw(text, words::search_document(document::language_of(&ask.query)));
   let title = drawn.title.clone().unwrap_or_default();
   let kept = document::fetch_pictures(app, &drawn, run).await;
   let figures = document::figures(&drawn, &kept);
   let filing = document::page_filing(&drawn, run, &ask.key, &ask.query, &title, page, &figures);
-  match document::file_page(app, &filing, &kept).await {
+  match document::file_page(app, owner, &filing, &kept).await {
     Ok(filed) => {
       note(app, run, "filed", &format!("The result was filed as page {}: {}", filed.id, filed.link));
       ("answered", None, Some(filed))
@@ -1868,6 +1882,17 @@ async fn file_page(
       ("failed", Some(format!("the result was not filed: {why}")), None)
     }
   }
+}
+
+/// A references run's dossier filed for the run's owner.
+async fn filed_dossier(
+  app: &App,
+  going: &Going,
+  reference: &ReferenceAsk,
+  text: &str,
+) -> Result<RunDocument, String> {
+  let owner = app.peers.acting(going.owner).await?;
+  references::file(app, owner, going.run, &going.ask, reference, text).await
 }
 
 /// The run's end: its result filed, the run closed in the ledger, and its room told.
@@ -1912,7 +1937,7 @@ async fn ended(app: &App, going: &Going, model: &str, result: Result<Finished, S
   if matches!(going.filing, Filing::References) {
     let reference = going.reference.as_ref().expect("a references filing holds its ask");
     let (outcome, error, filed) = match &result {
-      Ok(text) => match references::file(app, run, ask, reference, text).await {
+      Ok(text) => match filed_dossier(app, going, reference, text).await {
         Ok(filed) => {
           note(
             app,
@@ -1949,7 +1974,11 @@ async fn ended(app: &App, going: &Going, model: &str, result: Result<Finished, S
       let code = document::language_of(&ask.query);
       let drawn = document::draw(text, words::search_document(code));
       let filing = document::filing(&drawn, run, &ask.key, &ask.query, ask.room_id);
-      match document::file(app, &drawn, &filing, run).await {
+      let filed = match app.peers.acting(going.owner).await {
+        Ok(owner) => document::file(app, owner, &drawn, &filing, run).await,
+        Err(why) => Err(why),
+      };
+      match filed {
         Ok(filed) => {
           note(
             app,
@@ -2017,13 +2046,25 @@ async fn ended(app: &App, going: &Going, model: &str, result: Result<Finished, S
 /// narration, where its result has a script and it lacks the sound, spoken as written in the question's
 /// language and attached at the document's head; what it still lacks kept, to be asked again
 /// `retry_minutes` from now; and, once it lacks nothing, its labels set without `pending` and its room told,
-/// once, with the document's live link. A document being finished now is left to that finishing.
+/// once, with the document's live link. A document being finished now is left to that finishing. Every call
+/// of the archive acts for the run's owner; where none is had, the document is asked again on the next retry
+/// wait.
 pub async fn finish_told(app: &App, row: &ResearchRunRow) {
   let (run, Some(document_id)) = (row.id, row.document_id) else {
     return;
   };
   let Some(_held) = app.pages.hold(document_id) else {
     return;
+  };
+  let owner = match app.peers.acting(row.owner).await {
+    Ok(owner) => owner,
+    Err(why) => {
+      eprintln!("bmo-research: research {run}'s document {document_id} is asked again later: {why}");
+      let next = now_ms() + app.settings.retry_minutes * 60_000;
+      let pending = app.store.page_state(document_id).map(|state| state.pending).unwrap_or_default();
+      let _ = app.store.pend_page(document_id, &pending, Some(next));
+      return;
+    }
   };
   let written = row.written.clone().unwrap_or_default();
   let ask = ResearchRunAsk {
@@ -2033,7 +2074,7 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
     ..ResearchRunAsk::default()
   };
   // A document gone before its room was told leaves the result to be told whole, once.
-  if dive::gone(app, run, document_id).await {
+  if dive::gone(app, owner, run, document_id).await {
     note(app, run, "filed", "The document is gone, so its room is told the result whole.");
     return tell(app, run, &whole_instruction(run, &ask, &row.model, &Ok(written))).await;
   }
@@ -2064,7 +2105,7 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
   if let (true, Some(script)) = (lacking, script.as_deref()) {
     let name = dive::sound_name(code);
     let narrate =
-      dive::narration(app, (run, document_id), (code, Speech::Written(script)), &name, Some("head"));
+      dive::narration(app, owner, (run, document_id), (code, Speech::Written(script)), &name, Some("head"));
     tokio::pin!(narrate);
     let patience = Duration::from_secs(words::runner().narration.tell_after_minutes * 60);
     let made = tokio::select! {
@@ -2072,7 +2113,7 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
       () = tokio::time::sleep(patience) => {
         if !told_before {
           note(app, run, "filed", "The narration has not come yet, so the room is told now without its sound.");
-          tell_linked(app, row, &ask, &written, document_id).await;
+          tell_linked(app, owner, row, &ask, &written, document_id).await;
           told_early = true;
         }
         narrate.await
@@ -2103,7 +2144,7 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
       "filed",
       "The narration's first try failed, so the room is told now without its sound.",
     );
-    tell_linked(app, row, &ask, &written, document_id).await;
+    tell_linked(app, owner, row, &ask, &written, document_id).await;
   }
   if pending == state.pending {
     return;
@@ -2112,6 +2153,7 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
   let set = app
     .peers
     .artifact_send(
+      owner,
       reqwest::Method::PATCH,
       &format!("/documents/{document_id}"),
       &json!({ "labels": labels }),
@@ -2128,19 +2170,20 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
     return;
   }
   note(app, run, "filed", "The document has its narration, so its room is told.");
-  tell_linked(app, row, &ask, &written, document_id).await;
+  tell_linked(app, owner, row, &ask, &written, document_id).await;
 }
 
 // The room told the answer in brief and the document's live link, else the link it was filed with.
 async fn tell_linked(
   app: &App,
+  owner: Owner,
   row: &ResearchRunRow,
   ask: &ResearchRunAsk,
   written: &str,
   document_id: i64,
 ) {
   let run = row.id;
-  let link = match app.peers.share(document_id).await {
+  let link = match app.peers.share(owner, document_id).await {
     Ok(link) => link,
     Err(why) => {
       eprintln!("bmo-research: research {run}'s document {document_id} has no live link now: {why}");

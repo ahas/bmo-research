@@ -153,10 +153,38 @@ pub async fn answer(handed: Value) -> Value {
     Ok(d) => d,
     Err(why) => return result(format!("ERROR: the daemon's settings could not be read: {why}"), true),
   };
-  match call(&daemon.client(), name, &arguments, capabilities.contains(OWNER)).await {
+  let owner = match name {
+    "ask" | "run" => match record_owner(session) {
+      Ok(owner) => owner,
+      Err(why) => return result(format!("ERROR: {why}"), true),
+    },
+    _ => None,
+  };
+  let client = daemon.client().for_owner(owner);
+  match call(&client, name, &arguments, capabilities.contains(OWNER)).await {
     Ok(text) => result(text, false),
     Err(why) => result(why, true),
   }
+}
+
+/// The owner a session record asks for (`docs/api.md`, 「The tools」): the account its `ownerAccount` names,
+/// else the organisation unit its `labels.unit` names, each a number or its decimal text; none where it names
+/// neither, which asks for the platform's own work.
+pub fn record_owner(session: &Value) -> Result<Option<Owner>, String> {
+  let written = |value: &Value| match value {
+    Value::Null => Ok(None),
+    Value::Number(number) => Ok(Some(number.to_string())),
+    Value::String(text) => Ok(Some(text.clone())),
+    other => Err(format!("{other} is no number")),
+  };
+  let account =
+    written(&session["ownerAccount"]).map_err(|why| format!("the record's ownerAccount: {why}"))?;
+  let unit =
+    written(&session["labels"]["unit"]).map_err(|why| format!("the record's labels.unit: {why}"))?;
+  let named = |value: &Option<String>| value.as_deref().is_some_and(|v| !v.trim().is_empty());
+  let unit = if named(&account) { None } else { unit };
+  Owner::named(account.as_deref(), unit.as_deref())
+    .map_err(|why| format!("the session record names no owner: {why}"))
 }
 
 /// The calendar a topic's arguments name: `calendar` with its `realm` and `calendarId`, the realm the owner's
