@@ -23,14 +23,8 @@ state how all of it works.
 
 ## Rules
 
-- **`docs/` is canonical.** `docs/design.md` is the design, `docs/api.md` the boundary, `docs/settings.md`
-  every setting, `docs/store.md` the tables and `docs/sources.md` the source kinds. Read the document
-  covering a change first; a change that would make it wrong repairs the document first, stating what is
-  true now, and the code is then written to match. A change to the boundary changes `docs/api.md` and
-  `docs/openapi.json` in the same commit; `bmo-research openapi` writes the latter, and a test fails where
-  the committed document differs from what the code generates.
-- **Documents state what is true now:** no change history, no quoted source, no file-and-line pins, and
-  no caller's name in a document of the boundary.
+- **A document is optional.** Where one is written, it states concise structural facts and goals only, as
+  "feature A works through B"; an existing one that says far more may be cut down to that.
 - **English only** in code, comments, strings, tests and documents, and in commit messages. Korean stands
   under `prompts/` alone: the section names a Korean question's document is written under, the words of a report line
   and the words a filed document is read by. `tests/literals.rs` fails on Hangul anywhere else.
