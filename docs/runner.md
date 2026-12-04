@@ -109,9 +109,11 @@ link, because those are what the runner, and nothing else, gives a run.
 3. **The seats:** the run's role is read from agency (`GET /roles/{role}`), which answers its agents in the
    order a run looks for one, each with the provider, the model and the effort of its own road; a run a
    supervisor asked (`askedBy`) reads it for that supervisor, which answers only the seats its account may take,
-   each with the supervisor's roads it follows its asker on. The run's seats are those agents that are switched
-   on, each on the supervisor's roads it follows first and on its own road after them, an agent naming no road
-   and following none taking no seat, in that order; a road named by the
+   each with the supervisor's roads it follows its asker on, and with the roads that supervisor's research setting
+   names (`askerResearchRoads`). The run's seats are first those setting roads, each naming no agent and its
+   road whole; then those agents that are switched on, each on the supervisor's roads it follows first and on
+   its own road after them, an agent naming no road and following none taking no seat, in that order. A run no
+   supervisor asked has no setting roads; a road named by the
    ask keeps only the agents standing on it, and an ask naming a model alone names it on the provider the first
    of the role's agents that holds it under, since a road names its provider and its model together. Where no
    agent of the role stands on a road the ask named, the run has one seat naming no agent and that road whole,
@@ -138,7 +140,9 @@ link, because those are what the runner, and nothing else, gives a run.
    a run is clocked」). It asks no slot and stands in no role's line, so nothing waits on how many runs the
    role has agents for. Agency answers the session's id, `<role>@run:<n>`, which every later call on it
    names. Where agency answers 409 `road-closed` that no road of the role can carry the run now, the next
-   seat is asked in its place; once every seat is closed the run waits, and the seats are walked again with
+   seat is asked in its place, and the run's log line on going out names the road it went out on, why that
+   seat stood in the walk (the road named, the supervisor's research setting, a road followed, the agent's
+   own), and each road passed over with agency's sentence; once every seat is closed the run waits, and the seats are walked again with
    the role read anew, which is where a change of the role's model, its provider or its agents reaches a run
    that has not gone out yet. A session agency cannot start for another reason ends the run with no answer:
    cut where agency was not reached or failed on its own side (「A cut run」), failed where it refused

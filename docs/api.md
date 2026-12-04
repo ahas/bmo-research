@@ -350,7 +350,8 @@ the one to read.
 - **A run a supervisor asked** reads its role for that supervisor and names it as `askedBy` on every session it
   starts (agency's `docs/api.md`, 「roles」 and 「sessions」), so the role's and its agents' 「follows the asker」
   holds for it: its seats are only those the supervisor's account may take, and an agent that follows its asker,
-  or names no road, goes out on the supervisor's roads first (`docs/runner.md`, 「One run, step by step」). Its
+  or names no road, goes out on the supervisor's roads first; the roads that supervisor's research setting names
+  come before every seat, and a road the ask names before them all (`docs/runner.md`, 「One run, step by step」). Its
   branches, its review and its page check read their role and start their sessions the same way. A
   supervisor agency does not hold is logged and the role read as for a run no supervisor asked. A run naming no `askedBy`, the
   daemon's own deep dives and a unit's own ask among them, reads its role as before.

@@ -479,6 +479,31 @@ pub struct Seat {
   /// The supervisor whose turn asked the run, named on every session of it; none for a research no supervisor
   /// asked.
   pub asked_by: Option<String>,
+  /// Why the seat stands in the walk, which the run's log says of the road it went out on and of each it passed.
+  pub ground: Ground,
+}
+
+/// Why a seat stands in a run's walk, in the order the walk gives them: the road the research named, then the
+/// research setting of the supervisor that asked it, then that supervisor's roads an agent follows it on, then
+/// an agent's own road.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ground {
+  Named,
+  Setting,
+  Follows,
+  Own,
+}
+
+impl Ground {
+  /// The words the run's log says the ground in.
+  pub fn said(self) -> &'static str {
+    match self {
+      Ground::Named => "the road the research named",
+      Ground::Setting => "the research setting of the supervisor that asked it",
+      Ground::Follows => "the asking supervisor's road its agent follows",
+      Ground::Own => "its agent's own road",
+    }
+  }
 }
 
 impl Seat {
@@ -506,48 +531,65 @@ impl Seat {
   }
 }
 
-/// The seats a run may go out on, in the order its role's configuration gives them: every agent switched on,
-/// on the roads of the supervisor that asked the run it follows first, where the role was read for one, and on
-/// its own road after them, an agent naming no road and following none going out on nothing; and where the ask
-/// named a road, only those standing on it, since a road named outright is walked alone. One seat naming that
-/// road and no agent stands where no agent of the role holds it.
+/// The seats a run may go out on, in the order its role's configuration gives them (`docs/runner.md`, 「One run,
+/// step by step」): on a run a supervisor asked, where the role was read for one, the roads that supervisor's
+/// research setting names first, each naming no agent and that road whole; then every agent switched on, on the
+/// roads of that supervisor it follows first and on its own road after them, an agent naming no road and
+/// following none going out on nothing; and where the ask named a road, only those standing on it, since a road
+/// named outright is walked alone. One seat naming that road and no agent stands where no seat holds it.
 pub fn seats(held: &Value, named: Option<(&str, &str)>) -> Vec<Seat> {
   let asked_by = held["askedBy"].as_str().filter(|name| !name.is_empty()).map(str::to_owned);
-  let agents = held["agents"].as_array().map(Vec::as_slice).unwrap_or_default();
-  let seated: Vec<Seat> = agents
-    .iter()
-    .filter(|agent| agent["enabled"].as_bool() != Some(false))
-    .flat_map(|agent| {
-      let followed = agent["askerRoads"].as_array().map(Vec::as_slice).unwrap_or_default();
-      let mut roads: Vec<(String, String)> = Vec::new();
-      for road in followed.iter().chain(std::iter::once(agent)) {
-        let part = |field: &str| road[field].as_str().filter(|word| !word.is_empty()).map(str::to_owned);
-        if let (Some(provider), Some(model)) = (part("provider"), part("model"))
-          && !roads.contains(&(provider.clone(), model.clone()))
-        {
-          roads.push((provider, model));
-        }
-      }
-      let agent = agent["name"].as_str().filter(|word| !word.is_empty()).map(str::to_owned);
-      let asked_by = asked_by.clone();
-      roads.into_iter().map(move |(provider, model)| Seat {
-        agent: agent.clone(),
-        provider,
-        model,
-        asked_by: asked_by.clone(),
-      })
-    })
-    .collect();
+  let listed = |field: &str, of: &Value| of[field].as_array().cloned().unwrap_or_default();
+  let mut seated: Vec<Seat> = Vec::new();
+  let mut sit = |agent: Option<String>, road: &Value, ground: Ground| {
+    let part = |field: &str| road[field].as_str().filter(|word| !word.is_empty()).map(str::to_owned);
+    let (Some(provider), Some(model)) = (part("provider"), part("model")) else {
+      return;
+    };
+    let seat = Seat {
+      agent,
+      provider,
+      model,
+      asked_by: asked_by.clone(),
+      ground,
+    };
+    if !seated.iter().any(|held| held.agent == seat.agent && held.road() == seat.road()) {
+      seated.push(seat);
+    }
+  };
+  if asked_by.is_some() {
+    for road in listed("askerResearchRoads", held) {
+      sit(None, &road, Ground::Setting);
+    }
+  }
+  for agent in listed("agents", held) {
+    if agent["enabled"].as_bool() == Some(false) {
+      continue;
+    }
+    let name = agent["name"].as_str().filter(|word| !word.is_empty()).map(str::to_owned);
+    for road in listed("askerRoads", &agent) {
+      sit(name.clone(), &road, Ground::Follows);
+    }
+    sit(name, &agent, Ground::Own);
+  }
   let Some((provider, model)) = named else {
     return seated;
   };
-  let on: Vec<Seat> = seated.into_iter().filter(|seat| seat.road() == (provider, model)).collect();
+  let on: Vec<Seat> = seated
+    .into_iter()
+    .filter(|seat| seat.road() == (provider, model))
+    .map(|seat| Seat {
+      ground: Ground::Named,
+      ..seat
+    })
+    .collect();
   match on.is_empty() {
     true => vec![Seat {
       agent: None,
       provider: provider.to_owned(),
       model: model.to_owned(),
       asked_by,
+      ground: Ground::Named,
     }],
     false => on,
   }
@@ -1095,6 +1137,8 @@ async fn settled(app: &App, going: &Going, sitting: &mut Sitting) -> Result<Road
   loop {
     // The card this walk asks belongs to the seat it was asked for and is paid back when the walk moves off it.
     let mut asked: Option<i64> = None;
+    // Each seat this walk passed over, with why, which the log says beside the road the run went out on.
+    let mut passed: Vec<String> = Vec::new();
     for seat in seats_of(app, going).await {
       if !standing(app, run) {
         pay_back(app, asked.take()).await;
@@ -1111,21 +1155,39 @@ async fn settled(app: &App, going: &Going, sitting: &mut Sitting) -> Result<Road
           // The road the run went out on is the one its row keeps: a seat passed over left none behind.
           let _ = app.store.keep_research_road(run, &road.provider, &road.model, &road.record);
           let _ = app.store.research_running(run);
-          sitting.seat = Some(seat);
           sitting.demand = demand;
           sitting.asked = asked;
           sitting.session = Some(session);
           sitting.started = Some(first);
+          let over = match passed.is_empty() {
+            true => String::new(),
+            false => format!(" Passed over: {}.", passed.join("; ")),
+          };
           note(
             app,
             run,
             "admitted",
-            &format!("Let in on {} · {} as {agent}.", road.provider, road.model),
+            &format!(
+              "Let in on {} · {} as {agent}, on {}.{over}",
+              road.provider,
+              road.model,
+              seat.ground.said()
+            ),
           );
+          sitting.seat = Some(seat);
           return Ok(road);
         }
         // The road cannot carry the run: the next seat of the role is asked in its place.
-        Err(fault) if fault.closed => continue,
+        Err(fault) if fault.closed => {
+          passed.push(format!(
+            "{} · {} on {}, {}",
+            seat.provider,
+            seat.model,
+            seat.ground.said(),
+            fault.why
+          ));
+          continue;
+        }
         Err(fault) => {
           pay_back(app, asked.take()).await;
           return Err(going.met(fault, "agency started no session for the run"));
@@ -1135,7 +1197,16 @@ async fn settled(app: &App, going: &Going, sitting: &mut Sitting) -> Result<Road
     pay_back(app, asked.take()).await;
     waits += 1;
     if waits == 1 {
-      note(app, run, "admitted", "No road of the role can carry the research now, so it waits.");
+      let over = match passed.is_empty() {
+        true => String::new(),
+        false => format!(" Passed over: {}.", passed.join("; ")),
+      };
+      note(
+        app,
+        run,
+        "admitted",
+        &format!("No road of the role can carry the research now, so it waits.{over}"),
+      );
     }
     tokio::time::sleep(seat_wait(app, waits)).await;
   }

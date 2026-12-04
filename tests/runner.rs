@@ -1323,6 +1323,90 @@ async fn a_supervisor_agency_does_not_hold_is_kept_on_the_run_and_its_role_read_
   assert!(started.iter().all(|body| body.get("askedBy").is_none()), "{started:?}");
 }
 
+#[tokio::test]
+async fn a_supervisors_research_setting_wins_over_its_seats_and_yields_to_a_named_road_or_a_closed_one() {
+  let (ground, _base, client) = served().await;
+  asker_world(&ground);
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.supervisor_roads.insert("sup-b".into(), Vec::new());
+    world
+      .research_roads
+      .insert("sup-b".into(), vec![json!({"provider": "registered", "model": "research-pick"})]);
+  }
+  let ask = |query: &str, supervisor: Option<&str>, model: Option<&str>| ResearchRunAsk {
+    key: "search:basic".into(),
+    query: query.into(),
+    asked_by: supervisor.map(str::to_owned),
+    model: model.map(str::to_owned),
+    ..ResearchRunAsk::default()
+  };
+  let admitted = |run: i64| {
+    let log = ground.app.store.research_log(run).unwrap();
+    log
+      .into_iter()
+      .find(|line| line.kind == "admitted")
+      .map(|line| line.text)
+      .unwrap_or_default()
+  };
+
+  // The setting comes first, and every session of the run goes out on it, naming no agent.
+  let set = client.ask_research(&ask("What does it cost?", Some("sup-b"), None)).await.unwrap();
+  let row = closed(&ground, set.run_id).await;
+  assert_eq!((row.model.as_str(), row.outcome.as_deref()), ("research-pick", Some("answered")));
+  assert!(admitted(set.run_id).contains("research setting"), "{}", admitted(set.run_id));
+  let started = sessions(&ground);
+  assert!(started.len() > 1, "the search and its review: {started:?}");
+  for body in &started {
+    assert_eq!((body["model"].as_str(), body.get("agent")), (Some("research-pick"), None), "{body}");
+    assert_eq!(body["askedBy"], "sup-b");
+  }
+
+  // A supervisor whose researches take the agents' own goes out on the road its seat follows it on.
+  let other = client
+    .ask_research(&ask("What does the other cost?", Some("sup-a"), None))
+    .await
+    .unwrap();
+  assert_eq!(closed(&ground, other.run_id).await.model, "flash-next");
+  assert!(admitted(other.run_id).contains("follows"), "{}", admitted(other.run_id));
+
+  // A road the research names wins over the setting.
+  let named = client
+    .ask_research(&ask("What does a third cost?", Some("sup-b"), Some("deepseek-flash")))
+    .await
+    .unwrap();
+  assert_eq!(closed(&ground, named.run_id).await.model, "deepseek-flash");
+  assert!(admitted(named.run_id).contains("the road the research named"));
+
+  // A setting whose road cannot carry the run is passed over for the agent's own, the log saying why.
+  ground
+    .world
+    .lock()
+    .unwrap()
+    .closed_roads
+    .insert(("registered".into(), "research-pick".into()));
+  let fallen = client
+    .ask_research(&ask("What does a fourth cost?", Some("sup-b"), None))
+    .await
+    .unwrap();
+  assert_eq!(closed(&ground, fallen.run_id).await.model, "slot-model");
+  let said = admitted(fallen.run_id);
+  assert!(
+    said.contains("its agent's own road") && said.contains("Passed over: registered · research-pick"),
+    "{said}"
+  );
+  assert!(said.contains("cannot carry"), "agency's sentence is kept: {said}");
+
+  // A research no supervisor asked never reads a setting.
+  ground.world.lock().unwrap().closed_roads.clear();
+  let own = client
+    .ask_research(&ask("What does a fifth cost?", None, Some("slot-model")))
+    .await
+    .unwrap();
+  assert_eq!(closed(&ground, own.run_id).await.model, "slot-model");
+  assert!(admitted(own.run_id).contains("as seat-01"), "{}", admitted(own.run_id));
+}
+
 /// The seats the stand-in started sessions on, in the order they were started.
 fn seats_asked(ground: &support::Ground) -> Vec<support::Seat> {
   ground.world.lock().unwrap().session_seats.values().cloned().collect()

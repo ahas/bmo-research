@@ -134,6 +134,9 @@ pub struct World {
   pub closed_roads: BTreeSet<(String, String)>,
   /// The supervisors the stand-in holds, each with its roads in order, for a run one of them asks.
   pub supervisor_roads: BTreeMap<String, Vec<Value>>,
+  /// The roads each supervisor's research setting names, which a run it asks goes out on first; none where a
+  /// supervisor's researches take the research agents' own.
+  pub research_roads: BTreeMap<String, Vec<Value>>,
   /// The seat each session went out on, by session id.
   pub session_seats: BTreeMap<String, Seat>,
   /// What holds a launch on the machine the stand-in names; empty where launches are not held.
@@ -878,7 +881,7 @@ async fn agency_role(
     )
       .into_response();
   }
-  let (cap, agents, asked_by) = {
+  let (cap, agents, asked_by, research_roads) = {
     let mut world = w.lock().unwrap();
     let status = world.role_answers.pop_front().unwrap_or(200);
     if status != 200 {
@@ -907,10 +910,20 @@ async fn agency_role(
         })
         .collect(),
     };
-    (world.role_cap, agents, asked_by)
+    let research_roads = asked_by
+      .as_ref()
+      .map(|supervisor| world.research_roads.get(supervisor).cloned().unwrap_or_default());
+    (world.role_cap, agents, asked_by, research_roads)
   };
-  axum::Json(json!({"name": name, "agents": agents, "askedBy": asked_by, "provider": "registered", "maxConcurrent": cap}))
-    .into_response()
+  axum::Json(json!({
+    "name": name,
+    "agents": agents,
+    "askedBy": asked_by,
+    "askerResearchRoads": research_roads,
+    "provider": "registered",
+    "maxConcurrent": cap,
+  }))
+  .into_response()
 }
 
 /// The machine's room across the boundary: what holds a launch now, which a deep dive reads before it takes a
