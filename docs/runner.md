@@ -107,15 +107,11 @@ link, because those are what the runner, and nothing else, gives a run.
    composed; a search with no web listing is refused 503, and a run whose review prompt cannot be composed is
    refused as a broken prompt before anything is asked (「The line's instructions」).
 3. **The seats:** the run's role is read from agency (`GET /roles/{role}`), which answers its agents in the
-   order a run looks for one, each with the provider, the model and the effort of its own road. A run a
-   supervisor asked (its `Asked-By`, `docs/api.md`, 「The wire format」) reads the role for that supervisor
-   (`askedBy`), which answers only the seats that supervisor's account may take, each with the supervisor's
-   roads it follows before its own (`askerRoads`): the role's or the agent's 「요청한 감독관을 따름」 switch,
-   and every agent naming no road (agency's `docs/role-agents.md`, 「An agent that follows its asker」). Each
-   such agent is then a seat on each of the supervisor's roads in their order, and after them on its own road
-   where it names one. A supervisor agency holds no longer is logged and the run reads the role as one no
-   supervisor asked. The run's seats are, in that order, those agents that are switched on and name a road,
-   their own or their asker's; a road named by the
+   order a run looks for one, each with the provider, the model and the effort of its own road; a run a
+   supervisor asked (`askedBy`) reads it for that supervisor, which answers only the seats its account may take,
+   each with the supervisor's roads it follows its asker on. The run's seats are those agents that are switched
+   on, each on the supervisor's roads it follows first and on its own road after them, an agent naming no road
+   and following none taking no seat, in that order; a road named by the
    ask keeps only the agents standing on it, and an ask naming a model alone names it on the provider the first
    of the role's agents that holds it under, since a road names its provider and its model together. Where no
    agent of the role stands on a road the ask named, the run has one seat naming no agent and that road whole,
@@ -134,10 +130,10 @@ link, because those are what the runner, and nothing else, gives a run.
    reason it no longer carried the run stands for the try's end. Where the walk moves to a seat of
    another road, the card is given back first (`docs/design.md`, 「The engine a run needs」).
 6. **The session:** agency's `POST /sessions` with `scope` `role`, `role` the run's role, `agent` the seat's
-   agent, `provider` and `model` the seat's road where it is the asking supervisor's, `askedBy` the run's
-   asking supervisor where it has one, `line` the line, `systemPrompt` the composed instructions, `labels` `{research: <the run's
+   agent, `line` the line, `systemPrompt` the composed instructions, `labels` `{research: <the run's
    record>}`, `toolsAllowed` the run's capabilities, and `demandId` the demand it stands on where it holds
-   one. It names no folder and no `boundMs`: the session runs as that agent on its road, its effort and its
+   one, and, on a run a supervisor asked, `askedBy` that supervisor with the seat's road named whole, since it
+   may be one of the supervisor's roads. It names no folder and no `boundMs`: the session runs as that agent on its road, its effort and its
    machine read off its row by agency, at the line's own directory, and no turn of a run is cut (「Nothing of
    a run is clocked」). It asks no slot and stands in no role's line, so nothing waits on how many runs the
    role has agents for. Agency answers the session's id, `<role>@run:<n>`, which every later call on it
@@ -310,8 +306,7 @@ link, because those are what the runner, and nothing else, gives a run.
   here, per run: an ask past the checks of the run's state and its allowance counts against it, whatever then
   becomes of it.
 - **A branch** is a session of the settings' branch role, going out as one of that role's seats that stands on
-  the run's road — the role read for the run's asking supervisor and every start naming it, as the run's own
-  seats are (「One run, step by step」), the seats walked in the order the role gives them, on the search line and the branch
+  the run's road — the seats walked in the order the role gives them, on the search line and the branch
   instructions, with the record the run's and `branchOf` the run's id, `pages` the run's `branchPages`,
   `branches` 0 and no `branchPages`, `branchesAt` or `branchesToken`. A road that cannot carry the branch now
   sends it to the next seat of it, and once every road is closed the branch waits, while its run is running and
@@ -619,8 +614,7 @@ daemon finishes, held first to the shape the deep dive asked for.
   terms, the citations and the narrations — after the document itself passed its review and was filed, and reads
   the page as its reader will.
 - **The check is one turn in a session of its own,** asked the way a run's are (「One run, step by step」):
-  the run's road read from its row, the seats of the settings' role that stand on it walked in their order, the
-  role read for the run's asking supervisor and every start naming it as the run's own seats are,
+  the run's road read from its row, the seats of the settings' role that stand on it walked in their order,
   and a session started as the first of them the road answers for, on the run's line, its record the run's, no
   capabilities and no `boundMs`, its system prompt the deep-dive rulebook's section on the review
   (`prompts/runner.toml`, `[check]`) and the rulebook against destroying the system. Where every road of the

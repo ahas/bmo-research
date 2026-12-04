@@ -10,9 +10,8 @@ the platform's own. Version 22 gives the finished page's consistency check the n
 being the work over a document before it is filed: `page_reviews` is `page_checks` with its `checked_at`,
 `research_runs.check_asks` counts its asks, and a page waits under `check` and `check-fixes`. Version 23 takes
 the `slot` rows out of `research_holds`, which holds sessions alone; a research run asks no slot. Version 24
-takes `try_id` off `demands`: a demand stands for the research run that asked it. Version 25 keeps the
-supervisor whose turn asked a research run (`research_runs.asked_by`), every run standing before it asked by
-none.
+takes `try_id` off `demands`: a demand stands for the research run that asked it. Version 25 keeps
+`asked_by` on `research_runs`, the supervisor whose turn asked the run.
 An install from the last release before 1.0.0 holds version 20 and the baseline's schema,
 and takes the steps after it. A store of an older version is refused, with its version named: the last
 release before 1.0.0 brings it up first. One newer than the binary is refused too. A write that finds
@@ -251,7 +250,7 @@ The runner's ledger (`docs/runner.md`): one row per research run.
 | `id` | The run's key |
 | `key`, `line` | The research key it was asked at, and the line it goes out on |
 | `query`, `asker`, `options`, `room_id` | What was asked, by whom, with which options, and the room it is told to, or null |
-| `asked_by` | The supervisor whose turn asked the run, its `Asked-By` (`docs/api.md`, 「The wire format」), or null for a run no supervisor asked |
+| `asked_by` | The supervisor whose turn asked it, or null where none did (`docs/api.md`, 「research runs」) |
 | `owner_account`, `owner_unit` | The account or the organisation unit it was asked for, its item's for a deep dive's run, at most one of them; both null for the platform's own, whose document is filed as the platform administrator's (`docs/runner.md`, 「The document」) |
 | `provider`, `model` | The road its sessions go out on: the ask's where it named a road, else its role's first seat's, and the road of the seat it last worked on once a session of it was started there |
 | `state`, `outcome`, `error` | `waiting`, `running` or `closed`; `answered`, `failed`, `skipped` or `cut` once closed; and why it failed or the floor it was skipped against |

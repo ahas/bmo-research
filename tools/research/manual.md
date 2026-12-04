@@ -49,6 +49,8 @@ research runs.
 - `asker`: who asked, as the room knows them; default: the owner. `options`: such as a brief, a table or the
   full document.
 - `model`, `provider`: pass them only where the owner named a model for this research; default: the role's own.
+- The supervisor whose turn makes the call is read from this session itself and kept on the run, so the
+  research follows it where the role's agents follow their asker; no argument names it.
 - Answer: `Research run <id> on <key> is <state> on <provider> · <model>.` That is all this call answers: the
   reviewed document, its briefing and its link arrive in the room on their own, minutes later.
 

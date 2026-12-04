@@ -466,37 +466,37 @@ pub fn capabilities(app: &App, branches: bool, rulebooks: bool) -> Vec<String> {
 /// What a run holds of agency under this kind: a session's id.
 pub const SESSION: &str = "session";
 
-/// One agent of a run's role, and a road a run going out as it takes — what a run reads off its role's
-/// configuration in place of a slot (`docs/runner.md`, 「One run, step by step」): the agent's own road, or a road
-/// of the supervisor that asked the run where the agent follows its asker. Where a road the ask named is one no
-/// agent of the role stands on, the seat names no agent and hands agency the road whole, which is then walked
-/// alone.
+/// One agent of a run's role, and one road a run going out as it may take — what a run reads off its role's
+/// configuration in place of a slot (`docs/runner.md`, 「One run, step by step」): the agent's own road, or, on a
+/// run a supervisor asked, one of that supervisor's roads the agent follows it on. Where a road the ask named
+/// is one no agent of the role stands on, the seat names no agent and hands agency the road whole, which is then
+/// walked alone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Seat {
   pub agent: Option<String>,
   pub provider: String,
   pub model: String,
-  /// The supervisor that asked the run, which agency read the role for; none for a run no supervisor asked.
+  /// The supervisor whose turn asked the run, named on every session of it; none for a research no supervisor
+  /// asked.
   pub asked_by: Option<String>,
-  /// Whether the road is the asking supervisor's, which the agent goes out on in place of its own.
-  pub asker_road: bool,
 }
 
 impl Seat {
   /// What a session's start names of this seat: its role, its agent where it has one, its road whole where it
-  /// has none or the road is its asker's — a seat with an agent otherwise goes out on that agent's own road —
-  /// and the supervisor that asked the run.
+  /// has none, and the supervisor that asked the run where one did. A seat with an agent goes out on that
+  /// agent's own road, so its road is named with it only on a run a supervisor asked, where it may be one of
+  /// that supervisor's roads instead.
   pub fn start(&self, role: &str) -> Value {
     let mut asked = json!({ "scope": "role", "role": role });
     if let Some(agent) = &self.agent {
       asked["agent"] = json!(agent);
     }
-    if self.agent.is_none() || self.asker_road {
+    if self.agent.is_none() || self.asked_by.is_some() {
       asked["provider"] = json!(self.provider);
       asked["model"] = json!(self.model);
     }
-    if let Some(asked_by) = &self.asked_by {
-      asked["askedBy"] = json!(asked_by);
+    if let Some(supervisor) = &self.asked_by {
+      asked["askedBy"] = json!(supervisor);
     }
     asked
   }
@@ -506,40 +506,36 @@ impl Seat {
   }
 }
 
-/// The seats a run may go out on, in the order its role's configuration gives them: for every agent switched on,
-/// the roads of the asking supervisor it follows (`askerRoads`, answered where the role was read for that
-/// supervisor) and then its own road where it names one; and where the ask named a road, only those standing on
-/// it, since a road named outright is walked alone. One seat naming that road and no agent stands where no agent
-/// of the role holds it.
+/// The seats a run may go out on, in the order its role's configuration gives them: every agent switched on,
+/// on the roads of the supervisor that asked the run it follows first, where the role was read for one, and on
+/// its own road after them, an agent naming no road and following none going out on nothing; and where the ask
+/// named a road, only those standing on it, since a road named outright is walked alone. One seat naming that
+/// road and no agent stands where no agent of the role holds it.
 pub fn seats(held: &Value, named: Option<(&str, &str)>) -> Vec<Seat> {
   let asked_by = held["askedBy"].as_str().filter(|name| !name.is_empty()).map(str::to_owned);
   let agents = held["agents"].as_array().map(Vec::as_slice).unwrap_or_default();
-  let word =
-    |value: &Value, field: &str| value[field].as_str().filter(|w| !w.is_empty()).map(str::to_owned);
   let seated: Vec<Seat> = agents
     .iter()
     .filter(|agent| agent["enabled"].as_bool() != Some(false))
     .flat_map(|agent| {
-      let asker_roads = agent["askerRoads"].as_array().map(Vec::as_slice).unwrap_or_default();
-      let followed = asker_roads.iter().map(|road| (road, true));
-      let own = std::iter::once((agent, false));
-      let mut on: Vec<Seat> = Vec::new();
-      for (road, asker_road) in followed.chain(own) {
-        let (Some(provider), Some(model)) = (word(road, "provider"), word(road, "model")) else {
-          continue;
-        };
-        if on.iter().any(|seat| seat.road() == (provider.as_str(), model.as_str())) {
-          continue;
+      let followed = agent["askerRoads"].as_array().map(Vec::as_slice).unwrap_or_default();
+      let mut roads: Vec<(String, String)> = Vec::new();
+      for road in followed.iter().chain(std::iter::once(agent)) {
+        let part = |field: &str| road[field].as_str().filter(|word| !word.is_empty()).map(str::to_owned);
+        if let (Some(provider), Some(model)) = (part("provider"), part("model"))
+          && !roads.contains(&(provider.clone(), model.clone()))
+        {
+          roads.push((provider, model));
         }
-        on.push(Seat {
-          agent: word(agent, "name"),
-          provider,
-          model,
-          asked_by: asked_by.clone(),
-          asker_road,
-        });
       }
-      on
+      let agent = agent["name"].as_str().filter(|word| !word.is_empty()).map(str::to_owned);
+      let asked_by = asked_by.clone();
+      roads.into_iter().map(move |(provider, model)| Seat {
+        agent: agent.clone(),
+        provider,
+        model,
+        asked_by: asked_by.clone(),
+      })
     })
     .collect();
   let Some((provider, model)) = named else {
@@ -552,7 +548,6 @@ pub fn seats(held: &Value, named: Option<(&str, &str)>) -> Vec<Seat> {
       provider: provider.to_owned(),
       model: model.to_owned(),
       asked_by,
-      asker_road: false,
     }],
     false => on,
   }
@@ -717,13 +712,8 @@ pub fn ask_fault(ask: &ResearchRunAsk) -> Option<String> {
 /// gives them. Where the ask named both a provider and a model, only those standing on that road; where it
 /// named a model alone, those standing on it under the provider an agent of the role holds it
 /// (`provider_holding`), which may be none, and then the run goes out on the named road alone.
-pub async fn run_seats(
-  app: &App,
-  role: &str,
-  ask: &ResearchRunAsk,
-  asked_by: Option<&str>,
-) -> Result<Vec<Seat>, Fault> {
-  let held = app.peers.role(role, asked_by).await?;
+pub async fn run_seats(app: &App, role: &str, ask: &ResearchRunAsk) -> Result<Vec<Seat>, Fault> {
+  let held = app.peers.role(role, said(&ask.asked_by)).await?;
   let named = match (said(&ask.provider), said(&ask.model)) {
     (Some(provider), Some(model)) => Some((provider.to_owned(), model.to_owned())),
     (None, Some(model)) => Some((provider_holding(&held, model).unwrap_or_default(), model.to_owned())),
@@ -858,8 +848,6 @@ struct Going {
   lost: Mutex<Option<String>>,
   /// The account or the unit the run is asked for, its document filed for; none for the platform's own.
   owner: Option<Owner>,
-  /// The supervisor whose turn asked the run, which its role is read for; none for a run no supervisor asked.
-  asked_by: Option<String>,
 }
 
 impl Going {
@@ -931,14 +919,12 @@ pub async fn sent_turn(app: &App, run: i64, session: &str, body: &Value) -> Resu
 /// which the run goes out on unless no road of it can carry it. A run asked for a room queues its end for it; a
 /// deep dive's tells nothing. A run handed its place's demand stands on it: its sessions name it and agency asks
 /// no card of its own. The run is kept for `owner`, whose document it files; none is the platform's own
-/// (`docs/runner.md`, 「The document」). `asked_by` is the supervisor whose turn asked it, for whom its role is
-/// read and every session of it started; none for a run no supervisor asked.
+/// (`docs/runner.md`, 「The document」).
 pub async fn launch(
   app: Arc<App>,
   ask: ResearchRunAsk,
   filing: Filing,
   owner: Option<Owner>,
-  asked_by: Option<String>,
 ) -> Result<ResearchRun, Refused> {
   let tells = filing == Filing::Room;
   if let Some(why) = ask_fault(&ask) {
@@ -995,6 +981,7 @@ pub async fn launch(
       line,
       query: ask.query.trim(),
       asker: said(&ask.asker),
+      asked_by: said(&ask.asked_by),
       options: options.as_deref(),
       room_id: ask.room_id.filter(|room| *room != 0),
       provider: said(&ask.provider).unwrap_or_default(),
@@ -1002,7 +989,6 @@ pub async fn launch(
       branches_allowed: kept.branches,
       tells,
       owner,
-      asked_by: asked_by.as_deref(),
     })
     .map_err(Refused::Failed)?;
   note(&app, run, "asked", &format!("Research on {}: {}", ask.key, ask.query.trim()));
@@ -1027,7 +1013,7 @@ pub async fn launch(
     if lost { Refused::Unavailable(why) } else { Refused::Upstream(why) }
   };
   let role = app.settings.runner.role().to_owned();
-  let seats = match run_seats(&app, &role, &ask, asked_by.as_deref()).await {
+  let seats = match run_seats(&app, &role, &ask).await {
     Ok(seats) => seats,
     Err(fault) => {
       return Err(refuse(format!("agency's role {role} was not read: {fault}"), fault.lost));
@@ -1064,7 +1050,6 @@ pub async fn launch(
     continued,
     lost: Mutex::new(None),
     owner,
-    asked_by,
   };
   tokio::spawn(go(app, going));
   Ok(launched)
@@ -1180,7 +1165,7 @@ fn seat_wait(app: &App, waits: u32) -> Duration {
 /// agents reaches a run that has not gone out yet; its seats as the run was asked for where the role cannot be
 /// read or names none.
 async fn seats_of(app: &App, going: &Going) -> Vec<Seat> {
-  match run_seats(app, &going.role, &going.ask, going.asked_by.as_deref()).await {
+  match run_seats(app, &going.role, &going.ask).await {
     Ok(seats) if !seats.is_empty() => seats,
     Ok(_) => going.seats.clone(),
     Err(fault) => {

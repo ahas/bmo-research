@@ -453,11 +453,11 @@ fn each_check_ask_of_a_run_is_counted_anew_from_one() {
     store
       .open_research_run(&NewResearchRun {
         owner: None,
-        asked_by: None,
         key: "search:exhaustive",
         line: "search",
         query: "R1",
         asker: None,
+        asked_by: None,
         options: None,
         room_id: None,
         provider: "registered",

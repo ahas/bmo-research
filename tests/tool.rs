@@ -92,6 +92,7 @@ fn the_categories_entry_declares_every_field_a_category_is_added_with() {
 /// A served daemon, its settings and token written under a data root the way the deployment writes them.
 async fn daemon() -> (support::Ground, PathBuf) {
   let ground = support::ground(|_| {}).await;
+  ground.world.lock().unwrap().supervisor_roads.insert("a-chat-agent".into(), Vec::new());
   let base = support::serve(research_server::routes::router(ground.app.clone())).await;
   let root = ground.root.clone();
   std::fs::create_dir_all(root.join("research")).unwrap();
@@ -218,7 +219,7 @@ async fn a_research_is_sent_out_through_the_runner() {
   let mut call = handed(
     &root,
     "research/run",
-    json!({"key": "search:basic", "query": "What does Thing-7B cost?", "roomId": 5}),
+    json!({"key": "search:basic", "query": "What does Thing-7B cost?", "roomId": 5, "askedBy": "someone"}),
     &["research.ask"],
   );
   call["session"]["ownerAccount"] = json!(12);
@@ -228,6 +229,11 @@ async fn a_research_is_sent_out_through_the_runner() {
     ground.app.store.research_run(1).unwrap().owner,
     Some(bmo_research_client::Owner::Account(12)),
     "the run is asked for the record's account"
+  );
+  assert_eq!(
+    ground.app.store.research_run(1).unwrap().asked_by.as_deref(),
+    Some("a-chat-agent"),
+    "the supervisor is the record's holder, never what the call's arguments name"
   );
   assert!(text(&answer).starts_with("Research run 1 on search:basic is "), "{answer}");
   assert!(text(&answer).contains("registered · slot-model"), "{answer}");
@@ -239,16 +245,8 @@ async fn a_research_is_sent_out_through_the_runner() {
     (Some("voyager"), Some("seat-01")),
     "the run goes out as its role's first seat"
   );
+  assert_eq!(started[0]["askedBy"], "a-chat-agent");
   assert!(ground.run_slots().is_empty(), "a research run asks no slot");
-  assert_eq!(
-    ground.app.store.research_run(1).unwrap().asked_by.as_deref(),
-    Some("a-chat-agent"),
-    "the run keeps the record's holder as the one that asked it"
-  );
-  assert!(
-    started[0].get("askedBy").is_none(),
-    "a holder agency holds as no supervisor asks the run of none"
-  );
   let refused = research_tool::answer(handed(
     &root,
     "research/run",
@@ -359,49 +357,10 @@ fn a_research_skill_is_read_whole_for_the_asker_the_chat_names_and_any_other_nam
   assert!(refused.contains("bmo-research-products, bmo-research-restaurants"), "{refused}");
 }
 
-#[tokio::test]
-async fn a_run_a_supervisor_s_turn_asks_goes_out_on_its_road_whatever_the_call_names() {
-  let (ground, root) = daemon().await;
-  {
-    let mut world = ground.world.lock().unwrap();
-    world
-      .supervisors
-      .insert("chat-supervisor".into(), vec![("deepseek".into(), "asker-model".into())]);
-    world.agents = Some(json!([
-      {"name": "seat-01", "provider": "registered", "model": "slot-model", "enabled": true, "followsAsker": true},
-    ]));
-  }
-  let mut call = handed(
-    &root,
-    "research/run",
-    json!({"key": "search:basic", "query": "Q", "askedBy": "another-supervisor"}),
-    &["research.ask"],
-  );
-  call["session"]["holderName"] = json!("chat-supervisor");
-  let answer = research_tool::answer(call).await;
-  assert_eq!(answer["isError"], false, "{answer}");
-  assert_eq!(
-    ground.app.store.research_run(1).unwrap().asked_by.as_deref(),
-    Some("chat-supervisor"),
-    "the asker is the record's holder, never an argument"
-  );
-  until("the run's first session", || !ground.world.lock().unwrap().session_seats.is_empty()).await;
-  let read: Vec<String> = ground
-    .asked_path("agency", "GET", "/roles/voyager")
-    .into_iter()
-    .map(|a| a.path)
-    .collect();
-  assert!(read.iter().any(|q| q.contains("askedBy=chat-supervisor")), "{read:?}");
-  let started: Vec<Value> =
-    ground.asked_path("agency", "POST", "/sessions").into_iter().map(|a| a.body).collect();
-  assert_eq!(
-    (
-      started[0]["agent"].as_str(),
-      started[0]["provider"].as_str(),
-      started[0]["model"].as_str(),
-      started[0]["askedBy"].as_str()
-    ),
-    (Some("seat-01"), Some("deepseek"), Some("asker-model"), Some("chat-supervisor")),
-    "an agent that follows its asker goes out on the asking supervisor's road"
-  );
+#[test]
+fn a_record_held_in_a_role_names_no_asking_supervisor() {
+  let supervisor = json!({"holderName": "sup-a", "labels": {}});
+  let seat = json!({"holderName": "seat-01", "labels": {"role": "worker"}});
+  assert_eq!(research_tool::asking_supervisor(&supervisor).as_deref(), Some("sup-a"));
+  assert_eq!(research_tool::asking_supervisor(&seat), None);
 }

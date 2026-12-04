@@ -24,8 +24,8 @@ const BASELINE: i64 = 20;
 /// item and a research run are asked for, every row standing before it the platform's own; the second gives
 /// the finished page's consistency check the names of its own, the review being the work over a document
 /// before it is filed; the third lets go of the agency slot requests a research run no longer holds, its
-/// sessions being all it holds; and the fourth leaves the demands with the run each stands for, no try between
-/// them and the card; the fifth keeps the supervisor whose turn asked a research run.
+/// sessions being all it holds; the fourth leaves the demands with the run each stands for, no try between
+/// them and the card; and the fifth keeps the supervisor whose turn asked a research run.
 const STEPS: &[&str] = &[
   "
   alter table queue add column owner_account integer;
@@ -205,6 +205,8 @@ pub struct NewResearchRun<'a> {
   pub line: &'a str,
   pub query: &'a str,
   pub asker: Option<&'a str>,
+  /// The supervisor whose turn asked it; none for a research no supervisor asked.
+  pub asked_by: Option<&'a str>,
   pub options: Option<&'a str>,
   pub room_id: Option<i64>,
   pub provider: &'a str,
@@ -213,8 +215,6 @@ pub struct NewResearchRun<'a> {
   pub tells: bool,
   /// The account or the unit it is asked for; none for the platform's own.
   pub owner: Option<Owner>,
-  /// The supervisor whose turn asked it, learnt from the asking session's record; none for any other ask.
-  pub asked_by: Option<&'a str>,
 }
 
 /// A research run's row, whole (`docs/store.md`, `research_runs`).
@@ -225,6 +225,8 @@ pub struct ResearchRunRow {
   pub line: String,
   pub query: String,
   pub asker: Option<String>,
+  /// The supervisor whose turn asked it; none for a research no supervisor asked.
+  pub asked_by: Option<String>,
   pub options: Option<String>,
   pub room_id: Option<i64>,
   pub provider: String,
@@ -254,8 +256,6 @@ pub struct ResearchRunRow {
   pub pending: Vec<String>,
   /// The account or the unit it is asked for; none for the platform's own.
   pub owner: Option<Owner>,
-  /// The supervisor whose turn asked it; none for any other ask.
-  pub asked_by: Option<String>,
 }
 
 impl ResearchRunRow {

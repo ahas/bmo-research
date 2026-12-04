@@ -130,11 +130,10 @@ pub struct World {
   /// The role's agents as the stand-in holds them, in the order its role's configuration gives them;
   /// `role_agents()` while none are set. A test sets these to change a road between runs.
   pub agents: Option<Value>,
-  /// The supervisors the stand-in holds, each with its roads in order. A role read for one answers, on every
-  /// agent that follows its asker (`followsAsker`) or names no road, those roads as its `askerRoads`.
-  pub supervisors: BTreeMap<String, Vec<(String, String)>>,
   /// The roads the stand-in answers carry no run now, whatever a start names.
   pub closed_roads: BTreeSet<(String, String)>,
+  /// The supervisors the stand-in holds, each with its roads in order, for a run one of them asks.
+  pub supervisor_roads: BTreeMap<String, Vec<Value>>,
   /// The seat each session went out on, by session id.
   pub session_seats: BTreeMap<String, Seat>,
   /// What holds a launch on the machine the stand-in names; empty where launches are not held.
@@ -441,6 +440,16 @@ impl World {
     }
   }
 
+  /// The roads of the supervisor `asked_by` names that a run it asks of `agent` goes out on before the agent's
+  /// own: all of them where the agent follows its asker (`followsAsker`) or names no road, none otherwise.
+  fn asker_roads(&self, asked_by: &str, agent: &Value) -> Vec<Value> {
+    let names_road = agent["model"].as_str().is_some_and(|model| !model.is_empty());
+    match agent["followsAsker"].as_bool() == Some(true) || !names_road {
+      true => self.supervisor_roads.get(asked_by).cloned().unwrap_or_default(),
+      false => Vec::new(),
+    }
+  }
+
   /// The seat a start naming no slot asks to go out on, as agency reads its role's configuration: the agent of
   /// the role it names, or the road it names where it names none. Answers why a start is refused, with the
   /// status and the code agency answers it under.
@@ -461,18 +470,23 @@ impl World {
         if agent["enabled"] == serde_json::Value::Bool(false) {
           return Err((422, "agent-off".to_string(), format!("{name} is switched off")));
         }
-        let road = |field: &str| agent[field].as_str().unwrap_or_default().to_string();
-        match self.asker_road(asked) {
-          Some((provider, model)) => Seat {
-            agent: Some(name.to_string()),
-            provider,
-            model,
-          },
-          None => Seat {
-            agent: Some(name.to_string()),
-            provider: road("provider"),
-            model: road("model"),
-          },
+        let own = |field: &str| agent[field].as_str().unwrap_or_default().to_string();
+        let named = (asked["provider"].as_str(), asked["model"].as_str());
+        let followed = asked["askedBy"]
+          .as_str()
+          .map(|supervisor| self.asker_roads(supervisor, agent))
+          .unwrap_or_default();
+        let on_asker = followed
+          .iter()
+          .find(|road| (road["provider"].as_str(), road["model"].as_str()) == named);
+        let road = |field: &str| match on_asker {
+          Some(asked) => asked[field].as_str().unwrap_or_default().to_string(),
+          None => own(field),
+        };
+        Seat {
+          agent: Some(name.to_string()),
+          provider: road("provider"),
+          model: road("model"),
         }
       }
       None => match (asked["provider"].as_str(), asked["model"].as_str()) {
@@ -510,14 +524,6 @@ impl World {
       ));
     }
     Ok(seat)
-  }
-
-  /// The road a start names among the roads of the supervisor it names as `askedBy`, which a seat that follows
-  /// its asker goes out on in place of its own.
-  fn asker_road(&self, asked: &Value) -> Option<(String, String)> {
-    let roads = self.supervisors.get(asked["askedBy"].as_str()?)?;
-    let named = (asked["provider"].as_str()?.to_string(), asked["model"].as_str()?.to_string());
-    roads.contains(&named).then_some(named)
   }
 
   /// Whether the line has room to let a slot of the role in: always, unless the line is held to the cap.
@@ -859,6 +865,7 @@ async fn agency_roles(State(w): State<Shared>, method: Method, uri: Uri, body: B
 async fn agency_role(
   State(w): State<Shared>,
   Path(name): Path<String>,
+  Query(query): Query<BTreeMap<String, String>>,
   method: Method,
   uri: Uri,
   body: Bytes,
@@ -871,27 +878,8 @@ async fn agency_role(
     )
       .into_response();
   }
-  let asked_by = uri
-    .query()
-    .and_then(|query| url::form_urlencoded::parse(query.as_bytes()).find(|(key, _)| key == "askedBy"))
-    .map(|(_, name)| name.into_owned());
-  let (cap, agents, asker) = {
+  let (cap, agents, asked_by) = {
     let mut world = w.lock().unwrap();
-    let asker = match &asked_by {
-      Some(name) => {
-        match world.supervisors.get(name) {
-          Some(roads) => Some(roads.clone()),
-          None => {
-            return (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            axum::Json(json!({"code": "unknown-supervisor", "error": format!("No supervisor named {name} is held")})),
-          )
-            .into_response();
-          }
-        }
-      }
-      None => None,
-    };
     let status = world.role_answers.pop_front().unwrap_or(200);
     if status != 200 {
       return (
@@ -900,22 +888,29 @@ async fn agency_role(
       )
         .into_response();
     }
-    (world.role_cap, world.agents_of(), asker)
+    let asked_by = query.get("askedBy").cloned();
+    let agents = match &asked_by {
+      None => world.agents_of(),
+      Some(supervisor) if !world.supervisor_roads.contains_key(supervisor) => {
+        return (
+          StatusCode::UNPROCESSABLE_ENTITY,
+          axum::Json(json!({"code": "unknown-supervisor", "error": format!("No supervisor named {supervisor} is held")})),
+        )
+          .into_response();
+      }
+      Some(supervisor) => world
+        .agents_of()
+        .into_iter()
+        .map(|mut agent| {
+          agent["askerRoads"] = json!(world.asker_roads(supervisor, &agent));
+          agent
+        })
+        .collect(),
+    };
+    (world.role_cap, agents, asked_by)
   };
-  let mut held = json!({"name": name, "agents": agents, "provider": "registered", "maxConcurrent": cap});
-  if let (Some(name), Some(roads)) = (asked_by, asker) {
-    let roads: Vec<Value> = roads
-      .iter()
-      .map(|(provider, model)| json!({"provider": provider, "model": model}))
-      .collect();
-    for agent in held["agents"].as_array_mut().into_iter().flatten() {
-      let follows = agent["followsAsker"] == Value::Bool(true)
-        || agent["provider"].as_str().unwrap_or_default().is_empty();
-      agent["askerRoads"] = json!(if follows { roads.clone() } else { Vec::new() });
-    }
-    held["askedBy"] = json!(name);
-  }
-  axum::Json(held).into_response()
+  axum::Json(json!({"name": name, "agents": agents, "askedBy": asked_by, "provider": "registered", "maxConcurrent": cap}))
+    .into_response()
 }
 
 /// The machine's room across the boundary: what holds a launch now, which a deep dive reads before it takes a
@@ -1990,11 +1985,11 @@ pub fn running(ground: &Ground, branches: i64) -> i64 {
   let run = store
     .open_research_run(&research_server::store::NewResearchRun {
       owner: None,
-      asked_by: None,
       key: "search:thorough",
       line: "search",
       query: "Q",
       asker: None,
+      asked_by: None,
       options: None,
       room_id: Some(5),
       provider: "registered",

@@ -193,11 +193,3 @@ fn a_session_record_asks_for_its_account_else_its_unit() {
   assert!(owner(json!({"ownerAccount": true})).is_err());
   assert!(owner(json!({"labels": {"unit": "-3"}})).is_err());
 }
-
-#[test]
-fn a_session_record_names_its_holder_as_the_asking_supervisor() {
-  let asker = |record| research_tool::record_asker(&record);
-  assert_eq!(asker(json!({"holderName": "chat-supervisor"})), Some("chat-supervisor".to_string()));
-  assert_eq!(asker(json!({"holderName": "  "})), None, "an empty holder names no supervisor");
-  assert_eq!(asker(json!({})), None);
-}

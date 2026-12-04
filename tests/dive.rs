@@ -2177,11 +2177,11 @@ async fn a_restarted_daemon_cuts_the_runs_it_left_open_and_takes_up_its_tries() 
     store
       .open_research_run(&NewResearchRun {
         owner: None,
-        asked_by: None,
         key: "search:exhaustive",
         line: "search",
         query: "R1",
         asker: None,
+        asked_by: None,
         options: None,
         room_id: room,
         provider: "registered",
@@ -2799,11 +2799,11 @@ async fn a_continuing_run_asks_the_rounds_after_the_last_its_chain_answered() {
     store
       .open_research_run(&NewResearchRun {
         owner: None,
-        asked_by: None,
         key: "search:exhaustive",
         line: "search",
         query,
         asker: None,
+        asked_by: None,
         options: None,
         room_id: None,
         provider: "registered",

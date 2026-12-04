@@ -55,12 +55,12 @@ fn a_store_with_no_schema_takes_the_baseline_whole_with_its_first_categories() {
 
   assert_eq!(schema_version(), 25);
   assert_eq!(shape(&dir.join("research.db")), shape(&install.join("research.db")));
-  let held = columns(&dir.join("research.db"), "queue");
-  assert!(held.ends_with(&["owner_account".into(), "owner_unit".into()]), "queue: {held:?}");
-  let held = columns(&dir.join("research.db"), "research_runs");
+  let queue = columns(&dir.join("research.db"), "queue");
+  assert!(queue.ends_with(&["owner_account".into(), "owner_unit".into()]), "{queue:?}");
+  let runs = columns(&dir.join("research.db"), "research_runs");
   assert!(
-    held.ends_with(&["owner_account".into(), "owner_unit".into(), "asked_by".into()]),
-    "research_runs: {held:?}"
+    runs.ends_with(&["owner_account".into(), "owner_unit".into(), "asked_by".into()]),
+    "{runs:?}"
   );
   let conn = rusqlite::Connection::open(dir.join("research.db")).unwrap();
   let names: String = conn

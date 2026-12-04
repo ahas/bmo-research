@@ -160,11 +160,11 @@ pub async fn answer(handed: Value) -> Value {
     },
     _ => None,
   };
-  let asker = match name {
-    "run" => record_asker(session),
-    _ => None,
+  let client = daemon.client().for_owner(owner);
+  let arguments = match name {
+    "run" => with_asking_supervisor(arguments, session),
+    _ => arguments,
   };
-  let client = daemon.client().for_owner(owner).asked_by(asker);
   match call(&client, name, &arguments, capabilities.contains(OWNER)).await {
     Ok(text) => result(text, false),
     Err(why) => result(why, true),
@@ -191,14 +191,30 @@ pub fn record_owner(session: &Value) -> Result<Option<Owner>, String> {
     .map_err(|why| format!("the session record names no owner: {why}"))
 }
 
-/// The supervisor a session record names as the one whose turn holds it (`docs/api.md`, 「The tools」): its
-/// `holderName`, which agency writes and no call's arguments reach; none where it names no holder.
-pub fn record_asker(session: &Value) -> Option<String> {
+/// The supervisor whose turn a call is made in (`docs/api.md`, 「The tools」): the record's holder where the
+/// record is a supervisor's own, which carries no `labels.role`; none on a role's or a job's record, whose holder
+/// is a seat. Agency writes the holder of every record it issues, so the model's arguments never name it.
+pub fn asking_supervisor(session: &Value) -> Option<String> {
+  if !session["labels"]["role"].is_null() {
+    return None;
+  }
   session["holderName"]
     .as_str()
     .map(str::trim)
     .filter(|name| !name.is_empty())
     .map(str::to_owned)
+}
+
+/// A `research/run` call's arguments with the supervisor the record names as `askedBy`, whatever the model wrote
+/// there, and none where the record names none.
+fn with_asking_supervisor(mut arguments: Value, session: &Value) -> Value {
+  if let Some(named) = arguments.as_object_mut() {
+    match asking_supervisor(session) {
+      Some(supervisor) => named.insert("askedBy".to_owned(), json!(supervisor)),
+      None => named.remove("askedBy"),
+    };
+  }
+  arguments
 }
 
 /// The calendar a topic's arguments name: `calendar` with its `realm` and `calendarId`, the realm the owner's
@@ -349,6 +365,7 @@ pub async fn call(
         room_id: arguments["roomId"].as_i64(),
         provider: text(arguments, "provider"),
         model: text(arguments, "model"),
+        asked_by: text(arguments, "askedBy"),
       };
       let run = client.ask_research(&ask).await?;
       Ok(format!(

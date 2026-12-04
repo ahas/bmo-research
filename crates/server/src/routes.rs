@@ -85,18 +85,6 @@ fn owner(headers: &HeaderMap) -> Result<Option<Owner>, String> {
   Owner::named(named(OWNER_KEY)?, named(OWNER_UNIT)?)
 }
 
-/// The supervisor a call's `Asked-By` names as the one whose turn asked the run (`docs/api.md`, 「The wire
-/// format」): none where it names none or an empty name.
-fn asked_by(headers: &HeaderMap) -> Result<Option<String>, String> {
-  match headers.get(ASKED_BY) {
-    None => Ok(None),
-    Some(value) => value
-      .to_str()
-      .map(|name| Some(name.trim().to_owned()).filter(|name| !name.is_empty()))
-      .map_err(|_| format!("{ASKED_BY} is not readable text")),
-  }
-}
-
 fn bad(why: impl Into<String>) -> Response {
   failure(StatusCode::BAD_REQUEST, "bad-request", why)
 }
@@ -591,16 +579,16 @@ async fn list_facts(State(app): Shared, Query(q): Queries) -> Response {
 // research runs
 
 async fn create_research_run(State(app): Shared, headers: HeaderMap, bytes: Bytes) -> Response {
-  let (ask, owner, asked_by) = match (body::<ResearchRunAsk>(&bytes), owner(&headers), asked_by(&headers)) {
-    (Ok(a), Ok(o), Ok(s)) => (a, o, s),
-    (Err(r), _, _) | (_, Err(r), _) | (_, _, Err(r)) => return bad(r),
+  let (ask, owner) = match (body::<ResearchRunAsk>(&bytes), owner(&headers)) {
+    (Ok(a), Ok(o)) => (a, o),
+    (Err(r), _) | (_, Err(r)) => return bad(r),
   };
   let filing = if ask.key == crate::references::KEY {
     crate::runner::Filing::References
   } else {
     crate::runner::Filing::Room
   };
-  match crate::runner::launch(app, ask, filing, owner, asked_by).await {
+  match crate::runner::launch(app, ask, filing, owner).await {
     Ok(run) => (StatusCode::ACCEPTED, Json(run)).into_response(),
     Err(Launch::Ask(why)) => bad(why),
     Err(Launch::Unavailable(why)) => failure(StatusCode::SERVICE_UNAVAILABLE, "unavailable", why),

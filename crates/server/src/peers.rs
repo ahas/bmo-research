@@ -26,7 +26,7 @@ const STOPPING: &str = "stopping";
 /// The code agency answers a session's start with when no road of the role can carry the run now: the one
 /// refusal of a start that is waited out rather than failed (`docs/runner.md`, 「One run, step by step」).
 const ROAD_CLOSED: &str = "road-closed";
-// The code agency refuses a supervisor it does not hold with.
+/// The code agency refuses a supervisor it does not hold with; a run asked by one reads its role as no one's.
 const UNKNOWN_SUPERVISOR: &str = "unknown-supervisor";
 
 /// The count each turn this process sends is keyed by: a key of its own for every turn, the same for every
@@ -986,22 +986,23 @@ impl Peers {
 
   /// One role as agency answers it, its agents' roads among its fields: the configuration every run of it goes
   /// out on, read in place of a slot (`docs/runner.md`, 「One run, step by step」). Read for the supervisor that
-  /// asked the run where one did, it answers that supervisor's seats and the roads of it each follows; a
-  /// supervisor agency holds no longer is logged and the role read as for a run no supervisor asked.
+  /// asked the run, where one did, it answers only the seats that supervisor may take, each with the supervisor's
+  /// roads it goes out on before its own; a supervisor agency does not hold is logged and the role read as for a
+  /// run no supervisor asked, whose answer names no `askedBy`.
   pub async fn role(&self, name: &str, asked_by: Option<&str>) -> Result<Value, Fault> {
     let path = format!("/roles/{}", segment(name));
     let what = format!("GET {path}");
-    if let Some(asked_by) = asked_by {
+    if let Some(supervisor) = asked_by {
       let (agency, answered) = self
         .agency_answer(&what, |peers, agency| {
-          peers.request(agency, reqwest::Method::GET, &path).query(&[("askedBy", asked_by)])
+          peers.request(agency, reqwest::Method::GET, &path).query(&[("askedBy", supervisor)])
         })
         .await?;
       if answered.status != 422 || code_of(&answered.body).as_deref() != Some(UNKNOWN_SUPERVISOR) {
         return judged(&agency, answered, &what, false);
       }
       eprintln!(
-        "bmo-research: agency holds no supervisor {asked_by}; the role {name} is read as no one's ask"
+        "bmo-research: agency holds no supervisor {supervisor}; the role {name} is read as no one's ask"
       );
     }
     self

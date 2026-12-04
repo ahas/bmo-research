@@ -20,9 +20,6 @@ pub const OWNER_KEY: &str = "Owner-Key";
 /// The header naming the organisation unit a call acts for, its number in decimal.
 pub const OWNER_UNIT: &str = "Owner-Unit";
 
-/// The header naming the supervisor whose turn asked a research run, by its name.
-pub const ASKED_BY: &str = "Asked-By";
-
 /// Whom work is asked for (`docs/api.md`, 「The wire format」): an account or an organisation unit, each by
 /// its number. Work naming neither is the platform's own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -750,6 +747,10 @@ pub struct ResearchRunAsk {
   /// the model the run goes out on; its role's first seat's where none is named
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub model: Option<String>,
+  /// the supervisor whose turn asked the research, which the `research/run` tool reads off the calling session's
+  /// record and never off what the model wrote; none for a research no supervisor asked
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub asked_by: Option<String>,
 }
 
 /// Where a research run stands: `waiting` while no road of its role can carry it, or its card is not granted
@@ -798,7 +799,7 @@ pub struct ResearchRunView {
   pub key: String,
   pub query: String,
   pub asker: Option<String>,
-  /// the supervisor whose turn asked the run, its `Asked-By`, or null for a run no supervisor asked
+  /// the supervisor whose turn asked it; null for a research no supervisor asked
   #[serde(default)]
   pub asked_by: Option<String>,
   pub room_id: Option<i64>,
@@ -955,7 +956,6 @@ pub struct ResearchClient {
   http: reqwest::Client,
   token: Option<String>,
   owner: Option<Owner>,
-  asked_by: Option<String>,
 }
 
 impl ResearchClient {
@@ -970,7 +970,6 @@ impl ResearchClient {
       base,
       token: None,
       owner: None,
-      asked_by: None,
     }
   }
 
@@ -986,12 +985,6 @@ impl ResearchClient {
     self
   }
 
-  /// The client naming `supervisor` as the one whose turn asks the research runs it starts; none names none.
-  pub fn asked_by(mut self, supervisor: Option<String>) -> ResearchClient {
-    self.asked_by = supervisor;
-    self
-  }
-
   fn req(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
     let mut r = self.http.request(method, format!("{}{}", self.base, path));
     if let Some(t) = &self.token {
@@ -999,9 +992,6 @@ impl ResearchClient {
     }
     if let Some((name, value)) = self.owner.map(|owner| owner.header()) {
       r = r.header(name, value);
-    }
-    if let Some(supervisor) = &self.asked_by {
-      r = r.header(ASKED_BY, supervisor);
     }
     r
   }
