@@ -92,3 +92,4 @@ rusqlite.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 toml.workspace = true
+url.workspace = true

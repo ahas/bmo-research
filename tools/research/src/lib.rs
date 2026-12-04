@@ -160,7 +160,11 @@ pub async fn answer(handed: Value) -> Value {
     },
     _ => None,
   };
-  let client = daemon.client().for_owner(owner);
+  let asker = match name {
+    "run" => record_asker(session),
+    _ => None,
+  };
+  let client = daemon.client().for_owner(owner).asked_by(asker);
   match call(&client, name, &arguments, capabilities.contains(OWNER)).await {
     Ok(text) => result(text, false),
     Err(why) => result(why, true),
@@ -185,6 +189,16 @@ pub fn record_owner(session: &Value) -> Result<Option<Owner>, String> {
   let unit = if named(&account) { None } else { unit };
   Owner::named(account.as_deref(), unit.as_deref())
     .map_err(|why| format!("the session record names no owner: {why}"))
+}
+
+/// The supervisor a session record names as the one whose turn holds it (`docs/api.md`, 「The tools」): its
+/// `holderName`, which agency writes and no call's arguments reach; none where it names no holder.
+pub fn record_asker(session: &Value) -> Option<String> {
+  session["holderName"]
+    .as_str()
+    .map(str::trim)
+    .filter(|name| !name.is_empty())
+    .map(str::to_owned)
 }
 
 /// The calendar a topic's arguments name: `calendar` with its `realm` and `calendarId`, the realm the owner's

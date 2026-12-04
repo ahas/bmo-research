@@ -53,12 +53,15 @@ fn a_store_with_no_schema_takes_the_baseline_whole_with_its_first_categories() {
   installed(&install, 20);
   drop(Store::open(&install).unwrap());
 
-  assert_eq!(schema_version(), 24);
+  assert_eq!(schema_version(), 25);
   assert_eq!(shape(&dir.join("research.db")), shape(&install.join("research.db")));
-  for table in ["queue", "research_runs"] {
-    let held = columns(&dir.join("research.db"), table);
-    assert!(held.ends_with(&["owner_account".into(), "owner_unit".into()]), "{table}: {held:?}");
-  }
+  let held = columns(&dir.join("research.db"), "queue");
+  assert!(held.ends_with(&["owner_account".into(), "owner_unit".into()]), "queue: {held:?}");
+  let held = columns(&dir.join("research.db"), "research_runs");
+  assert!(
+    held.ends_with(&["owner_account".into(), "owner_unit".into(), "asked_by".into()]),
+    "research_runs: {held:?}"
+  );
   let conn = rusqlite::Connection::open(dir.join("research.db")).unwrap();
   let names: String = conn
     .query_row(
@@ -80,7 +83,7 @@ fn an_install_at_the_last_release_before_the_baseline_takes_the_steps_after_it_o
 
   for _ in 0..2 {
     let store = Store::open(&dir).unwrap();
-    assert_eq!(store.version().unwrap(), 24);
+    assert_eq!(store.version().unwrap(), 25);
     assert!(store.categories().unwrap().is_empty(), "no category is seeded into an install");
     assert_eq!(
       store.item_owner(1).unwrap(),

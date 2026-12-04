@@ -25,7 +25,7 @@ const BASELINE: i64 = 20;
 /// the finished page's consistency check the names of its own, the review being the work over a document
 /// before it is filed; the third lets go of the agency slot requests a research run no longer holds, its
 /// sessions being all it holds; and the fourth leaves the demands with the run each stands for, no try between
-/// them and the card.
+/// them and the card; the fifth keeps the supervisor whose turn asked a research run.
 const STEPS: &[&str] = &[
   "
   alter table queue add column owner_account integer;
@@ -45,6 +45,9 @@ const STEPS: &[&str] = &[
   ",
   "
   alter table demands drop column try_id;
+  ",
+  "
+  alter table research_runs add column asked_by text;
   ",
 ];
 
@@ -210,6 +213,8 @@ pub struct NewResearchRun<'a> {
   pub tells: bool,
   /// The account or the unit it is asked for; none for the platform's own.
   pub owner: Option<Owner>,
+  /// The supervisor whose turn asked it, learnt from the asking session's record; none for any other ask.
+  pub asked_by: Option<&'a str>,
 }
 
 /// A research run's row, whole (`docs/store.md`, `research_runs`).
@@ -249,6 +254,8 @@ pub struct ResearchRunRow {
   pub pending: Vec<String>,
   /// The account or the unit it is asked for; none for the platform's own.
   pub owner: Option<Owner>,
+  /// The supervisor whose turn asked it; none for any other ask.
+  pub asked_by: Option<String>,
 }
 
 impl ResearchRunRow {
@@ -259,6 +266,7 @@ impl ResearchRunRow {
       key: self.key.clone(),
       query: self.query.clone(),
       asker: self.asker.clone(),
+      asked_by: self.asked_by.clone(),
       room_id: self.room_id,
       provider: self.provider.clone(),
       model: self.model.clone(),
@@ -291,7 +299,7 @@ const RESEARCH_RUN_COLUMNS: &str = "id, key, line, query, asker, options, room_i
   document_id, title, description, link, continues, answered,
   coalesce((select pages.narrations from pages where pages.document_id = research_runs.document_id), '[]'),
   coalesce((select pages.pending from pages where pages.document_id = research_runs.document_id), '[]'),
-  owner_account, owner_unit";
+  owner_account, owner_unit, asked_by";
 
 /// The shape an item of a category is asked in: the category's, and in a `manual-or-investigation`
 /// category the one its item kind takes.
@@ -1961,8 +1969,8 @@ impl Store {
     conn
       .execute(
         "insert into research_runs (key, line, query, asker, options, room_id, provider, model, state,
-           started_at, branches_allowed, record, tells, owner_account, owner_unit)
-         values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'waiting', ?9, ?10, '{}', ?11, ?12, ?13)",
+           started_at, branches_allowed, record, tells, owner_account, owner_unit, asked_by)
+         values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'waiting', ?9, ?10, '{}', ?11, ?12, ?13, ?14)",
         params![
           new.key,
           new.line,
@@ -1976,7 +1984,8 @@ impl Store {
           new.branches_allowed,
           new.tells,
           owner_account,
-          owner_unit
+          owner_unit,
+          new.asked_by
         ],
       )
       .map_err(|e| e.to_string())?;
@@ -2396,6 +2405,7 @@ fn read_research_run(r: &rusqlite::Row<'_>) -> rusqlite::Result<ResearchRunRow> 
     narrations: serde_json::from_str(&r.get::<_, String>(26)?).unwrap_or_default(),
     pending: serde_json::from_str(&r.get::<_, String>(27)?).unwrap_or_default(),
     owner: owner_of(r.get(28)?, r.get(29)?),
+    asked_by: r.get(30)?,
   })
 }
 

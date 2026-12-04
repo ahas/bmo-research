@@ -42,6 +42,12 @@ the one to read.
   400 `bad-request`. A call naming neither asks for work nobody asked for, the platform's own. The item or the
   run keeps its owner, and every call the work makes into the artifact service names it (「Calls this unit
   makes」). Every other route reads neither header.
+- **The supervisor whose turn asked a run is named in a header** on `POST /research-runs`: `Asked-By`, that
+  supervisor's name as agency holds it, which the `research/run` tool takes from the session's own record
+  (「The tools」) and never from what its caller writes. The run keeps it as `askedBy` and reads its role and
+  starts every session of it for that supervisor (`docs/runner.md`, 「One run, step by step」). A call naming
+  none, a deep dive's try and a unit's own ask among them, is asked by no supervisor. Every other route reads
+  no such header.
 - A failure is a non-2xx status with `code` and `error`:
 
 | Status | `code` | When |
@@ -345,7 +351,8 @@ the one to read.
 - **A run is kept for its owner,** the account or the unit its `Owner-Key` or `Owner-Unit` names (「The wire
   format」), and its document is filed, read and finished for that owner; a run whose ask names neither, like
   a deep dive's try of an item the scan took in, is the platform's own. `asker` is a name the run's words
-  are written for and decides no owner.
+  are written for and decides no owner, and decides no supervisor either: the run's asking supervisor is its
+  `Asked-By` alone.
 - **A `references` ask** is the drawing service's, and its `options` object holds `subjectKey` (the
   subject's key in the brain), `kind` (`character`, `person`, `place`, `object`, `style`, `work` or
   `other`), `language` (`ko` or `en`, the language of the person who asked for the draw), `candidateLimit`
@@ -365,7 +372,8 @@ the one to read.
   the research brings back stands in this answer: the reviewed document, its spoken narration and its share
   link reach the room the run names once the run has ended (「The room」). The run goes on in the background to its end, with no clock (`docs/runner.md`, 「Nothing of a run is clocked」); a session
   agency does not start for it ends it `cut` or `failed` (`docs/runner.md`, 「One run, step by step」).
-- **A research run** is `runId`, `key`, `query`, `asker`, `roomId`, `provider`, `model`, `state` (`waiting`,
+- **A research run** is `runId`, `key`, `query`, `asker`, `askedBy` (the supervisor whose turn asked it, its
+  `Asked-By`, or null), `roomId`, `provider`, `model`, `state` (`waiting`,
   `running` or `closed`), `outcome` (`answered`, `failed`, `skipped` where an advisory's fixed builds predate
   the age floor, or `cut` where what it stood on went away, `docs/runner.md`, 「A cut run」; null while open),
   `startedAt`, `finishedAt`, `documentId` and `link` (the filed document and its share link, null where none
@@ -883,6 +891,10 @@ daemon's settings name, read under the data root the session record's `BMO_DATA_
   `ownerAccount`, sent as `Owner-Key`, else the organisation unit its `labels.unit` names, sent as
   `Owner-Unit` (「The wire format」); a record naming neither asks for the platform's own work. A record whose
   `ownerAccount` or `labels.unit` is no positive whole number is refused, saying so.
+- **`research/run` names the record's holder as the run's asker:** the session record's `holderName`, the
+  supervisor whose turn holds the session where a supervisor's turn calls it, sent as `Asked-By` (「The wire
+  format」), and no argument of the call. A holder agency holds as no supervisor, a role's run among them, asks
+  the run of no supervisor (`docs/runner.md`, 「One run, step by step」).
 - **An entry that both reads and changes** is shown to a session holding `research.ask`, and the tool
   refuses its changing actions to a session whose record does not also hold `research.owner`.
 - **Each answers a short text** for the model to read, and a refusal as a result marked as an error.

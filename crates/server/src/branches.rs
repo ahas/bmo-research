@@ -182,7 +182,7 @@ async fn carried(
   loop {
     let seats = app
       .peers
-      .role(role)
+      .role(role, row.asked_by.as_deref())
       .await
       .map(|held| runner::seats(&held, named))
       .map_err(|fault| format!("agency's role {role} was not read for the branch: {fault}"))?;

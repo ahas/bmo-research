@@ -57,14 +57,29 @@ const fn header(name: &'static str, description: &'static str) -> Param {
 }
 
 /// The headers naming the owner work is asked for, at most one of them (`docs/api.md`, 「The wire format」).
-const OWNER_HEADERS: [Param; 2] = [
+const OWNER_HEADERS: [Param; 2] = [owner_key(), owner_unit()];
+
+const fn owner_key() -> Param {
   header(
     OWNER_KEY,
     "the account the work is asked for, its number in decimal; not with Owner-Unit",
-  ),
+  )
+}
+
+const fn owner_unit() -> Param {
   header(
     OWNER_UNIT,
     "the organisation unit the work is asked for, its number in decimal; not with Owner-Key",
+  )
+}
+
+/// What a run's ask names in its headers: the owner it is asked for, and the supervisor whose turn asked it.
+const RUN_ASK_HEADERS: [Param; 3] = [
+  owner_key(),
+  owner_unit(),
+  header(
+    ASKED_BY,
+    "the supervisor whose turn asked the run, as the session's own record names it; none for any other ask",
   ),
 ];
 
@@ -384,7 +399,7 @@ pub const OPERATIONS: &[Operation] = &[
     id: "createResearchRun",
     tag: "research runs",
     summary: "Ask a research: a search at a depth, for the owner its headers name, answered at once; its reviewed document, its narration and its share link come back to the room.",
-    params: &OWNER_HEADERS,
+    params: &RUN_ASK_HEADERS,
     body: Some("ResearchRunAsk"),
     answer: (202, Some("ResearchRun")),
     codes: &["bad-request", "unavailable", "failed"],

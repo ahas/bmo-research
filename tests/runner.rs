@@ -1864,3 +1864,71 @@ async fn the_retired_browse_key_is_refused_and_answers_what_the_keys_are() {
   assert!(!said["error"].as_str().unwrap().contains("browse:"), "{}", said["error"]);
   assert!(ground.asked_path("agency", "POST", "/slot-requests").is_empty(), "nothing is asked");
 }
+
+#[tokio::test]
+async fn a_supervisor_s_run_keeps_an_agent_s_own_road_and_sends_one_naming_none_on_the_supervisor_s() {
+  let (ground, _base, client) = served().await;
+  {
+    let mut world = ground.world.lock().unwrap();
+    world
+      .supervisors
+      .insert("chat-supervisor".into(), vec![("deepseek".into(), "asker-model".into())]);
+    world.agents = Some(json!([
+      {"name": "seat-01", "provider": "registered", "model": "slot-model", "enabled": true},
+      {"name": "seat-02", "provider": null, "model": null, "enabled": true},
+    ]));
+    world.closed_roads.insert(("registered".into(), "slot-model".into()));
+  }
+  let asked = client
+    .asked_by(Some("chat-supervisor".into()))
+    .ask_research(&ResearchRunAsk {
+      key: "search:basic".into(),
+      query: "Q".into(),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+  let run = closed(&ground, asked.run_id).await;
+  assert_eq!(
+    run.asked_by.as_deref(),
+    Some("chat-supervisor"),
+    "the run keeps the supervisor that asked it"
+  );
+  assert_eq!((run.provider.as_str(), run.model.as_str()), ("deepseek", "asker-model"));
+  let started = sessions(&ground);
+  let first = &started[0];
+  assert_eq!(
+    (first["agent"].as_str(), first["provider"].as_str(), first["askedBy"].as_str()),
+    (Some("seat-01"), None, Some("chat-supervisor")),
+    "an agent that does not follow its asker is tried on its own road first"
+  );
+  assert!(
+    started[1..].iter().all(|start| start["agent"] == "seat-02"
+      && start["model"] == "asker-model"
+      && start["askedBy"] == "chat-supervisor"),
+    "the agent naming no road goes out on the supervisor's road, every session naming the supervisor: {started:?}"
+  );
+}
+
+#[tokio::test]
+async fn a_supervisor_agency_does_not_hold_asks_its_run_of_no_one() {
+  let (ground, _base, client) = served().await;
+  let asked = client
+    .asked_by(Some("gone-supervisor".into()))
+    .ask_research(&ResearchRunAsk {
+      key: "search:basic".into(),
+      query: "Q".into(),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+  closed(&ground, asked.run_id).await;
+  let started = sessions(&ground);
+  assert!(!started.is_empty());
+  assert!(
+    started
+      .iter()
+      .all(|start| start["agent"] == "seat-01" && start.get("askedBy").is_none()),
+    "the role is read again as no supervisor's and its starts name none: {started:?}"
+  );
+}

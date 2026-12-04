@@ -1536,6 +1536,14 @@
       "ResearchRunView": {
         "description": "One research run as the runner's ledger holds it.",
         "properties": {
+          "askedBy": {
+            "default": null,
+            "description": "the supervisor whose turn asked the run, its `Asked-By`, or null for a run no supervisor asked",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "asker": {
             "type": [
               "string",
@@ -1642,6 +1650,7 @@
           "key",
           "query",
           "asker",
+          "askedBy",
           "roomId",
           "provider",
           "model",
@@ -2975,6 +2984,15 @@
             "required": false,
             "schema": {
               "description": "the organisation unit the work is asked for, its number in decimal; not with Owner-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Asked-By",
+            "required": false,
+            "schema": {
+              "description": "the supervisor whose turn asked the run, as the session's own record names it; none for any other ask",
               "type": "string"
             }
           }

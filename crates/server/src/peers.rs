@@ -26,6 +26,8 @@ const STOPPING: &str = "stopping";
 /// The code agency answers a session's start with when no road of the role can carry the run now: the one
 /// refusal of a start that is waited out rather than failed (`docs/runner.md`, 「One run, step by step」).
 const ROAD_CLOSED: &str = "road-closed";
+// The code agency refuses a supervisor it does not hold with.
+const UNKNOWN_SUPERVISOR: &str = "unknown-supervisor";
 
 /// The count each turn this process sends is keyed by: a key of its own for every turn, the same for every
 /// send of it, so agency attaches a send it did not answer to the turn already standing under it.
@@ -983,13 +985,27 @@ impl Peers {
   }
 
   /// One role as agency answers it, its agents' roads among its fields: the configuration every run of it goes
-  /// out on, read in place of a slot (`docs/runner.md`, 「One run, step by step」).
-  pub async fn role(&self, name: &str) -> Result<Value, Fault> {
+  /// out on, read in place of a slot (`docs/runner.md`, 「One run, step by step」). Read for the supervisor that
+  /// asked the run where one did, it answers that supervisor's seats and the roads of it each follows; a
+  /// supervisor agency holds no longer is logged and the role read as for a run no supervisor asked.
+  pub async fn role(&self, name: &str, asked_by: Option<&str>) -> Result<Value, Fault> {
     let path = format!("/roles/{}", segment(name));
+    let what = format!("GET {path}");
+    if let Some(asked_by) = asked_by {
+      let (agency, answered) = self
+        .agency_answer(&what, |peers, agency| {
+          peers.request(agency, reqwest::Method::GET, &path).query(&[("askedBy", asked_by)])
+        })
+        .await?;
+      if answered.status != 422 || code_of(&answered.body).as_deref() != Some(UNKNOWN_SUPERVISOR) {
+        return judged(&agency, answered, &what, false);
+      }
+      eprintln!(
+        "bmo-research: agency holds no supervisor {asked_by}; the role {name} is read as no one's ask"
+      );
+    }
     self
-      .agency_call(&format!("GET {path}"), false, |peers, agency| {
-        peers.request(agency, reqwest::Method::GET, &path)
-      })
+      .agency_call(&what, false, |peers, agency| peers.request(agency, reqwest::Method::GET, &path))
       .await
   }
 
