@@ -35,7 +35,14 @@ fn no_page(product: &str) -> Gap {
 fn no_picture(product: &str) -> Gap {
   Gap {
     product: product.to_owned(),
-    short: Short::NoPicture,
+    short: Short::NoPicture { reasoned: false },
+  }
+}
+
+fn reason_only(product: &str) -> Gap {
+  Gap {
+    product: product.to_owned(),
+    short: Short::NoPicture { reasoned: true },
   }
 }
 
@@ -108,16 +115,37 @@ fn a_picture_the_document_would_leave_out_is_no_product_s_picture() {
 }
 
 #[test]
-fn a_product_whose_entry_says_why_it_has_no_picture_is_no_gap() {
+fn a_product_whose_entry_only_says_why_it_has_no_picture_is_still_a_gap() {
   let result = "===ITEM===\nNAME: Speaker A\nOne cheap speaker.\nPICTURES: none :: the listing's own page and \
                 two reviews were opened and each carries no image of the speaker itself\n";
   let read = Reading::read(result);
 
-  assert!(read.gaps().is_empty(), "{:?}", said(result));
+  assert_eq!(read.gaps().to_vec(), [reason_only("Speaker A")], "a reason alone fills nothing");
+  assert_eq!(said(result), ["\"Speaker A\" has no picture, only a reason it has none".to_owned()]);
   let pictures = read.pictures();
-  assert_eq!((pictures.products, pictures.with), (1, 0));
+  assert_eq!((pictures.products, pictures.with, pictures.left()), (1, 0, 1));
   assert_eq!(pictures.reasoned, ["Speaker A".to_owned()]);
   assert!(pictures.without.is_empty());
+}
+
+#[test]
+fn a_reason_the_fill_replaced_by_a_picture_is_filled_and_a_reason_written_again_is_not() {
+  let asked = vec![reason_only("Speaker A"), no_picture("Amp B")];
+  // The fill finds the speaker's picture and can only say again why the amp has none.
+  let answer = "===ITEM===\nNAME: Speaker A\nIMAGE: https://shop.example/a.jpg :: the front :: Speaker A :: \
+                front :: shop\nSOURCE [1]: https://shop.example/a :: the listing\n===ITEM===\nNAME: Amp \
+                B\nPICTURES: none :: its listing and its maker's page show only the box\n";
+
+  let judged = Reading::read(answer).judged(&asked);
+
+  assert_eq!(judged.filled, [reason_only("Speaker A")]);
+  assert_eq!(
+    judged.unfilled,
+    [no_picture("Amp B")],
+    "a reason in place of nothing still fills nothing"
+  );
+  assert!(judged.left_out.is_empty() && judged.added.is_empty(), "{judged:?}");
+  assert!(judged.improved());
 }
 
 #[test]
@@ -165,7 +193,7 @@ fn the_products_of_a_result_are_counted_as_to_being_seen() {
                 shows only boxes\n===ITEM===\nNAME: Cable C\nA cable.\n";
   let pictures = seen(result);
 
-  assert_eq!((pictures.products, pictures.with), (3, 1));
+  assert_eq!((pictures.products, pictures.with, pictures.left()), (3, 1, 2));
   assert_eq!(pictures.reasoned, ["Amp B".to_owned()]);
   assert_eq!(pictures.without, ["Cable C".to_owned()]);
 }

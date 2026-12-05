@@ -35,15 +35,20 @@ pub enum Short {
   Unchecked { head: String, at: usize },
   /// The row names no page the product is sold on.
   NoPage,
-  /// No picture the document keeps stands for the product, and nothing states a reason for standing without
-  /// one.
-  NoPicture,
+  /// No picture the document keeps stands for the product. A reason its entry gives for standing without one
+  /// (`reasoned`) is said with it, and the picture is asked for all the same: a reason alone fills nothing.
+  NoPicture { reasoned: bool },
 }
 
 impl Gap {
   /// Whether this is the gap a product's picture leaves, which the run's log counts beside the rest.
   pub fn is_picture(&self) -> bool {
-    matches!(self.short, Short::NoPicture)
+    matches!(self.short, Short::NoPicture { .. })
+  }
+
+  /// Whether this is a product's missing picture whose entry states only why none could be found.
+  pub fn is_reasoned_picture(&self) -> bool {
+    matches!(self.short, Short::NoPicture { reasoned: true })
   }
 
   /// What the gap is called in the fill's question and in the run's log.
@@ -51,7 +56,10 @@ impl Gap {
     match &self.short {
       Short::Unchecked { head, .. } => format!("{} of {:?} is unchecked", head, self.product),
       Short::NoPage => format!("the row {:?} names no page it is sold on", self.product),
-      Short::NoPicture => format!("{:?} has no picture", self.product),
+      Short::NoPicture { reasoned: false } => format!("{:?} has no picture", self.product),
+      Short::NoPicture { reasoned: true } => {
+        format!("{:?} has no picture, only a reason it has none", self.product)
+      }
     }
   }
 
@@ -74,7 +82,7 @@ impl Gap {
           at: theirs_at,
         },
       ) => mine_at == theirs_at && same_name(mine, theirs),
-      (Short::NoPage, Short::NoPage) | (Short::NoPicture, Short::NoPicture) => true,
+      (Short::NoPage, Short::NoPage) | (Short::NoPicture { .. }, Short::NoPicture { .. }) => true,
       _ => false,
     }
   }
@@ -127,10 +135,17 @@ pub struct Pictures {
   pub products: usize,
   /// How many of them a picture the document keeps stands for.
   pub with: usize,
-  /// Which stand without one and state the reason for it.
+  /// Which stand without one and state the reason for it, which still leaves them without one.
   pub reasoned: Vec<String>,
   /// Which stand without one and state nothing about it.
   pub without: Vec<String>,
+}
+
+impl Pictures {
+  /// How many products stand without a picture of their own, whether or not their entry says why.
+  pub fn left(&self) -> usize {
+    self.reasoned.len() + self.without.len()
+  }
 }
 
 /// A result as the fill reads it: whether it carries product entries at all, the product rows its tables
@@ -183,10 +198,12 @@ impl Reading {
     }
 
     let products = seen(result, &rows);
-    for product in products.iter().filter(|product| product.seen == Seen::Neither) {
+    for product in products.iter().filter(|product| product.seen != Seen::Picture) {
       gaps.push(Gap {
         product: product.name.clone(),
-        short: Short::NoPicture,
+        short: Short::NoPicture {
+          reasoned: product.seen == Seen::Reason,
+        },
       });
     }
 
@@ -259,7 +276,9 @@ impl Reading {
   // one only its entries carry.
   fn carries(&self, gap: &Gap) -> bool {
     match &gap.short {
-      Short::NoPicture => self.products.iter().any(|product| same_product(&product.name, &gap.product)),
+      Short::NoPicture { .. } => {
+        self.products.iter().any(|product| same_product(&product.name, &gap.product))
+      }
       _ => self.rows.iter().any(|row| same_product(row, &gap.product)),
     }
   }

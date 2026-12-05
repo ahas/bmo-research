@@ -564,6 +564,9 @@ pub struct ReviewAsk {
   pub question: String,
   /// What the document's writer is asked with when the review sends it back, `{findings}` set to the list.
   pub rewrite: String,
+  /// What the writer is asked with once the last rewrite is spent and the review still names only faults of
+  /// single statements: take them out or move them to the unconfirmed part, `{findings}` set to the list.
+  pub settle: String,
   pub rulebook: String,
   pub section: String,
   pub sends: usize,

@@ -1758,8 +1758,8 @@ async fn a_product_result_left_unfilled_is_asked_to_fill_it_and_a_fill_no_better
     .unwrap();
   assert_eq!(
     seen.text,
-    "The result gives a picture to 0 of its 1 product. 1 carries neither a picture nor a reason: \"Speaker \
-     A\".",
+    "The result gives a picture to 0 of its 1 product, leaving 1 without one. 1 carries neither a picture \
+     nor a reason: \"Speaker A\".",
     "the fill's last word counts the products the filed result leaves without one"
   );
 }
@@ -1834,6 +1834,62 @@ async fn a_fill_that_fills_something_of_what_it_was_asked_becomes_the_result_and
       .as_array()
       .is_some_and(|tools| tools.iter().any(|tool| tool == "web.rulebooks")),
     "the fill reads the rulebooks it is held to: {fill}"
+  );
+}
+
+#[tokio::test]
+async fn a_product_that_only_says_why_it_has_no_picture_is_asked_for_it_and_the_log_counts_the_pictures() {
+  let (ground, _base, client) = served().await;
+  let table = "SECTION: Compared\n| Product | Price |\n|---|---|\n| [Speaker A](https://shop.example/a) | 9 USD \
+               |\n\n===ITEM===\nNAME: Speaker A\n";
+  let result = format!(
+    "{}\n{table}PICTURES: none :: one review was opened and shows only the box\n",
+    narrated_result(1, "")
+  );
+  ground.world.lock().unwrap().raw.insert(1, result);
+  ground.world.lock().unwrap().fill.push_back(format!(
+    "{}\n{table}IMAGE: https://shop.example/a.jpg :: the front :: Speaker A :: front :: shop\nSOURCE [9]: \
+     https://shop.example/a :: the listing\n",
+    narrated_result(1, "")
+  ));
+  client
+    .ask_research(&ResearchRunAsk {
+      key: "search:basic".into(),
+      query: "Which speaker answers fastest?".into(),
+      room_id: Some(5),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+
+  closed_saying(&ground, 1, "fill", "The result gives a picture").await;
+  let said = ground
+    .app
+    .store
+    .research_log(1)
+    .unwrap()
+    .iter()
+    .filter(|line| line.kind == "fill")
+    .map(|line| line.text.clone())
+    .collect::<Vec<_>>();
+  assert!(
+    said[0].contains("\"Speaker A\" has no picture, only a reason it has none"),
+    "a reason alone is asked to be filled: {said:?}"
+  );
+  assert!(
+    said.iter().any(|line| line
+      .contains("Its answer filled 1 of the 1 product picture it was asked for, leaving 0 without one.")),
+    "the round counts the pictures filled and left: {said:?}"
+  );
+  assert_eq!(
+    said.last().map(String::as_str),
+    Some("The result gives a picture to 1 of its 1 product, leaving 0 without one."),
+    "{said:?}"
+  );
+  let fill = &ground.turns_named("research-1-fill-1")[0];
+  assert!(
+    fill["prompt"].as_str().unwrap().contains("a reason alone fills nothing"),
+    "the fill is told a reason does not stand for a picture"
   );
 }
 
@@ -1953,14 +2009,87 @@ async fn a_document_the_review_sends_back_is_rewritten_and_passed_on_the_next_re
   );
 }
 
+/// The whole document a settle answers with: the statement the review named moved to the unconfirmed part.
+fn settled_document(run: i64) -> String {
+  format!(
+    "ANSWERED: yes :: the run\nTITLE: Research {run}\nTOPIC: What the settle kept\n\nVERDICT:\nRun {run} \
+     answered.\n\nUNCONFIRMED:\n1. The verdict's price, which no source carries, settled by the settle.\nSOURCE \
+     [1]: https://example.org/{run} :: the answer\n"
+  )
+}
+
 #[tokio::test]
-async fn a_document_the_review_never_passes_files_nothing_and_names_the_faults_it_still_holds() {
+async fn a_document_whose_last_review_names_only_single_statements_is_settled_and_filed() {
   let ground = support::ground(|_| {}).await;
   let base = support::serve(research_server::routes::router(ground.app.clone())).await;
   let client = ResearchClient::new(&base).with_token("test-token");
   let sends = words::runner().review.sends;
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.review = std::collections::VecDeque::from(
+      (0..sends + 1)
+        .map(|_| sent_back("No source carries the verdict's price."))
+        .collect::<Vec<_>>(),
+    );
+    world.settle = Some(settled_document(1));
+  }
+  let asked = client
+    .ask_research(&ResearchRunAsk {
+      key: "search:basic".into(),
+      query: "What does it cost?".into(),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+  let run = closed(&ground, asked.run_id).await;
+  assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
+  assert_eq!(ground.turns_named("research-1-rewrite-1").len(), 1);
+  assert_eq!(
+    ground.turns_named("research-1-rewrite-2").len(),
+    1,
+    "so many rewrites as `[review]` sends"
+  );
+  assert!(ground.turns_named("research-1-rewrite-3").is_empty(), "no rewrite past the sends");
+  assert_eq!(ground.turns_named("research-1-review-3").len(), 1, "one review past the last rewrite");
+  assert!(ground.turns_named("research-1-review-4").is_empty(), "the settle is not reviewed again");
+
+  let settle = &ground.turns_named("research-1-settle");
+  assert_eq!(settle.len(), 1, "the writer is asked once to settle what the review still names");
+  let prompt = settle[0]["prompt"].as_str().unwrap();
+  let head = words::runner().review.settle.split("{findings}").next().unwrap_or_default();
+  assert!(prompt.starts_with(head), "the settle question opens it: {prompt}");
+  assert!(
+    prompt.contains("No source carries the verdict's price."),
+    "the faults are handed over: {prompt}"
+  );
+
+  let filed = ground.run_documents();
+  assert_eq!(filed.len(), 1, "the settled document is filed");
+  assert!(
+    filed[0]["body"].as_str().unwrap().contains("settled by the settle"),
+    "the document filed is the settle's: {}",
+    filed[0]["body"]
+  );
+  let log = ground.app.store.research_log(1).unwrap();
+  assert!(
+    log.iter().any(|l| l.kind == "review"
+      && l.text.contains("taken out or moved to the unconfirmed part")
+      && l.text.contains("No source carries the verdict's price.")),
+    "the log says what was settled so: {log:?}"
+  );
+}
+
+#[tokio::test]
+async fn a_document_whose_last_review_names_a_fatal_fault_files_nothing_and_names_the_faults() {
+  let ground = support::ground(|_| {}).await;
+  let base = support::serve(research_server::routes::router(ground.app.clone())).await;
+  let client = ResearchClient::new(&base).with_token("test-token");
+  let sends = words::runner().review.sends;
+  let fatal = "FATAL: The question is left unanswered.\nWHY: The verdict names no product at all.";
   ground.world.lock().unwrap().review = std::collections::VecDeque::from(
-    (0..sends + 1).map(|_| sent_back("No source carries the verdict.")).collect::<Vec<_>>(),
+    (0..sends + 1)
+      .map(|_| format!("{}\n\n{fatal}", sent_back("No source carries the verdict.")))
+      .collect::<Vec<_>>(),
   );
   let asked = client
     .ask_research(&ResearchRunAsk {
@@ -1972,28 +2101,20 @@ async fn a_document_the_review_never_passes_files_nothing_and_names_the_faults_i
     .unwrap();
   let run = closed(&ground, asked.run_id).await;
   assert_eq!((run.state, run.outcome.as_deref()), (ResearchRunState::Closed, Some("failed")));
-  assert_eq!(run.document_id, None, "a document its review never passed is not filed");
+  assert_eq!(run.document_id, None, "a document its review still holds worthless is not filed");
   assert!(ground.run_documents().is_empty());
   let error = run.error.unwrap_or_default();
   assert!(error.contains(&format!("after {sends} rewrites")), "{error}");
-  assert!(error.contains("No source carries the verdict"), "its faults are the error: {error}");
-  assert_eq!(
-    ground.turns_named("research-1-review-1").len() + ground.turns_named("research-1-review-2").len(),
-    2,
-    "one review before each rewrite"
+  assert!(
+    error.contains("FATAL: The question is left unanswered"),
+    "its faults are the error: {error}"
   );
-  assert_eq!(ground.turns_named("research-1-rewrite-1").len(), 1);
   assert_eq!(
     ground.turns_named("research-1-rewrite-2").len(),
     1,
     "so many rewrites as `[review]` sends"
   );
-  assert!(ground.turns_named("research-1-rewrite-3").is_empty(), "no rewrite past the sends");
-  assert_eq!(
-    ground.turns_named("research-1-review-3").len(),
-    1,
-    "and one review past the last rewrite"
-  );
+  assert!(ground.turns_named("research-1-settle").is_empty(), "a fatal fault is not settled away");
   assert!(
     ground.turns_named("research-1-narration").is_empty(),
     "nothing is narrated for a document unfiled"

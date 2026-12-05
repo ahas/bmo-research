@@ -1834,12 +1834,17 @@ fn fill_said(judged: &crate::fill::Judged, asked: usize) -> String {
   let asked_pictures = pictures(&judged.filled) + pictures(&judged.unfilled) + pictures(&judged.left_out);
   if asked_pictures > 0 {
     said.push_str(&format!(
-      " Its answer filled {} of the {} product {} it was asked for, leaving {} without one.",
+      " Its answer filled {} of the {} product {} it was asked for, leaving {} without one",
       pictures(&judged.filled),
       asked_pictures,
       if asked_pictures == 1 { "picture" } else { "pictures" },
       pictures(&judged.unfilled) + pictures(&judged.left_out)
     ));
+    let reasoned = judged.unfilled.iter().filter(|gap| gap.is_reasoned_picture()).count();
+    match reasoned {
+      0 => said.push('.'),
+      _ => said.push_str(&format!(", {reasoned} of them stating only why none could be found.")),
+    }
   }
 
   if !judged.left_out.is_empty() {
@@ -1879,15 +1884,16 @@ fn pictures_said(pictures: &crate::fill::Pictures) -> String {
   };
 
   let mut said = format!(
-    "The result gives a picture to {} of its {} {}.",
+    "The result gives a picture to {} of its {} {}, leaving {} without one.",
     pictures.with,
     pictures.products,
-    if pictures.products == 1 { "product" } else { "products" }
+    if pictures.products == 1 { "product" } else { "products" },
+    pictures.left()
   );
 
   if !pictures.reasoned.is_empty() {
     said.push_str(&format!(
-      " {} {} why none could be found: {}.",
+      " {} {} only why none could be found: {}.",
       pictures.reasoned.len(),
       if pictures.reasoned.len() == 1 { "states" } else { "state" },
       named(&pictures.reasoned)
@@ -2067,7 +2073,10 @@ async fn reviewed(
     let said = review::list(&found);
     if ask > sends {
       let left: String = said.chars().take(1500).collect();
-      return Err(format!("the review still names faults after {sends} rewrites: {left}"));
+      if review::any_fatal(&found) {
+        return Err(format!("the review still names faults after {sends} rewrites: {left}"));
+      }
+      return statements_settled(app, going, sitting, writer, &said, document, found.len()).await;
     }
     note(app, run, "review", &format!("The review sent the document back, {said}"));
     seated(app, going, sitting, writer, "agency started no session for the rewrite").await?;
@@ -2086,6 +2095,52 @@ async fn reviewed(
       eprintln!("bmo-research: research {run}'s rewritten result was not kept: {why}");
     }
   }
+}
+
+/// A document whose last allowed review still names faults of single statements alone, and none that leaves
+/// it worth nothing (`docs/runner.md`, 「The review」): its writer is asked once, searching nothing more, to
+/// take each named statement out or move it into the unconfirmed part, and that answer is filed, the log
+/// saying what was settled so. A settle that does not answer ends the run with the faults still named.
+async fn statements_settled(
+  app: &App,
+  going: &Going,
+  sitting: &mut Sitting,
+  writer: &Seating,
+  said: &str,
+  document: String,
+  faults: usize,
+) -> Result<String, String> {
+  let (run, sends) = (going.run, words::runner().review.sends);
+  let left: String = said.chars().take(1500).collect();
+  let failed =
+    |why: String| format!("the review still names faults after {sends} rewrites: {left} ({why})");
+  seated(app, going, sitting, writer, "agency started no session for the settle")
+    .await
+    .map_err(failed)?;
+  let question = fill(&words::runner().review.settle, &[("findings", said)]);
+  let prompt = format!(
+    "{question}\n\n## The task it was asked with\n\n{}\n\n## The document\n\n{document}",
+    going.prompt
+  );
+  let answer = turn(app, going, sitting, &format!("research-{run}-settle"), &prompt, Kept::Result)
+    .await
+    .map_err(failed)?;
+  let document = whole(app, going, sitting, answer).await;
+  if let Err(why) = app.store.keep_research_written(run, &document) {
+    eprintln!("bmo-research: research {run}'s settled result was not kept: {why}");
+  }
+  note(
+    app,
+    run,
+    "review",
+    &format!(
+      "The review still named {faults} {} of single statements after {sends} rewrites and none that leaves \
+       the document worth nothing, so the statements named were taken out or moved to the unconfirmed part \
+       and the document is filed: {said}",
+      if faults == 1 { "fault" } else { "faults" }
+    ),
+  );
+  Ok(document)
 }
 
 /// The instructions a deep dive's page-check session is started with: the deep-dive rulebook's section on the

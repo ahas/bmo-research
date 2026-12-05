@@ -199,6 +199,8 @@ pub struct World {
   pub review: VecDeque<String>,
   /// What a rewrite turn writes; none writes the run's own result again.
   pub rewrite: Option<String>,
+  /// What a settle turn writes, once the last rewrite is spent; none writes the run's own result again.
+  pub settle: Option<String>,
   /// What each fill turn of a run writes, in the order they are asked; once they run out the writes the run's
   /// result again, which fills nothing of what it was asked.
   pub fill: VecDeque<String>,
@@ -1035,6 +1037,10 @@ async fn research_turn(w: &Shared, name: &str) -> Response {
   if review {
     let answer = world.review.pop_front().unwrap_or_else(|| "PASS".into());
     return axum::Json(json!({"outcome": "answered", "answer": answer})).into_response();
+  }
+  if name.ends_with("-settle") {
+    let result = world.settle.clone().unwrap_or_else(|| result_of(&world, run));
+    return axum::Json(json!({"outcome": "answered", "answer": result})).into_response();
   }
   if name.contains("-rewrite-") {
     let result = world.rewrite.clone().unwrap_or_else(|| result_of(&world, run));

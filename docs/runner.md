@@ -256,14 +256,16 @@ link, because those are what the runner, and nothing else, gives a run.
   for what it left unfilled —
   - every cell of its tables that reads `unchecked`, named by its row's first cell and its column's head;
   - every row of its tables whose first cell names no page, a markdown link to the product's own page;
-  - every product it carries, by its table row or the `NAME:` of its entry, that has no picture of its own and
-    states no reason for standing without one. A product's own picture is an `IMAGE:` line standing inside
+  - every product it carries, by its table row or the `NAME:` of its entry, that has no picture of its own,
+    whether or not it states a reason for standing without one: a reason alone counts as unfilled and is said
+    beside the gap. A product's own picture is an `IMAGE:` line standing inside
     that product's entry, or one written outside every entry whose own fields name that entry, and only a line
     the document keeps counts, by the rule 「The document」 states: the checker reads the result the way the
     reader is shown it, so a picture no reader ever sees fills nothing, and a picture shown for one product
     fills nothing for another. The reason is the entry's own `PICTURES: none :: <where it was looked for>`
-    line, saying a picture was searched for and none passed. Written loose in the body it excuses no entry,
-    and a `PICTURES:` line naming no reason states a fact alone.
+    line, saying a picture was searched for and none passed; the fill is asked for the picture all the same,
+    and the line stays in the document for its reader. Written loose in the body it counts for no entry, and a
+    `PICTURES:` line naming no reason states a fact alone.
 - **A result short of any of them is asked to fill them,** in a session of its own started as the run's seat
   with a page budget of its own, `pages` of `[fill]` in `prompts/runner.toml`, opening no branch and holding
   the rulebook reader: it read nothing of what the task turn read, and it is held to what the products and
@@ -273,7 +275,7 @@ link, because those are what the runner, and nothing else, gives a run.
   is held to the result's shape at the same time and may change the products it carries. The turn's text is
   read again the same way, and a gap of the list still stands where the answer carries the same product row
   (one whose name the other's name contains) with that cell reading `unchecked` again, or naming no page
-  still, or where a product it was asked to show keeps no picture the document keeps and states no reason. Of
+  still, or where a product it was asked to show keeps no picture the document keeps, whatever reason it states. Of
   what it was asked: what no longer stands is *filled*; what stands is *unfilled*; a gap whose product the
   answer carries no more, neither the row of its table nor, for a picture, the entry of it, is *left out*,
   which counts for nothing filled, as leaving a product out is not filling what was asked of it. What the
@@ -289,9 +291,8 @@ link, because those are what the runner, and nothing else, gives a run.
   was not asked about, so a result filed with a cell still `unchecked` says it was asked for and why it could
   not be had. What the last note lists is what the result that was filed itself leaves.
 - **The fill's last word counts the products of the result that stands as to being seen:** how many carry a
-  picture of their own, how many state why none could be found and names them, and how many carry neither and
-  are named by what stays unfilled. A product left without a picture is thus said either way, whether its
-  entry gave the reason or did not.
+  picture of their own and how many are left without one, then names those that state only why none could be
+  found and those that carry neither.
 
 ## What a turn wrote
 
@@ -592,7 +593,9 @@ daemon finishes, held first to the shape the deep dive asked for.
   split another way all stay as they are.
 - **It answers `PASS`, or its findings,** each a block opened by a `FINDING:` line naming the fault in one line
   and the part of the document it lies in, then a `WHY:` line saying what makes it a fault against a source, a
-  rule or a part of the question. A reviewer names faults and rewrites nothing: it holds no part of the
+  rule or a part of the question. A fault that leaves the question itself unanswered or the verdict undelivered,
+  so the document is worth nothing to its reader, opens with `FATAL:` in place of `FINDING:`; a single statement
+  that could be taken out or marked unconfirmed never does. A reviewer names faults and rewrites nothing: it holds no part of the
   document's text, and every change goes back to the session that wrote it. An answer holding neither is taken
   as naming no fault, the run's log saying so.
 - **Each finding sends the whole document back,** to a session of the run's own standing — its instructions, its
@@ -601,9 +604,12 @@ daemon finishes, held first to the shape the deep dive asked for.
   turn's text is the document: kept as what the run wrote at once, and held to its shape again where the run is a
   deep dive's (「The deep dive's page」), so a rewrite that loses the shape is asked whole before it goes back to
   the reviewer.
-- **Sends are bounded** by `[review]` `sends`: so many whole rewrites, and no more. A document the review still
-  finds faults in after them files nothing and tells no room a link: the run closes `failed` with the faults it
-  still holds named in its error, and a review turn that does not come back ends the run as any turn that does
+- **Sends are bounded** by `[review]` `sends`: so many whole rewrites, and no more. Where the review after them
+  still names faults and none is `FATAL:`, the writer is asked once more, with the settle question and no new
+  search, to take each named statement out or move it into the unconfirmed part, in a turn named
+  `research-<run>-settle`; that answer is held to its shape and filed unreviewed, the log naming what was
+  settled so. Where one is `FATAL:`, or the settle does not answer, nothing is filed and no room is told a link:
+  the run closes `failed` with the faults it still holds named in its error, and a review turn that does not come back ends the run as any turn that does
   (「A cut run」). A deep dive's try counts that failure and its next continues from the last document written
   (「A run that continues」), so a retried dive researches nothing twice and runs the review from where the
   document stood; once its tries are spent the item is blocked and its repair worker is handed those faults.
