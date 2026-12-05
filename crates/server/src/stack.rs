@@ -149,8 +149,10 @@ pub fn deployed(settings: &Settings) -> Vec<Recorded> {
     let Ok(entries) = std::fs::read_dir(&root) else {
       continue;
     };
-    for entry in entries.flatten() {
-      let path = entry.path();
+    // The folder is read in the order its system answers; the rows go out by name.
+    let mut paths: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
+    paths.sort();
+    for path in paths {
       let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
         continue;
       };

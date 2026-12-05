@@ -31,8 +31,15 @@ the one to read.
 
 - Every route is answered on the loopback address `listen` names (`docs/settings.md`), under
   `Authorization: Bearer <token>` with the token the file `token_file` names holds; the daemon writes
-  that file at its first start where it does not stand, with a fresh random token, readable by its
-  account alone. A request without the token is answered 401.
+  that file at its first start where it does not stand, with a fresh token, readable by its account
+  alone. A request without the token is answered 401.
+- **The token's form** is `sk-bmo-` followed by 64 random hex digits, so the platform's secret shapes find
+  it by its prefix alone. A token minted bare before keeps working: the file is read and compared whole,
+  whatever its form. It is made anew, in the new form, by removing `env/research.token` under the data
+  root and restarting the unit (`systemctl --user restart bmo-research.service`). The console holds the
+  value too, as the `RESEARCH_TOKEN` line of `env/web-console.env`, which the install writes only where the
+  line does not stand: that line is set to the new file's value and the console restarted
+  (`systemctl --user restart bmo-web.service`).
 - A route takes and answers JSON, keys in camelCase, times in epoch milliseconds, ids as signed 64-bit
   integers. A list is a page, `{"items": [...], "more": boolean}`, asked with `after` or `before` and
   `limit` (50 where it names none, at most 200).

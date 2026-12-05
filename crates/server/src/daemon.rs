@@ -6,13 +6,19 @@ use crate::App;
 use crate::config::Settings;
 use crate::store::Store;
 
-/// The daemon's token, written at the first start where its file does not stand, readable by its account.
-fn token(settings: &Settings) -> Result<String, String> {
+/// What every token the daemon mints begins with, so the platform's secret shapes find it by its prefix
+/// alone; the random part follows it. A token minted bare before is read and compared the same way.
+pub const TOKEN_PREFIX: &str = "sk-bmo-";
+
+/// The daemon's token, written at the first start where its file does not stand, readable by its account:
+/// [`TOKEN_PREFIX`] and 64 hex digits of random.
+pub fn token(settings: &Settings) -> Result<String, String> {
   let path = settings.token_path();
   if !path.exists() {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|e| format!("no random token could be drawn: {e}"))?;
-    let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let random: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let token = format!("{TOKEN_PREFIX}{random}");
     if let Some(dir) = path.parent() {
       std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }

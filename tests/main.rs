@@ -28,5 +28,6 @@ mod stack;
 mod stop;
 mod store;
 mod structure;
+mod token;
 mod tool;
 mod translation;
