@@ -254,9 +254,11 @@ link, because those are what the runner, and nothing else, gives a run.
 - **A search's result is checked by the runner, not only asked for,** once its rounds are done and before it
   is held to its shape (「What a result holds」): every result is read for its sections, and one that carries
   product entries (`===ITEM===`) for its products as well, for what it left unfilled —
-  - every section, from its `SECTION:` line to the next section, the verdict, the unconfirmed part or the
-    narration, entries within it included, that shows no picture the document keeps and holds no
-    `PICTURES: none :: <where it was looked for>` line. For a section that reason fills the gap, since what a
+  - every section, from its `SECTION:` line to the next section, the first entry, the verdict, the unconfirmed
+    part or the narration, that shows no picture the document keeps and no diagram it draws (a `mermaid` block)
+    and holds no `PICTURES: none :: <where it was looked for>` line. Study material (`KIND: learning`) has no
+    `SECTION:` lines; its sections are its markdown headings, each up to the next heading, leaving out a
+    heading with no text of its own and the last top-level heading, its unconfirmed list. For a section that reason fills the gap, since what a
     section is about may have nothing worth showing; a `PICTURES:` line naming no reason fills nothing;
   - every cell of its tables that reads `unchecked`, named by its row's first cell and its column's head;
   - every row of its tables whose first cell names no page, a markdown link to the product's own page;
@@ -273,8 +275,9 @@ link, because those are what the runner, and nothing else, gives a run.
 - **A result short of any of them is asked to fill them,** in a session of its own started as the run's seat
   with a page budget of its own, `pages` of `[fill]` in `prompts/runner.toml`, opening no branch and holding
   the rulebook reader: it read nothing of what the task turn read, and it is held to what the products and
-  pictures rulebooks set. The fill's question with the list of what is unfilled, then the task and the result
-  as a round's prompt is made.
+  pictures rulebooks set. The fill's question with the list of what is unfilled and the orders for what it lists,
+  the section order where a section is asked to be shown and the product order where a product is asked
+  about (`section` and `product` of `[fill]`), then the task and the result as a round's prompt is made.
 - **What the answer filled is read off what it was asked, not off how many gaps it counts,** since the answer
   is held to the result's shape at the same time and may change the products it carries. The turn's text is
   read again the same way, and a gap of the list still stands where the answer carries the same product row
@@ -592,7 +595,7 @@ daemon finishes, held first to the shape the deep dive asked for.
   belongs in the document's unconfirmed part; a verdict the document's own sections do not deliver; and a
   candidate the reader is asked to pick between (a product, a place) whose own part of the document shows it in
   no picture and says nowhere that none was to be found, which a part stating it looked for a picture and found
-  none to show is not; and a section that carries no picture fitting what it says and no `PICTURES: none`
+  none to show is not; and a section that carries no picture or drawn diagram fitting what it says and no `PICTURES: none`
   line saying where its pictures were looked for. It judges the document a reader is shown and not the lines behind it, so it reads a
   picture's absence where the reader would, once the fill has already been asked what it could fill
   (「The fill」). Taste is

@@ -507,11 +507,14 @@ pub struct RunnerWords {
 
 /// What a search's result is asked where it left cells, product links or pictures unfilled
 /// (`docs/runner.md`, 「The fill」): the question, with `{gaps}` set to the list, the fill's page budget and how
-/// many times it is asked again.
+/// many times it is asked again. `{orders}` is set to the section order where a section is asked to be shown
+/// and the product order where a product is asked about, so neither is given where nothing it governs is asked.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FillAsk {
   pub question: String,
+  pub section: String,
+  pub product: String,
   pub pages: u64,
   pub rounds: usize,
 }

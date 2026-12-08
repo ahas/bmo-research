@@ -1802,7 +1802,10 @@ async fn fill_rounds(
       );
       break;
     }
-    let question = fill(&ask.question, &[("gaps", &crate::fill::Reading::said(&asked))]);
+    let question = fill(
+      &ask.question,
+      &[("gaps", &crate::fill::Reading::said(&asked)), ("orders", &fill_orders(ask, &asked))],
+    );
     let prompt = round_prompt(&question, &going.prompt, &best);
     let answer = match turn(
       app,
@@ -2179,6 +2182,14 @@ async fn reviewed(
 
 /// The faults the runner names of its own beside the review's (`docs/runner.md`, 「The review」): each section
 /// of the document that shows no picture and says nowhere where one was looked for.
+/// The orders a fill is given for what it is asked: the section order where a section is to be shown, the
+/// product order where a product's cells, link or pictures are asked for.
+fn fill_orders(ask: &words::FillAsk, asked: &[crate::fill::Gap]) -> String {
+  let sections = asked.iter().any(|gap| gap.is_section()).then_some(ask.section.as_str());
+  let products = asked.iter().any(|gap| !gap.is_section()).then_some(ask.product.as_str());
+  [sections, products].into_iter().flatten().collect::<Vec<_>>().join(" ")
+}
+
 fn unshown_findings(sections: &[String]) -> Vec<review::Finding> {
   let ask = &words::runner().review;
   sections

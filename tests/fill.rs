@@ -323,12 +323,33 @@ fn a_section_is_shown_by_a_kept_picture_or_a_reason_inside_it_and_by_nothing_els
 }
 
 #[test]
-fn a_section_holding_product_entries_is_shown_by_a_picture_in_them() {
+fn a_section_closes_at_its_first_entry_so_a_product_s_picture_shows_the_product_alone() {
   let result = "SECTION: Candidates\nTwo speakers.\n===ITEM===\nNAME: Speaker A\nIMAGE: \
                 https://shop.example/a.jpg :: the front\nSOURCE [1]: https://shop.example/a :: the listing\n\
                 ===ITEM===\nNAME: Amp B\nAn amp.\n";
 
-  assert_eq!(Reading::read(result).gaps().to_vec(), [no_picture("Amp B")]);
+  assert_eq!(Reading::read(result).gaps().to_vec(), [unshown("Candidates"), no_picture("Amp B")]);
+}
+
+#[test]
+fn a_section_is_shown_by_a_diagram_it_draws() {
+  let result = "SECTION: Pipeline\nThe stages.\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nSECTION: \
+                Code\nThe call.\n\n```rust\nfn main() {}\n```\n";
+
+  assert_eq!(Reading::read(result).unshown_sections(), ["Code"], "a code block is no picture");
+}
+
+#[test]
+fn study_material_is_read_by_its_headings_leaving_out_a_heading_with_no_text_and_its_unconfirmed_list() {
+  let result = "KIND: learning\nTITLE: Codecs\n\n# Basics\n\n## Sampling\nA wave is measured.\n\
+                IMAGE: https://codec.example/wave.png :: a sampled wave\nSOURCE [1]: https://codec.example/w :: \
+                the primer\n\n## Frames\nSamples are grouped.\n\n```mermaid\nflowchart LR\n  S --> F\n```\n\n\
+                ## Licences\nMostly free.\nPICTURES: none :: the licence pages carry text alone\n\n# Practice\n\
+                \n## Encoding\nRun the encoder.\n\n# Not confirmed\n1. The patent dates.\n";
+  let read = Reading::read(result);
+
+  assert_eq!(read.section_count(), 4, "Basics and Practice only open the chapters under them");
+  assert_eq!(read.unshown_sections(), ["Encoding"]);
 }
 
 #[test]

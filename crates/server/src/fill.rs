@@ -4,7 +4,7 @@
 //! pictures by the rule the document keeps them by, so that what counts as a section's or a product's own
 //! picture is what its reader is actually shown.
 
-use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 
 use crate::document;
 
@@ -20,9 +20,15 @@ const NAME: &str = "NAME:";
 /// The line a section of the body opens with.
 const SECTION: &str = "SECTION:";
 
-/// The lines that close the section standing before them: another section, the answer, the unconfirmed part
-/// and the narration. An entry stands inside the section it follows.
-const SECTION_ENDS: [&str; 4] = [SECTION, "VERDICT:", "UNCONFIRMED:", "LISTEN:"];
+/// The lines that close the section standing before them: another section, an entry, which carries pictures
+/// of its own, the answer, the unconfirmed part and the narration.
+const SECTION_ENDS: [&str; 5] = [SECTION, ITEM, "VERDICT:", "UNCONFIRMED:", "LISTEN:"];
+
+/// The head line marking study material, whose parts are its markdown headings rather than `SECTION:` lines.
+const LEARNING: &str = "KIND: learning";
+
+/// The language a fenced block is drawn in where it is a diagram or a chart the document shows.
+const DRAWN: &str = "mermaid";
 
 /// How short of each other two product rows' names must be to be read as the same product's: a name this short
 /// says nothing on its own, so only an identical one matches it.
@@ -424,11 +430,39 @@ fn seen(result: &str, rows: &[String]) -> Vec<Product> {
   names.into_iter().zip(states).map(|(name, seen)| Product { name, seen }).collect()
 }
 
-/// The sections a result carries, in order, each read for whether it is shown: a picture the document keeps
-/// stands between its `SECTION:` line and the line that closes it, entries within it included, or a line
-/// there says why none is shown and where one was looked for.
+/// The sections a result carries, in order, each read for whether it is shown: a picture the document keeps,
+/// or a diagram or chart it draws, stands within the section, or a line there says why none is shown and
+/// where one was looked for. A result's sections are its `SECTION:` blocks; study material's are its markdown
+/// headings (「The fill」 in `docs/runner.md`).
 fn sections(result: &str) -> Vec<Section> {
   let lines: Vec<&str> = result.lines().collect();
+  let marked = marks(result);
+  let spans = match lines.iter().any(|line| line.trim() == LEARNING) {
+    true => headed_spans(&lines, &marked.headings),
+    false => section_spans(&lines),
+  };
+
+  let kept: Vec<usize> = document::picture_lines(result)
+    .into_iter()
+    .filter(|line| line.kept())
+    .map(|line| line.at)
+    .collect();
+  spans
+    .into_iter()
+    .map(|(name, from, to)| {
+      let within = |at: usize| at > from && at < to;
+      let shown = kept.iter().chain(&marked.drawn).any(|at| within(*at))
+        || lines
+          .iter()
+          .enumerate()
+          .any(|(at, line)| within(at) && document::reasons_no_picture(line));
+      Section { name, shown }
+    })
+    .collect()
+}
+
+// Each `SECTION:` block of a result: its name, its line and the line that closes it.
+fn section_spans(lines: &[&str]) -> Vec<(String, usize, usize)> {
   let mut spans: Vec<(String, usize, usize)> = Vec::new();
   for (at, line) in lines.iter().enumerate() {
     let trimmed = line.trim();
@@ -441,24 +475,63 @@ fn sections(result: &str) -> Vec<Section> {
       spans.push((name.to_owned(), at, usize::MAX));
     }
   }
-
-  let kept: Vec<usize> = document::picture_lines(result)
-    .into_iter()
-    .filter(|line| line.kept())
-    .map(|line| line.at)
-    .collect();
   spans
-    .into_iter()
-    .map(|(name, from, to)| {
-      let within = |at: usize| at > from && at < to;
-      let shown = kept.iter().any(|at| within(*at))
-        || lines
-          .iter()
-          .enumerate()
-          .any(|(at, line)| within(at) && document::reasons_no_picture(line));
-      Section { name, shown }
+}
+
+// Each part of study material that holds text of its own: a heading's block up to the next heading, leaving
+// out a heading that only opens the ones under it and the last top-level heading, which lists what could not
+// be confirmed in place of an unconfirmed part.
+fn headed_spans(lines: &[&str], headings: &[(usize, usize, String)]) -> Vec<(String, usize, usize)> {
+  let top = headings.iter().map(|(level, ..)| *level).min();
+  let last_top = headings.iter().rposition(|(level, ..)| Some(*level) == top);
+  headings
+    .iter()
+    .enumerate()
+    .filter(|(index, _)| Some(*index) != last_top)
+    .filter_map(|(index, (_, at, name))| {
+      let to = headings.get(index + 1).map_or(lines.len(), |(_, next, _)| *next);
+      let holds = lines[at + 1..to].iter().any(|line| !line.trim().is_empty());
+      holds.then(|| (name.clone(), *at, to))
     })
     .collect()
+}
+
+/// Where a result's markdown places its headings, each with its level, its line and its text, and the lines
+/// its diagrams and charts open on, read by the markdown reader the document is drawn with.
+#[derive(Default)]
+struct Marks {
+  headings: Vec<(usize, usize, String)>,
+  drawn: Vec<usize>,
+}
+
+fn marks(result: &str) -> Marks {
+  let line_of = |offset: usize| result[..offset].matches('\n').count();
+  let mut marks = Marks::default();
+  let mut heading: Option<(usize, usize, String)> = None;
+  for (event, range) in Parser::new_ext(result, Options::ENABLE_TABLES).into_offset_iter() {
+    match event {
+      Event::Start(Tag::Heading { level, .. }) => {
+        heading = Some((level as usize, line_of(range.start), String::new()))
+      }
+      Event::End(TagEnd::Heading(_)) => {
+        if let Some((level, at, text)) = heading.take() {
+          marks.headings.push((level, at, text.trim().to_owned()));
+        }
+      }
+      Event::Text(text) | Event::Code(text) => {
+        if let Some((_, _, held)) = heading.as_mut() {
+          held.push_str(&text);
+        }
+      }
+      Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(language)))
+        if language.trim().eq_ignore_ascii_case(DRAWN) =>
+      {
+        marks.drawn.push(line_of(range.start));
+      }
+      _ => {}
+    }
+  }
+  marks
 }
 
 // Two products the same: named alike, or one named by a name the other's holds.

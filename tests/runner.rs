@@ -1902,6 +1902,28 @@ async fn a_product_that_only_says_why_it_has_no_picture_is_asked_for_it_and_the_
   );
 }
 
+#[tokio::test]
+async fn a_fill_asked_only_to_show_sections_is_given_no_product_orders() {
+  let ground = support::ground(|_| {}).await;
+  let base = support::serve(research_server::routes::router(ground.app.clone())).await;
+  let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(support::account()));
+  ground.world.lock().unwrap().raw.insert(1, unshown_result(1));
+  let asked = client
+    .ask_research(&ResearchRunAsk {
+      key: "search:basic".into(),
+      query: "When did it begin?".into(),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+  closed(&ground, asked.run_id).await;
+
+  let fill = &ground.turns_named("research-1-fill-1")[0];
+  let prompt = fill["prompt"].as_str().unwrap();
+  assert!(prompt.contains("Give every section it names one to three pictures"), "{prompt}");
+  assert!(!prompt.contains("For a product, open the product's own listing"), "{prompt}");
+}
+
 // The review every research's document passes before it is filed (`docs/runner.md`, 「The review」).
 
 /// What a review answers when it sends a document back: one fault and what it rests on.
@@ -1958,9 +1980,9 @@ fn the_review_is_told_a_section_with_no_picture_and_no_reason_is_a_fault() {
   let ask = &words::runner().review;
 
   assert!(
-    ask
-      .question
-      .contains("A section of the body (a SECTION block) that carries no picture fitting what it says"),
+    ask.question.contains(
+      "A section of the body (a SECTION block, or in study material a part under its own heading)"
+    ),
     "{}",
     ask.question
   );
@@ -1968,7 +1990,7 @@ fn the_review_is_told_a_section_with_no_picture_and_no_reason_is_a_fault() {
   assert!(
     words::runner()
       .fill
-      .question
+      .section
       .contains("Give every section it names one to three pictures")
   );
 }
