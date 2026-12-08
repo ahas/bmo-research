@@ -30,7 +30,7 @@ enum Step {
   Health,
   /// Prints the OpenAPI document.
   Openapi,
-  /// Brings the store's schema to the version this binary holds.
+  /// Brings the store's schema to the version this binary holds, and names what owns nothing.
   Migrate,
   /// Draws every filed page again where it differs from what this binary draws, and prints how many it set.
   Redraw,
@@ -185,6 +185,9 @@ fn migrate() -> Result<(), String> {
   let settings = Settings::load()?;
   let store = Store::open(&settings.store_dir())?;
   println!("schema version {}", store.version()?);
+  for ownerless in store.ownerless()? {
+    println!("names no owner: {ownerless}");
+  }
   Ok(())
 }
 

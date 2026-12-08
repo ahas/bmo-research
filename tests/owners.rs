@@ -160,6 +160,24 @@ async fn a_category_s_work_goes_as_its_owner_and_a_category_nobody_owns_is_not_w
 }
 
 #[tokio::test]
+async fn what_owns_nothing_is_named_until_it_is_settled() {
+  let ground = support::unowned(|_| {}).await;
+  ground
+    .app
+    .store
+    .ask("it", "example.org/thing", "Thing-7B", "https://example.org/thing", Shape::Manual)
+    .unwrap();
+  let named = ground.app.store.ownerless().unwrap();
+  for category in ["category economy", "category it", "category security"] {
+    assert!(named.iter().any(|one| one == category), "{named:?}");
+  }
+  assert!(named.iter().any(|one| one == "1 items"), "{named:?}");
+
+  ground.app.store.settle(support::account(), &[]).unwrap();
+  assert!(ground.app.store.ownerless().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn an_ask_naming_both_owners_or_no_number_is_refused() {
   let (_ground, base) = served().await;
   let http = reqwest::Client::new();
