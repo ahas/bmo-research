@@ -80,7 +80,7 @@ fn options_text(options: &Option<Value>) -> Option<String> {
 
 // The research settings.
 
-/// The settings every run is held to: the owner's where he changed them, the settings file's otherwise.
+/// The settings every run is held to: as last set through the route, the settings file's otherwise.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Held {
@@ -126,7 +126,7 @@ pub fn defaults(app: &App) -> Held {
   }
 }
 
-/// The settings as they stand, and whether the owner set them: his where they are kept and read, a key they
+/// The settings as they stand, and whether they were set through the route: those kept where they read, a key they
 /// leave out, or a budget a kept key names none of, taking the defaults'.
 pub fn held(app: &App) -> Result<(Held, bool), String> {
   let fallback = defaults(app);
@@ -343,7 +343,7 @@ pub fn request(ask: &ResearchRunAsk, question: &str, kept: KeyDefaults) -> Strin
     words::SEARCH_REQUEST,
     &[
       ("query", question.trim()),
-      ("asker", said(&ask.asker).unwrap_or("the owner")),
+      ("asker", said(&ask.asker).unwrap_or(NOBODY)),
       ("askedAt", &asked_at),
       ("options", &options),
       ("depth", depth_of(&ask.key)),
@@ -354,6 +354,9 @@ pub fn request(ask: &ResearchRunAsk, question: &str, kept: KeyDefaults) -> Strin
   .trim()
   .to_string()
 }
+
+/// The asker a run that names none is written as.
+pub const NOBODY: &str = "the person who asked";
 
 /// The request a references run is put to, its template filled with the ask and the options it names.
 pub fn references_request(
@@ -369,7 +372,7 @@ pub fn references_request(
       ("query", question.trim()),
       ("subjectKey", &reference.subject_key),
       ("kind", &reference.kind),
-      ("asker", said(&ask.asker).unwrap_or("the owner")),
+      ("asker", said(&ask.asker).unwrap_or(NOBODY)),
       ("askedAt", &asked_at),
       ("language", &reference.language),
       ("candidateLimit", &reference.candidate_limit.to_string()),
@@ -392,6 +395,8 @@ pub struct Recorded<'a> {
   pub provider: &'a str,
   pub model: &'a str,
   pub rulebooks: &'a [String],
+  /// The account or the unit the run is asked for.
+  pub owner: Option<Owner>,
 }
 
 /// The run's record, which its first answer's session carries under `labels.research` (`docs/runner.md`).
@@ -413,6 +418,13 @@ pub fn record(app: &App, made: &Recorded<'_>) -> Value {
     }
   };
   set("owner", said(&made.ask.asker).map(|asker| json!(asker)));
+  set(
+    "account",
+    match made.owner {
+      Some(Owner::Account(account)) => Some(json!(account)),
+      _ => None,
+    },
+  );
   set("pages", made.kept.pages.map(|pages| json!(pages)));
   set("branchPages", made.kept.branch_pages.map(|pages| json!(pages)));
   set("hostIntervalMs", made.held.host_interval_ms.map(|ms| json!(ms)));
@@ -888,7 +900,7 @@ struct Going {
   continued: Option<Continued>,
   /// The first loss the run met, what it stands on going away (「A cut run」), or none.
   lost: Mutex<Option<String>>,
-  /// The account or the unit the run is asked for, its document filed for; none for the platform's own.
+  /// The account or the unit the run is asked for, its document filed for; none files nothing.
   owner: Option<Owner>,
 }
 
@@ -960,8 +972,8 @@ pub async fn sent_turn(app: &App, run: i64, session: &str, body: &Value) -> Resu
 /// configuration, and the rest carried on in the background; answered at once with the road of the first seat,
 /// which the run goes out on unless no road of it can carry it. A run asked for a room queues its end for it; a
 /// deep dive's tells nothing. A run handed its place's demand stands on it: its sessions name it and agency asks
-/// no card of its own. The run is kept for `owner`, whose document it files; none is the platform's own
-/// (`docs/runner.md`, 「The document」).
+/// no card of its own. The run is kept for `owner`, whose owner relation is written on it and whose document
+/// it files; a run naming none files nothing (`docs/runner.md`, 「The document」).
 pub async fn launch(
   app: Arc<App>,
   ask: ResearchRunAsk,
@@ -1033,6 +1045,7 @@ pub async fn launch(
       owner,
     })
     .map_err(Refused::Failed)?;
+  crate::relations::own(&app, owner, &crate::relations::Object::Run(run)).await;
   note(&app, run, "asked", &format!("Research on {}: {}", ask.key, ask.query.trim()));
   let continued = continued(&app, &ask, &filing);
   if let Some(earlier) = &continued {
@@ -1273,6 +1286,7 @@ async fn road_of(app: &App, going: &Going, seat: &Seat) -> Result<Road, String> 
       provider: &provider,
       model: &model,
       rulebooks: &going.rulebooks,
+      owner: going.owner,
     },
   );
   Ok(Road {
@@ -2288,7 +2302,7 @@ async fn file_page(
     note(app, run, "filed", &format!("The result was not filed, since {short}."));
     return ("failed", Some(why), None);
   }
-  let owner = match app.peers.acting(going.owner).await {
+  let owner = match crate::relations::owning(going.owner) {
     Ok(owner) => owner,
     Err(why) => {
       note(app, run, "filed", &format!("The result was not filed: {why}"));
@@ -2319,7 +2333,7 @@ async fn filed_dossier(
   reference: &ReferenceAsk,
   text: &str,
 ) -> Result<RunDocument, String> {
-  let owner = app.peers.acting(going.owner).await?;
+  let owner = crate::relations::owning(going.owner)?;
   references::file(app, owner, going.run, &going.ask, reference, text).await
 }
 
@@ -2402,7 +2416,7 @@ async fn ended(app: &App, going: &Going, model: &str, result: Result<Finished, S
       let code = document::language_of(&ask.query);
       let drawn = document::draw(text, words::search_document(code));
       let filing = document::filing(&drawn, run, &ask.key, &ask.query, ask.room_id);
-      let filed = match app.peers.acting(going.owner).await {
+      let filed = match crate::relations::owning(going.owner) {
         Ok(owner) => document::file(app, owner, &drawn, &filing, run).await,
         Err(why) => Err(why),
       };
@@ -2484,7 +2498,7 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
   let Some(_held) = app.pages.hold(document_id) else {
     return;
   };
-  let owner = match app.peers.acting(row.owner).await {
+  let owner = match crate::relations::owning(row.owner) {
     Ok(owner) => owner,
     Err(why) => {
       eprintln!("bmo-research: research {run}'s document {document_id} is asked again later: {why}");
@@ -2627,9 +2641,24 @@ fn cut_error(why: &str, loss: &str) -> String {
   if why == loss { why.to_owned() } else { format!("{why}; {loss}") }
 }
 
+/// The room a run's end is told in: the one it names, else its owning account's private room. A run a unit
+/// owns, or one naming no owner, that names no room has none to tell, and its log says so.
 async fn tell(app: &App, run: i64, told: &Value) {
   let _telling = app.stop.tell();
-  match app.peers.instruct_end(told).await {
+  let mut told = told.clone();
+  if told["room"].is_null() {
+    let room = match app.store.research_run(run).map(|row| row.owner) {
+      Ok(Some(Owner::Account(account))) => app.peers.private_room(account).await,
+      Ok(Some(Owner::Unit(unit))) => Err(format!("it names no room, and unit {unit} has none of its own")),
+      Ok(None) => Err("it names no room and no owner".to_owned()),
+      Err(refusal) => Err(format!("{refusal:?}")),
+    };
+    match room {
+      Ok(room) => told["room"] = json!(room),
+      Err(why) => return note(app, run, "told", &format!("The room was not told: {why}")),
+    }
+  }
+  match app.peers.instruct_end(&told).await {
     Ok(()) => note(app, run, "told", "The room was told."),
     Err(why) => note(app, run, "told", &format!("The room was not told: {why}")),
   }
@@ -2667,7 +2696,7 @@ pub fn brief_of(result: &str) -> Option<String> {
 }
 
 /// An instruction for the room, its words said: as a notice of the run's end, for the room the run names, or
-/// for none, which the receiver hands the owner's private room.
+/// for none, which `tell` fills with the run's owning account's private room.
 fn instruction(run: i64, room: Option<i64>, said: String, summary: String) -> Value {
   json!({
     "room": room.filter(|room| *room != 0),
@@ -2684,7 +2713,7 @@ fn instruction(run: i64, room: Option<i64>, said: String, summary: String) -> Va
 pub fn linked_instruction(run: i64, ask: &ResearchRunAsk, brief: &str, link: &str) -> Value {
   let said = format!(
     "The research on {} answered \"{}\". The answer in brief:\n\n{brief}\n\nIts document, with the grounds and \
-     the sources: {link}\n\nTell the owner the answer in one or two short lines, in his language and your own \
+     the sources: {link}\n\nTell the person who asked the answer in one or two short lines, in their language and your own \
      voice, saying what was found and never how, then this one link on a line of its own. Put no grounds, \
      sources or document text in the chat: they stand in the document.",
     ask.key,
@@ -2703,12 +2732,12 @@ pub fn whole_instruction(
   let said = match result {
     Ok(text) => format!(
       "The research on {} ({model}) answered: \"{}\".\n\nIts result, as the run wrote it:\n\n{text}\n\nTell the \
-       owner this result in his language, whole, keeping every figure, source and address as it stands.",
+       person who asked this result in their language, whole, keeping every figure, source and address as it stands.",
       ask.key,
       ask.query.trim()
     ),
     Err(why) => format!(
-      "The research on {} (\"{}\") ended with no answer: {why}\n\nTell the owner what it could not do, and what \
+      "The research on {} (\"{}\") ended with no answer: {why}\n\nTell the person who asked what it could not do, and what \
        was tried.",
       ask.key,
       ask.query.trim()
@@ -2725,12 +2754,12 @@ pub fn cut_instruction(row: &ResearchRunRow) -> Value {
     .unwrap_or_default();
   let said = match row.written.as_deref().map(str::trim).filter(|w| !w.is_empty()) {
     Some(text) => format!(
-      "The research on {}{asked} was cut off before it finished. What it had written:\n\n{text}\n\nHand the owner \
-       what it had written, in his language, saying it is unfinished.",
+      "The research on {}{asked} was cut off before it finished. What it had written:\n\n{text}\n\nHand the \
+       person who asked what it had written, in their language, saying it is unfinished.",
       row.key
     ),
     None => format!(
-      "The research on {}{asked} was cut off before it wrote anything.\n\nTell the owner in one line that the work \
+      "The research on {}{asked} was cut off before it wrote anything.\n\nTell the person who asked in one line that the work \
        was cut off.",
       row.key
     ),

@@ -1,17 +1,20 @@
 # The store
 
 One SQLite file, `research.db`, in the folder the settings' `store` names under the data root. Its schema
-starts at the 1.0.0 baseline, version 20 in the file's own `user_version`, and is at version 25 now: the
+starts at the 1.0.0 baseline, version 20 in the file's own `user_version`, and is at version 26 now: the
 daemon, and `bmo-research migrate`, make the baseline's tables as they start where the file has none, with
 the three first categories (`docs/api.md`, 「categories」), and then take each step after the baseline, each in
 a transaction of its own that records its version. Version 21 keeps the owner an item and a research run are
 asked for (`owner_account` and `owner_unit` on `queue` and `research_runs`), every row standing before it
-the platform's own. Version 22 gives the finished page's consistency check the names of its own, the review
+naming none. Version 22 gives the finished page's consistency check the names of its own, the review
 being the work over a document before it is filed: `page_reviews` is `page_checks` with its `checked_at`,
 `research_runs.check_asks` counts its asks, and a page waits under `check` and `check-fixes`. Version 23 takes
 the `slot` rows out of `research_holds`, which holds sessions alone; a research run asks no slot. Version 24
 takes `try_id` off `demands`: a demand stands for the research run that asked it. Version 25 keeps
-`asked_by` on `research_runs`, the supervisor whose turn asked the run.
+`asked_by` on `research_runs`, the supervisor whose turn asked the run. Version 26 gives `categories` and
+`stack` an owner, and every owned table a `related` mark: whether the owner's tuple stands in the account
+service (`docs/design.md`, 「Who reaches what」). A row standing before it owns nothing until
+`bmo-research own` settles it.
 An install from the last release before 1.0.0 holds version 20 and the baseline's schema,
 and takes the steps after it. A store of an older version is refused, with its version named: the last
 release before 1.0.0 brings it up first. One newer than the binary is refused too. A write that finds
@@ -31,6 +34,8 @@ milliseconds; lists are JSON arrays.
 | `calendar_realm`, `calendar_id` | The calendar a topic's dated findings are written to, or null |
 | `provider`, `model` | Its road, or null for the settings' |
 | `state`, `state_at` | `running` or `stopped`, and when it was last changed, or null |
+| `owner_account`, `owner_unit` | The account or the organisation unit that owns it, at most one of them; both null until settled, and a category nobody owns is not worked |
+| `related` | 1 once its owner's tuple is written to the account service, 0 while it waits to be |
 | `created_at` | When it was registered |
 
 ## `sources`
@@ -84,7 +89,8 @@ The items (`docs/api.md`, 「queue」).
 | `asked` | 1 for an ask, 0 for an item the scan took in |
 | `origin` | Where it came from: `source`, `asked` or `follow-up` |
 | `because` | The words its ask was made with, or null |
-| `owner_account`, `owner_unit` | The account or the organisation unit it was asked for, at most one of them; both null for the platform's own, every item the scan took in among them (`docs/api.md`, 「The wire format」) |
+| `owner_account`, `owner_unit` | The account or the organisation unit it was asked for, at most one of them; an item the scan took in, or an ask naming none, is its category's owner's (`docs/api.md`, 「The wire format」) |
+| `related` | Its owner's tuple's mark, as a category's |
 | `parent_item_id`, `parent_document_id` | The item and the document a follow-up follows from, or null |
 | `parent_title`, `parent_share_url` | That document's title and live link as they stood when it was asked, or null |
 | `priority` | Its place in its category's queue, highest first |
@@ -239,6 +245,7 @@ The platform's stack inventory, the ground an advisory is judged on.
 | `place` | The host it runs on, or null |
 | `repository` | The repository that runs it, or null |
 | `worker` | The agent that keeps that repository, or null |
+| `owner_account`, `owner_unit`, `related` | Its owner and its tuple's mark, as a category's |
 | `added_at` | When it was added |
 
 ## `research_runs`
@@ -251,7 +258,8 @@ The runner's ledger (`docs/runner.md`): one row per research run.
 | `key`, `line` | The research key it was asked at, and the line it goes out on |
 | `query`, `asker`, `options`, `room_id` | What was asked, by whom, with which options, and the room it is told to, or null |
 | `asked_by` | The supervisor whose turn asked it, or null where none did (`docs/api.md`, 「research runs」) |
-| `owner_account`, `owner_unit` | The account or the organisation unit it was asked for, its item's for a deep dive's run, at most one of them; both null for the platform's own, whose document is filed as the platform administrator's (`docs/runner.md`, 「The document」) |
+| `owner_account`, `owner_unit` | The account or the organisation unit it was asked for, its item's for a deep dive's run, at most one of them; both null for a row that owns nothing, whose document is not filed (`docs/runner.md`, 「The document」) |
+| `related` | Its owner's tuple's mark, as a category's |
 | `provider`, `model` | The road its sessions go out on: the ask's where it named a road, else its role's first seat's, and the road of the seat it last worked on once a session of it was started there |
 | `state`, `outcome`, `error` | `waiting`, `running` or `closed`; `answered`, `failed`, `skipped` or `cut` once closed; and why it failed or the floor it was skipped against |
 | `started_at`, `finished_at` | When it was asked, and when it closed |

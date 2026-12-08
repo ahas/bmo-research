@@ -16,9 +16,7 @@ use crate::support;
 
 use bmo_research_client::{ItemState, NewStackRow, Owner, RecipientKind, ResearchRunState, Running, Shape};
 use research_server::App;
-use research_server::dive::{
-  VOICE_MOST_CHARACTERS, give_owner_room, redraw_filed, speakable, take_up, tick,
-};
+use research_server::dive::{VOICE_MOST_CHARACTERS, redraw_filed, speakable, take_up, tick};
 use research_server::document::{draw, page_body};
 use research_server::runner::narration_script;
 use research_server::store::{Asked, NewResearchRun, PageState, Parent, Store, now_ms};
@@ -181,7 +179,7 @@ fn run_ids(ground: &support::Ground) -> Vec<i64> {
 #[tokio::test]
 async fn a_manual_is_asked_read_filed_and_told_with_what_the_owner_s_word_needs() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -306,7 +304,7 @@ async fn a_report_s_korean_side_is_drawn_into_the_same_page_with_a_switch_and_to
     s.translation.parts_out = 2;
   })
   .await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -389,7 +387,7 @@ async fn a_report_carries_the_pictures_it_read_with_the_source_they_came_from() 
   use base64::Engine;
 
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let png = b"\x89PNG\r\n\x1a\nscreen".to_vec();
   ground
     .world
@@ -459,7 +457,7 @@ async fn a_report_carries_the_pictures_it_read_with_the_source_they_came_from() 
 #[tokio::test]
 async fn a_narration_is_spoken_in_both_languages_and_attached_the_korean_at_the_head() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -515,7 +513,7 @@ async fn a_narration_is_spoken_in_both_languages_and_attached_the_korean_at_the_
 #[tokio::test]
 async fn a_result_with_no_narration_asks_its_session_for_one_before_it_is_filed() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   ground
     .app
     .store
@@ -559,7 +557,7 @@ async fn a_result_with_no_narration_asks_its_session_for_one_before_it_is_filed(
 #[tokio::test]
 async fn a_result_carrying_its_narration_asks_for_none() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   ground
     .app
     .store
@@ -592,14 +590,14 @@ fn logged(ground: &Ground, kind: &str) -> Vec<String> {
 
 /// How many of the `it` category's items are finishing, as the state answers it.
 fn finishing(ground: &Ground) -> i64 {
-  let state = ground.app.store.daemon_state().unwrap();
+  let state = ground.app.store.daemon_state(&support::category_names(&ground.app.store)).unwrap();
   state.categories.iter().find(|c| c.category_name == "it").unwrap().finishing_count
 }
 
 #[tokio::test]
 async fn a_report_waits_while_a_narration_is_pending_and_is_told_once_it_is_attached() {
   let ground = support::ground(|s| s.retry_minutes = 0).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -687,7 +685,7 @@ async fn a_report_waits_while_a_narration_is_pending_and_is_told_once_it_is_atta
 #[tokio::test]
 async fn a_failing_narration_is_asked_again_on_every_retry_wait_until_it_is_made() {
   let ground = support::ground(|s| s.retry_minutes = 0).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -726,7 +724,7 @@ async fn a_failing_narration_is_asked_again_on_every_retry_wait_until_it_is_made
 #[tokio::test]
 async fn a_narration_goes_to_the_voice_as_its_written_words_and_a_refusal_leaves_it_pending() {
   let ground = support::ground(|s| s.retry_minutes = 0).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -773,7 +771,7 @@ async fn a_narration_goes_to_the_voice_as_its_written_words_and_a_refusal_leaves
 #[tokio::test]
 async fn a_missing_english_sound_is_logged_and_retried_on_the_retry_wait() {
   let ground = support::ground(|s| s.retry_minutes = 0).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -819,7 +817,7 @@ async fn a_missing_english_sound_is_logged_and_retried_on_the_retry_wait() {
 #[tokio::test]
 async fn a_page_a_stopped_daemon_left_finishing_is_finished_and_told_by_the_next() {
   let ground = support::ground(|s| s.retry_minutes = 0).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -851,7 +849,7 @@ async fn a_page_a_stopped_daemon_left_finishing_is_finished_and_told_by_the_next
 #[tokio::test]
 async fn a_script_longer_than_the_voice_speaks_is_spoken_to_its_last_whole_sentence_and_logged() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   ground
     .app
     .store
@@ -890,7 +888,7 @@ async fn a_script_longer_than_the_voice_speaks_is_spoken_to_its_last_whole_sente
 #[tokio::test]
 async fn a_narration_waits_for_its_synthesis_however_long_and_logs_each_new_reason_once() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -958,7 +956,7 @@ fn restarted(ground: &Ground) -> std::sync::Arc<App> {
 #[tokio::test]
 async fn a_narration_whose_synthesis_still_waits_is_asked_nothing_beside_it_on_any_pass_or_restart() {
   let ground = support::ground(|s| s.retry_minutes = 0).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -1010,7 +1008,7 @@ async fn a_narration_whose_synthesis_still_waits_is_asked_nothing_beside_it_on_a
 async fn a_kept_synthesis_that_failed_or_is_gone_is_asked_again_once() {
   for gone in [false, true] {
     let ground = support::ground(|s| s.retry_minutes = 0).await;
-    give_owner_room(&ground.app).await;
+    support::first_recipients(&ground.app).await;
     let item = ground
       .app
       .store
@@ -1055,7 +1053,7 @@ async fn a_kept_synthesis_that_failed_or_is_gone_is_asked_again_once() {
 #[tokio::test]
 async fn a_synthesis_is_followed_through_readings_the_voice_unit_does_not_answer() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -1080,7 +1078,7 @@ async fn a_synthesis_is_followed_through_readings_the_voice_unit_does_not_answer
 #[tokio::test]
 async fn a_whole_page_finished_again_finds_its_sounds_attached_and_is_drawn_whole_untold() {
   let ground = support::ground(|s| s.retry_minutes = 0).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -1119,7 +1117,7 @@ async fn a_whole_page_finished_again_finds_its_sounds_attached_and_is_drawn_whol
 #[tokio::test]
 async fn a_result_holding_none_of_its_shape_s_sections_is_not_filed_or_told_and_the_try_waits() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -1147,7 +1145,7 @@ const BECAUSE: &str = "The manual names a lighter variant; what is it for?";
 #[tokio::test]
 async fn a_follow_up_is_asked_and_drawn_with_the_document_it_follows_and_told_naming_it() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let parent_korean = format!("{KO}Parent-7B manual");
   ground
     .app
@@ -1234,7 +1232,7 @@ async fn a_follow_up_is_asked_and_drawn_with_the_document_it_follows_and_told_na
 #[tokio::test]
 async fn a_result_with_no_opening_is_asked_again_whole_and_filed_once_it_says_what_its_subject_is() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   ground
     .app
     .store
@@ -1312,7 +1310,7 @@ fn tail_only() -> String {
 #[tokio::test]
 async fn a_final_answer_in_two_text_blocks_is_filed_whole() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -1340,7 +1338,7 @@ async fn a_final_answer_in_two_text_blocks_is_filed_whole() {
 #[tokio::test]
 async fn a_result_holding_only_its_tail_is_asked_again_whole_and_filed_when_it_answers_whole() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -1384,7 +1382,7 @@ async fn a_result_holding_only_its_tail_is_asked_again_whole_and_filed_when_it_a
 #[tokio::test]
 async fn a_result_still_short_after_its_whole_ask_is_not_filed_and_names_what_it_lacks() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -1413,7 +1411,7 @@ async fn a_result_still_short_after_its_whole_ask_is_not_filed_and_names_what_it
 #[tokio::test]
 async fn a_note_the_translator_answers_as_text_never_reaches_the_page() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   ground
     .app
     .store
@@ -1435,7 +1433,7 @@ async fn a_note_the_translator_answers_as_text_never_reaches_the_page() {
 #[tokio::test]
 async fn a_part_the_translator_finds_too_large_is_halved_and_asked_again() {
   let ground = support::ground(|s| s.translation.part_chars = 400).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -1464,7 +1462,7 @@ async fn a_part_the_translator_finds_too_large_is_halved_and_asked_again() {
 #[tokio::test]
 async fn a_part_the_translator_cuts_short_is_halved_and_asked_again() {
   let ground = support::ground(|s| s.translation.part_chars = 400).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -1490,7 +1488,7 @@ async fn a_part_the_translator_cuts_short_is_halved_and_asked_again() {
 #[tokio::test]
 async fn a_description_that_is_the_item_s_name_stands_untranslated_on_the_korean_side() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let name = "example-lab/Example-Model-7B";
   ground
     .app
@@ -1517,7 +1515,7 @@ async fn a_description_that_is_the_item_s_name_stands_untranslated_on_the_korean
 #[tokio::test]
 async fn a_korean_side_no_road_carries_holds_the_report_until_a_retry_draws_it_into_the_same_page() {
   let ground = support::ground(|s| s.retry_minutes = 0).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -1587,7 +1585,7 @@ async fn a_korean_side_failing_past_the_retries_is_still_asked_on_every_retry_wa
     s.retries = 1;
   })
   .await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -1630,7 +1628,7 @@ async fn a_korean_side_failing_past_the_retries_is_still_asked_on_every_retry_wa
 async fn a_run_agency_refuses_at_its_road_goes_back_uncounted_or_counts_its_try() {
   for (refused, counted) in [(503, 0), (422, 1)] {
     let ground = support::ground(|s| s.retry_minutes = 60).await;
-    give_owner_room(&ground.app).await;
+    support::first_recipients(&ground.app).await;
     let item = ground
       .app
       .store
@@ -1705,7 +1703,7 @@ async fn an_item_failing_past_its_retries_is_stuck_told_once_handed_to_the_repai
     s.retries = 3;
   })
   .await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -1794,7 +1792,7 @@ async fn a_stuck_item_leaves_only_by_dismissal_and_is_asked_again_afresh() {
 #[tokio::test]
 async fn an_advisory_tells_each_touched_repository_s_worker_its_part_and_the_recipients_the_whole() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let store = &ground.app.store;
   store
     .add_recipient("security", RecipientKind::Agent, None, Some("watcher"), "added")
@@ -1804,13 +1802,16 @@ async fn an_advisory_tells_each_touched_repository_s_worker_its_part_and_the_rec
     ("libexample", "services/beta", None),
   ] {
     store
-      .add_stack_row(&NewStackRow {
-        component: component.into(),
-        version: Some("1.4.1".into()),
-        place: None,
-        repository: Some(repository.into()),
-        worker: worker.map(String::from),
-      })
+      .add_stack_row(
+        &NewStackRow {
+          component: component.into(),
+          version: Some("1.4.1".into()),
+          place: None,
+          repository: Some(repository.into()),
+          worker: worker.map(String::from),
+        },
+        support::account(),
+      )
       .unwrap();
   }
   let item = store
@@ -1949,7 +1950,7 @@ async fn an_advisory_tells_each_touched_repository_s_worker_its_part_and_the_rec
 #[tokio::test]
 async fn a_brief_gathers_its_category_s_items_into_one_run_and_keeps_the_figures() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let store = &ground.app.store;
   let one = store
     .ask("economy", "example.org/e1", "E1", "https://example.org/e1", Shape::Brief)
@@ -1990,7 +1991,7 @@ async fn a_brief_gathers_its_category_s_items_into_one_run_and_keeps_the_figures
 #[tokio::test]
 async fn a_brief_gathers_the_items_of_its_first_item_s_owner_alone() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let store = &ground.app.store;
   let platform = store
     .ask("economy", "example.org/e1", "E1", "https://example.org/e1", Shape::Brief)
@@ -2033,7 +2034,7 @@ fn brief_document() -> String {
 #[tokio::test]
 async fn a_brief_cut_short_is_gathered_again_on_the_next_pass_uncounted() {
   let ground = support::ground(|s| s.retry_minutes = 60).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let store = &ground.app.store;
   let one = store
     .ask("economy", "example.org/e1", "E1", "https://example.org/e1", Shape::Brief)
@@ -2139,11 +2140,11 @@ async fn the_categories_take_turns_and_one_s_priority_never_takes_another_s_turn
 async fn a_stopped_category_starts_no_run_and_the_least_recent_category_goes_first() {
   let ground = support::ground(|_| {}).await;
   let store = &ground.app.store;
-  store.set_running(Some("it"), Running::Stopped).unwrap();
+  store.set_running(&["it".into()], Running::Stopped).unwrap();
   let it = store.ask("it", "example.org/i", "I", "https://example.org/i", Shape::Manual).unwrap();
   settle(&ground).await;
   assert!(run_ids(&ground).is_empty(), "a stopped category asked no run");
-  store.set_running(None, Running::Running).unwrap();
+  store.set_running(&support::category_names(store), Running::Running).unwrap();
 
   // `it` ran a try a moment ago; security has not run at all, so it goes first.
   let (run, _) = store.start_try("it", &[it.id]).unwrap().unwrap();
@@ -2269,7 +2270,7 @@ async fn a_translation_answered_past_ten_minutes_is_waited_on_with_no_clock() {
 #[tokio::test]
 async fn a_filed_page_drawn_otherwise_is_drawn_again_and_one_drawn_alike_is_left_alone() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   ground
     .app
     .store
@@ -2319,7 +2320,7 @@ async fn a_filed_page_drawn_otherwise_is_drawn_again_and_one_drawn_alike_is_left
 #[tokio::test]
 async fn a_page_whose_document_is_gone_is_closed_as_failed_and_never_drawn_again() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -2355,7 +2356,7 @@ async fn a_page_whose_document_is_gone_is_closed_as_failed_and_never_drawn_again
 #[tokio::test]
 async fn a_finishing_item_whose_document_is_gone_waits_for_a_try_of_its_own() {
   let ground = support::ground(|s| s.retry_minutes = 0).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -2367,7 +2368,7 @@ async fn a_finishing_item_whose_document_is_gone_waits_for_a_try_of_its_own() {
   assert_eq!(ground.app.store.item(item.id).unwrap().state, ItemState::Finishing);
   ground.world.lock().unwrap().gone_documents.insert(501);
   // Its category stopped, so no place takes it again before it is looked at.
-  ground.app.store.set_running(Some("it"), Running::Stopped).unwrap();
+  ground.app.store.set_running(&["it".into()], Running::Stopped).unwrap();
 
   let started = tick(&ground.app).await;
   for handle in started {
@@ -2404,7 +2405,7 @@ fn plan_heading() -> String {
 #[tokio::test]
 async fn a_whole_page_is_checked_once_in_a_session_of_its_own_and_its_report_told_once_it_passes() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -2477,7 +2478,7 @@ async fn a_whole_page_is_checked_once_in_a_session_of_its_own_and_its_report_tol
 #[tokio::test]
 async fn a_page_check_s_english_fix_redraws_that_section_alone_and_translates_only_its_rewrite() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -2519,7 +2520,7 @@ async fn a_page_check_s_english_fix_redraws_that_section_alone_and_translates_on
 #[tokio::test]
 async fn a_page_check_s_korean_fix_keeps_the_checker_s_korean_and_asks_no_translation() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   ground
     .app
     .store
@@ -2549,7 +2550,7 @@ async fn a_page_check_s_korean_fix_keeps_the_checker_s_korean_and_asks_no_transl
 #[tokio::test]
 async fn a_page_check_s_narration_fix_makes_that_sound_again_under_the_check_s_name() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -2587,7 +2588,7 @@ async fn a_page_check_s_narration_fix_makes_that_sound_again_under_the_check_s_n
 #[tokio::test]
 async fn a_page_check_that_does_not_answer_holds_the_report_and_is_asked_again_on_the_retry_wait() {
   let ground = support::ground(|s| s.retry_minutes = 0).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -2637,7 +2638,7 @@ fn check_names(ground: &Ground) -> Vec<String> {
 #[tokio::test]
 async fn a_page_check_that_wrote_nothing_asks_again_under_a_fresh_turn_name() {
   let ground = support::ground(|s| s.retry_minutes = 0).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -2664,7 +2665,7 @@ async fn a_page_check_that_wrote_nothing_asks_again_under_a_fresh_turn_name() {
 #[tokio::test]
 async fn a_page_check_cut_by_a_restart_asks_again_under_a_fresh_turn_name() {
   let ground = support::ground(|s| s.retry_minutes = 0).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -2705,7 +2706,7 @@ async fn a_translation_part_that_fails_is_asked_again_alone_and_the_parts_had_ar
     s.translation.parts_out = 1;
   })
   .await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   ground
     .app
     .store
@@ -2739,7 +2740,7 @@ async fn a_translation_part_that_fails_is_asked_again_alone_and_the_parts_had_ar
 #[tokio::test]
 async fn a_try_asked_again_continues_from_what_the_run_before_it_wrote() {
   let ground = support::ground(|s| s.retry_minutes = 0).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -2835,7 +2836,7 @@ async fn a_continuing_run_asks_the_rounds_after_the_last_its_chain_answered() {
 #[tokio::test]
 async fn a_narration_s_synthesis_is_asked_under_its_key_and_under_a_new_one_once_it_failed() {
   let ground = support::ground(|s| s.retry_minutes = 0).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -2888,7 +2889,7 @@ fn manual_with_a_table() -> String {
 #[tokio::test]
 async fn a_table_with_citations_is_sent_cell_by_cell_and_stands_as_a_table_on_both_sides() {
   let ground = support::ground(|s| s.translation.part_chars = 400).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   ground
     .app
     .store
@@ -2932,7 +2933,7 @@ async fn a_table_with_citations_is_sent_cell_by_cell_and_stands_as_a_table_on_bo
 #[tokio::test]
 async fn pieces_the_translator_answers_in_another_number_are_halved_and_asked_again() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   ground
     .app
     .store
@@ -2959,7 +2960,7 @@ async fn a_filed_korean_side_that_does_not_agree_is_set_aside_and_only_its_broke
     s.translation.part_chars = 400;
   })
   .await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -3118,16 +3119,19 @@ async fn a_restart_ends_a_notice_s_session_then_gives_back_its_slot() {
 #[tokio::test]
 async fn an_advisory_whose_inventory_records_no_version_is_told_no_floor_stands() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let store = &ground.app.store;
   store
-    .add_stack_row(&NewStackRow {
-      component: "libexample".into(),
-      version: None,
-      place: None,
-      repository: Some("services/alpha".into()),
-      worker: None,
-    })
+    .add_stack_row(
+      &NewStackRow {
+        component: "libexample".into(),
+        version: None,
+        place: None,
+        repository: Some("services/alpha".into()),
+        worker: None,
+      },
+      support::account(),
+    )
     .unwrap();
   store
     .ask("security", "example.org/sa-2", "SA-2", "https://example.org/sa-2", Shape::Advisory)
@@ -3142,16 +3146,19 @@ async fn an_advisory_whose_inventory_records_no_version_is_told_no_floor_stands(
 #[tokio::test]
 async fn an_advisory_older_than_the_floor_is_skipped_with_no_document_and_no_notice() {
   let ground = support::ground(|_| {}).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let store = &ground.app.store;
   store
-    .add_stack_row(&NewStackRow {
-      component: "libexample".into(),
-      version: Some("1.4.1".into()),
-      place: Some("node-a".into()),
-      repository: Some("services/alpha".into()),
-      worker: None,
-    })
+    .add_stack_row(
+      &NewStackRow {
+        component: "libexample".into(),
+        version: Some("1.4.1".into()),
+        place: Some("node-a".into()),
+        repository: Some("services/alpha".into()),
+        worker: None,
+      },
+      support::account(),
+    )
     .unwrap();
   let item = store
     .ask("security", "example.org/sa-3", "SA-3", "https://example.org/sa-3", Shape::Advisory)
@@ -3179,7 +3186,7 @@ async fn an_advisory_older_than_the_floor_is_skipped_with_no_document_and_no_not
 #[tokio::test]
 async fn an_investigation_brings_its_category_s_nearest_reports_into_its_brief_and_names_them() {
   let ground = support::ground(|s| s.retry_minutes = 60).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   reported(&ground, "it", "qwen2.5-7b", "Qwen2.5-7B", 811, "Qwen2.5-7B investigation");
   reported(&ground, "it", "qwen3-8b", "Qwen3-8B", 812, "Qwen3-8B investigation");
   reported(&ground, "it", "llama-3-70b", "Llama-3-70B", 813, "Llama-3-70B investigation");
@@ -3223,7 +3230,7 @@ async fn an_investigation_brings_its_category_s_nearest_reports_into_its_brief_a
 #[tokio::test]
 async fn an_investigation_with_no_earlier_report_says_none_stands_and_proceeds() {
   let ground = support::ground(|s| s.retry_minutes = 60).await;
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let item = ground
     .app
     .store
@@ -3263,20 +3270,23 @@ fn topic_document() -> String {
 
 fn topic(store: &Store, name: &str, calendar: bool) {
   store
-    .add_category(&bmo_research_client::NewCategory {
-      name: name.into(),
-      purpose: "AI events in the country".into(),
-      shape: bmo_research_client::CategoryShape::Topic,
-      cadence_minutes: None,
-      gather_minutes: Some(30),
-      provider: None,
-      model: None,
-      instruction: Some("Find AI conferences and meetups announced for the coming months.".into()),
-      calendar: calendar.then(|| bmo_research_client::CalendarTarget {
-        realm: "mine".into(),
-        calendar_id: "work".into(),
-      }),
-    })
+    .add_category(
+      &bmo_research_client::NewCategory {
+        name: name.into(),
+        purpose: "AI events in the country".into(),
+        shape: bmo_research_client::CategoryShape::Topic,
+        cadence_minutes: None,
+        gather_minutes: Some(30),
+        provider: None,
+        model: None,
+        instruction: Some("Find AI conferences and meetups announced for the coming months.".into()),
+        calendar: calendar.then(|| bmo_research_client::CalendarTarget {
+          realm: "mine".into(),
+          calendar_id: "work".into(),
+        }),
+      },
+      support::account(),
+    )
     .unwrap();
 }
 
@@ -3285,7 +3295,7 @@ async fn a_topic_with_no_source_runs_on_its_instruction_and_writes_its_dated_fin
   let ground = support::ground(|_| {}).await;
   let store = &ground.app.store;
   topic(store, "ai-events", true);
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   file(&ground, 1, 300, topic_document());
 
   settle(&ground).await;
@@ -3305,9 +3315,10 @@ async fn a_topic_with_no_source_runs_on_its_instruction_and_writes_its_dated_fin
   );
   assert_eq!(orders(&ground).len(), 1, "the report is told once");
 
-  // Each row whose dates read is one event of the calendar the topic names, as this unit acting for the
-  // owner: a day with no time takes the whole day, a time with no end an hour, a span its last day whole.
-  let written = ground.asked_path("calendar", "POST", "/mine/events?holderName=bmo-research");
+  // Each row whose dates read is one event of the calendar the topic names, written for the account owning
+  // the topic: a day with no time takes the whole day, a time with no end an hour, a span its last day whole.
+  let path = format!("/mine/events?account={}", support::ACCOUNT);
+  let written = ground.asked_path("calendar", "POST", &path);
   let events: Vec<(&str, &str, &str, bool)> = written
     .iter()
     .map(|asked| {
@@ -3347,7 +3358,7 @@ async fn a_topic_gathers_what_its_sources_turned_up_under_its_instruction_and_wr
   let ground = support::ground(|_| {}).await;
   let store = &ground.app.store;
   topic(store, "ai-news", false);
-  give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   let found = store
     .ask("ai-news", "example.org/n1", "N1", "https://example.org/n1", Shape::Topic)
     .unwrap();

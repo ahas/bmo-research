@@ -69,8 +69,8 @@ async fn a_scan_reads_every_kind_and_queues_what_is_new() {
 
   let archived = ground.asked_path("artifact", "GET", "/documents");
   assert!(
-    archived.iter().all(|a| a.owner == support::Named::account(support::ADMINISTRATOR)),
-    "the scan is the platform's own work, asked as its administrator"
+    archived.iter().all(|a| a.owner == support::Named::account(support::ACCOUNT)),
+    "the scan asks the archive as the account owning the category it reads for"
   );
   let archive: Vec<String> = archived.iter().map(|a| a.path.clone()).collect();
   assert!(archive.iter().all(|p| p.contains("limit=1") && p.contains("q=")), "{archive:?}");
@@ -136,7 +136,7 @@ async fn a_failing_source_is_counted_and_a_stopped_category_is_not_read() {
   let id = store.add_source(&broken, broken.address.as_deref().unwrap(), 30).unwrap().id;
   let feed = source("economy", "rss", format!("{}/feed.xml", ground.sources), None);
   store.add_source(&feed, feed.address.as_deref().unwrap(), 30).unwrap();
-  store.set_running(Some("economy"), Running::Stopped).unwrap();
+  store.set_running(&["economy".into()], Running::Stopped).unwrap();
 
   scan(&ground.app).await.unwrap();
 
@@ -175,13 +175,13 @@ async fn a_reading_writes_what_it_turned_up_and_a_failed_one_keeps_the_earlier_y
 
   // Read again, both are seen: the yield stands and nothing is taken.
   let category = store.category("it").unwrap();
-  read_source(&ground.app, &category, &first).await;
+  read_source(&ground.app, &category, support::account(), &first).await;
   let again = store.source(id).unwrap();
   assert_eq!((again.scan_count, again.last_yield, again.last_taken), (2, Some(2), Some(0)));
 
   let mut broken = again.clone();
   broken.address = format!("{}/missing", ground.sources);
-  read_source(&ground.app, &category, &broken).await;
+  read_source(&ground.app, &category, support::account(), &broken).await;
   let failed = store.source(id).unwrap();
   assert_eq!((failed.scan_count, failed.failure_count), (3, 1));
   assert!(failed.last_error.as_deref().is_some_and(|why| why.contains("404")), "{failed:?}");

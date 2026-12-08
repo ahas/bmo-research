@@ -5,8 +5,9 @@
 use crate::support;
 
 use bmo_research_client::{
-  CategoryShape, ItemState, NewCategory, NewSource, OriginKind, Owner, RecipientKind, Running, Shape,
+  CategoryShape, ItemState, NewCategory, NewSource, OriginKind, RecipientKind, Running, Shape,
 };
+use research_server::relations::Object;
 use research_server::sources::{Candidate, ItemKind};
 use research_server::stack::AgeFloor;
 use research_server::store::{Asked, Filed, NewResearchRun, Refusal, Store, now_ms, schema_version};
@@ -72,7 +73,7 @@ fn the_queue_has_no_cap_and_takes_every_unqueued_row_oldest_first() {
   let waiting = store.queue(Some("it"), &[ItemState::Waiting], None, 100).unwrap().items;
   assert_eq!(waiting.len(), 40, "every one waits");
   assert_eq!(store.due_count("it", now_ms()).unwrap(), 40);
-  let state = store.daemon_state().unwrap();
+  let state = store.daemon_state(&support::category_names(&store)).unwrap();
   let part = state.categories.iter().find(|c| c.category_name == "it").unwrap();
   assert_eq!((part.waiting_count, part.running_count), (40, 0));
 }
@@ -252,7 +253,7 @@ fn a_stuck_item_is_still_asked_goes_back_stuck_when_interrupted_and_is_asked_aga
   assert_eq!((stuck.state, stuck.tries, stuck.retry_at), (ItemState::Stuck, 1, Some(0)));
   assert!(matches!(store.front(item.id), Ok(ref i) if i.retry_at.is_none() && i.state == ItemState::Stuck));
   assert_eq!(store.waiting("it", 1, 5).unwrap().len(), 1, "a stuck item is asked on its retry wait");
-  let state = store.daemon_state().unwrap();
+  let state = store.daemon_state(&support::category_names(&store)).unwrap();
   assert_eq!(state.categories.iter().find(|c| c.category_name == "it").unwrap().stuck_count, 1);
   assert!(matches!(
     store.ask("it", "example.org/y", "y", "https://example.org/y", Shape::Manual),
@@ -297,17 +298,20 @@ fn an_error_is_dated_by_its_try_and_cleared_as_the_next_starts() {
 fn a_category_with_sources_is_not_taken_away_and_stopping_one_leaves_the_others() {
   let store = store();
   store
-    .add_category(&NewCategory {
-      name: "health".into(),
-      purpose: "p".into(),
-      shape: CategoryShape::ManualOrInvestigation,
-      cadence_minutes: None,
-      gather_minutes: None,
-      provider: None,
-      model: None,
-      instruction: None,
-      calendar: None,
-    })
+    .add_category(
+      &NewCategory {
+        name: "health".into(),
+        purpose: "p".into(),
+        shape: CategoryShape::ManualOrInvestigation,
+        cadence_minutes: None,
+        gather_minutes: None,
+        provider: None,
+        model: None,
+        instruction: None,
+        calendar: None,
+      },
+      support::account(),
+    )
     .unwrap();
   store.add_recipient("health", RecipientKind::Room, Some(3), None, "added").unwrap();
   let source = store
@@ -327,8 +331,8 @@ fn a_category_with_sources_is_not_taken_away_and_stopping_one_leaves_the_others(
     store.add_recipient("health", RecipientKind::Room, Some(3), None, "added"),
     Err(Refusal::Conflict(_))
   ));
-  store.set_running(Some("health"), Running::Stopped).unwrap();
-  let state = store.daemon_state().unwrap();
+  store.set_running(&["health".into()], Running::Stopped).unwrap();
+  let state = store.daemon_state(&support::category_names(&store)).unwrap();
   assert_eq!(state.state, Running::Running);
   let stopped: Vec<&str> = state
     .categories
@@ -337,8 +341,8 @@ fn a_category_with_sources_is_not_taken_away_and_stopping_one_leaves_the_others(
     .map(|c| c.category_name.as_str())
     .collect();
   assert_eq!(stopped, ["health"]);
-  store.set_running(None, Running::Stopped).unwrap();
-  assert_eq!(store.daemon_state().unwrap().state, Running::Stopped);
+  store.set_running(&support::category_names(&store), Running::Stopped).unwrap();
+  assert_eq!(store.daemon_state(&support::category_names(&store)).unwrap().state, Running::Stopped);
   store.remove_category("health").unwrap();
   assert!(store.recipients("health").unwrap().is_empty());
 }
@@ -386,10 +390,10 @@ fn an_item_keeps_where_it_came_from_a_source_an_ask_or_the_document_it_follows()
   assert_eq!(parent.origin.kind, OriginKind::Asked);
   assert_eq!(parent.origin.because.as_deref(), Some("Which small model answers on one card?"));
   assert!(
-    matches!(store.parent(Some(parent.id), None, None), Err(Refusal::Conflict(_))),
+    matches!(store.parent(Some(parent.id), None), Err(Refusal::Conflict(_))),
     "nothing filed yet"
   );
-  assert!(matches!(store.parent(Some(9999), None, None), Err(Refusal::NotFound(_))));
+  assert!(matches!(store.parent(Some(9999), None), Err(Refusal::NotFound(_))));
 
   store.start_try("it", &[parent.id]).unwrap();
   let filed = Filed {
@@ -399,8 +403,8 @@ fn an_item_keeps_where_it_came_from_a_source_an_ask_or_the_document_it_follows()
     ..Filed::default()
   };
   assert!(store.file(parent.id, &filed).unwrap());
-  let from_document = store.parent(None, Some(812), None).unwrap();
-  assert_eq!(from_document, store.parent(Some(parent.id), None, None).unwrap());
+  let (from_document, _) = store.parent(None, Some(812)).unwrap();
+  assert_eq!(from_document, store.parent(Some(parent.id), None).unwrap().0);
   assert_eq!(
     (
       from_document.item_id,
@@ -409,13 +413,13 @@ fn an_item_keeps_where_it_came_from_a_source_an_ask_or_the_document_it_follows()
     ),
     (Some(parent.id), Some("Parent-7B manual"), Some("https://share.example/d812"))
   );
-  for (item, document) in [(Some(parent.id), None), (None, Some(812))] {
-    assert!(
-      matches!(store.parent(item, document, Some(Owner::Account(12))), Err(Refusal::NotFound(_))),
-      "another owner follows no work of the platform's own"
-    );
-  }
-  let unknown = store.parent(None, Some(900), None).unwrap();
+  assert_eq!(
+    store.parent(None, Some(812)).unwrap().1,
+    Some(Object::Item(parent.id)),
+    "a document is followed through the item that filed it, whose reach the caller is asked for"
+  );
+  let (unknown, filer) = store.parent(None, Some(900)).unwrap();
+  assert_eq!(filer, None, "a document nothing here filed is carried by its number alone");
   assert_eq!((unknown.item_id, unknown.document_id, unknown.title), (None, Some(900), None));
 
   let follow = Asked {
@@ -486,20 +490,23 @@ fn a_category_takes_a_topic_beside_the_first_three() {
   );
 
   let topic = store
-    .add_category(&NewCategory {
-      name: "ai-events".into(),
-      purpose: "AI events".into(),
-      shape: CategoryShape::Topic,
-      cadence_minutes: None,
-      gather_minutes: None,
-      provider: None,
-      model: None,
-      instruction: Some("Find AI events.".into()),
-      calendar: Some(bmo_research_client::CalendarTarget {
-        realm: "organization".into(),
-        calendar_id: "shared".into(),
-      }),
-    })
+    .add_category(
+      &NewCategory {
+        name: "ai-events".into(),
+        purpose: "AI events".into(),
+        shape: CategoryShape::Topic,
+        cadence_minutes: None,
+        gather_minutes: None,
+        provider: None,
+        model: None,
+        instruction: Some("Find AI events.".into()),
+        calendar: Some(bmo_research_client::CalendarTarget {
+          realm: "organization".into(),
+          calendar_id: "shared".into(),
+        }),
+      },
+      support::account(),
+    )
     .unwrap();
   assert_eq!(
     (topic.gather_minutes, topic.instruction.as_deref()),

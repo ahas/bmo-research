@@ -13,6 +13,7 @@ use bmo_research_client::{
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
+use crate::relations::Object;
 use crate::sources::{Candidate, ItemKind};
 use crate::translation::Rendering;
 
@@ -21,11 +22,13 @@ use crate::translation::Rendering;
 const BASELINE: i64 = 20;
 
 /// The steps after the baseline, each bringing the store one version up from it: the first keeps the owner an
-/// item and a research run are asked for, every row standing before it the platform's own; the second gives
+/// item and a research run are asked for, every row standing before it naming none; the second gives
 /// the finished page's consistency check the names of its own, the review being the work over a document
 /// before it is filed; the third lets go of the agency slot requests a research run no longer holds, its
 /// sessions being all it holds; the fourth leaves the demands with the run each stands for, no try between
-/// them and the card; and the fifth keeps the supervisor whose turn asked a research run.
+/// them and the card; the fifth keeps the supervisor whose turn asked a research run; and the sixth keeps the
+/// owner of a category and of a stack row, and marks each owned thing whose owner relation the account service
+/// holds (`docs/store.md`).
 const STEPS: &[&str] = &[
   "
   alter table queue add column owner_account integer;
@@ -48,6 +51,16 @@ const STEPS: &[&str] = &[
   ",
   "
   alter table research_runs add column asked_by text;
+  ",
+  "
+  alter table categories add column owner_account integer;
+  alter table categories add column owner_unit integer;
+  alter table categories add column related integer not null default 0;
+  alter table stack add column owner_account integer;
+  alter table stack add column owner_unit integer;
+  alter table stack add column related integer not null default 0;
+  alter table queue add column related integer not null default 0;
+  alter table research_runs add column related integer not null default 0;
   ",
 ];
 
@@ -78,7 +91,7 @@ pub struct PageCheck {
 pub struct Asked {
   pub because: Option<String>,
   pub parent: Option<Parent>,
-  /// The account or the unit it is asked for; none for the platform's own.
+  /// The account or the unit it is asked for; none where it names neither.
   pub owner: Option<Owner>,
 }
 
@@ -97,7 +110,7 @@ pub fn schema_version() -> i64 {
   BASELINE + STEPS.len() as i64
 }
 
-/// The owner two columns name, the account's where it is named, else the unit's; none for the platform's own.
+/// The owner two columns name, the account's where it is named, else the unit's; none where they name nobody.
 fn owner_of(account: Option<i64>, unit: Option<i64>) -> Option<Owner> {
   account.map(Owner::Account).or(unit.map(Owner::Unit))
 }
@@ -213,7 +226,7 @@ pub struct NewResearchRun<'a> {
   pub model: &'a str,
   pub branches_allowed: i64,
   pub tells: bool,
-  /// The account or the unit it is asked for; none for the platform's own.
+  /// The account or the unit it is asked for; none where it names neither.
   pub owner: Option<Owner>,
 }
 
@@ -254,7 +267,7 @@ pub struct ResearchRunRow {
   pub narrations: Vec<String>,
   /// What its document still lacks, from its document's page.
   pub pending: Vec<String>,
-  /// The account or the unit it is asked for; none for the platform's own.
+  /// The account or the unit it is asked for; none where it names neither.
   pub owner: Option<Owner>,
 }
 
@@ -355,6 +368,54 @@ impl Store {
       .map_err(|e| e.to_string())
   }
 
+  /// The categories that name an owner, the only ones the scan reads and the pull takes items of: work for a
+  /// category no account or unit owns is nobody's to do.
+  pub fn owned_categories(&self) -> Result<Vec<Category>, String> {
+    let conn = self.lock();
+    let mut stmt = conn
+      .prepare(&format!(
+        "select {CATEGORY_COLUMNS} from categories
+         where owner_account is not null or owner_unit is not null order by name"
+      ))
+      .map_err(|e| e.to_string())?;
+    stmt
+      .query_map([], read_category)
+      .map_err(|e| e.to_string())?
+      .collect::<Result<Vec<_>, _>>()
+      .map_err(|e| e.to_string())
+  }
+
+  /// The categories `owner` owns that hold no recipient, which `bmo-research own` gives their owner's room.
+  pub fn bare_categories_of(&self, owner: Owner) -> Result<Vec<String>, String> {
+    let (account, unit) = owner_columns(Some(owner));
+    let conn = self.lock();
+    let mut stmt = conn
+      .prepare(
+        "select name from categories
+         where owner_account is ?1 and owner_unit is ?2
+           and not exists (select 1 from recipients where category = name)
+         order by name",
+      )
+      .map_err(|e| e.to_string())?;
+    stmt
+      .query_map(params![account, unit], |r| r.get(0))
+      .map_err(|e| e.to_string())?
+      .collect::<Result<Vec<_>, _>>()
+      .map_err(|e| e.to_string())
+  }
+
+  /// The owner a category names, or none.
+  pub fn category_owner(&self, name: &str) -> Result<Option<Owner>, Refusal> {
+    let (account, unit) = self
+      .lock()
+      .query_row("select owner_account, owner_unit from categories where name = ?1", params![name], |r| {
+        Ok((r.get(0)?, r.get(1)?))
+      })
+      .optional()?
+      .ok_or_else(|| Refusal::NotFound(format!("no category {name}")))?;
+    Ok(owner_of(account, unit))
+  }
+
   pub fn category(&self, name: &str) -> Result<Category, Refusal> {
     self
       .lock()
@@ -367,13 +428,16 @@ impl Store {
       .ok_or_else(|| Refusal::NotFound(format!("no category {name}")))
   }
 
-  pub fn add_category(&self, new: &NewCategory) -> Result<Category, Refusal> {
+  /// A category added for its owner.
+  pub fn add_category(&self, new: &NewCategory, owner: Owner) -> Result<Category, Refusal> {
     let gather = new.shape.gathers().then(|| new.gather_minutes.unwrap_or(1440));
     let topic = new.shape == CategoryShape::Topic;
     let calendar = new.calendar.as_ref().filter(|_| topic);
+    let (owner_account, owner_unit) = owner_columns(Some(owner));
     let n = self.lock().execute(
       "insert or ignore into categories (name, purpose, shape, cadence_minutes, gather_minutes, provider, model,
-         created_at, instruction, calendar_realm, calendar_id) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+         created_at, instruction, calendar_realm, calendar_id, owner_account, owner_unit)
+         values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
       params![
         new.name,
         new.purpose,
@@ -385,7 +449,9 @@ impl Store {
         now_ms(),
         new.instruction.clone().filter(|_| topic),
         calendar.map(|calendar| calendar.realm.clone()),
-        calendar.map(|calendar| calendar.calendar_id.clone())
+        calendar.map(|calendar| calendar.calendar_id.clone()),
+        owner_account,
+        owner_unit
       ],
     )?;
     if n == 0 {
@@ -438,6 +504,22 @@ impl Store {
 
   /// A category taken away with its recipients, where no source and no waiting, running or stuck item names
   /// it.
+  /// Whether a category may be removed: refused where it does not stand, or still has sources or items under
+  /// way.
+  pub fn removable_category(&self, name: &str) -> Result<(), Refusal> {
+    self.category(name)?;
+    let named: i64 = self.lock().query_row(
+      "select (select count(*) from sources where category = ?1)
+            + (select count(*) from queue where category = ?1 and state in ('waiting', 'running', 'stuck'))",
+      params![name],
+      |r| r.get(0),
+    )?;
+    if named > 0 {
+      return Err(Refusal::Conflict(format!("category {name} still has sources or items under way")));
+    }
+    Ok(())
+  }
+
   pub fn remove_category(&self, name: &str) -> Result<(), Refusal> {
     self.category(name)?;
     let mut conn = self.lock();
@@ -457,20 +539,27 @@ impl Store {
     Ok(())
   }
 
-  /// A change of state, for the category named or for every one.
-  pub fn set_running(&self, category: Option<&str>, state: Running) -> Result<(), Refusal> {
-    if let Some(name) = category {
-      self.category(name)?;
+  /// A change of state, for each category named.
+  pub fn set_running(&self, categories: &[String], state: Running) -> Result<(), Refusal> {
+    let mut conn = self.lock();
+    let tx = conn.transaction()?;
+    for name in categories {
+      tx.execute(
+        "update categories set state = ?2, state_at = ?3 where name = ?1",
+        params![name, state.as_str(), now_ms()],
+      )?;
     }
-    self.lock().execute(
-      "update categories set state = ?2, state_at = ?3 where ?1 is null or name = ?1",
-      params![category, state.as_str(), now_ms()],
-    )?;
+    tx.commit()?;
     Ok(())
   }
 
-  pub fn daemon_state(&self) -> Result<DaemonState, String> {
-    let categories = self.categories()?;
+  /// The state of the categories named, in the order they stand.
+  pub fn daemon_state(&self, named: &[String]) -> Result<DaemonState, String> {
+    let categories: Vec<Category> = self
+      .categories()?
+      .into_iter()
+      .filter(|category| named.contains(&category.name))
+      .collect();
     let conn = self.lock();
     let count = |category: &str, state: &str| -> Result<i64, String> {
       conn
@@ -557,22 +646,6 @@ impl Store {
     }
   }
 
-  /// The categories holding no recipient, which the owner's room is given as the daemon starts.
-  pub fn categories_without_recipients(&self) -> Result<Vec<String>, String> {
-    let conn = self.lock();
-    let mut stmt = conn
-      .prepare(
-        "select name from categories where not exists (select 1 from recipients where category = name)
-         order by name",
-      )
-      .map_err(|e| e.to_string())?;
-    stmt
-      .query_map([], |r| r.get(0))
-      .map_err(|e| e.to_string())?
-      .collect::<Result<Vec<_>, _>>()
-      .map_err(|e| e.to_string())
-  }
-
   // The sources.
 
   pub fn add_source(&self, new: &NewSource, address: &str, limit: i64) -> Result<Source, Refusal> {
@@ -624,6 +697,29 @@ impl Store {
       .map_err(|e| e.to_string())?;
     let rows = stmt
       .query_map(params![after.unwrap_or(i64::MIN), category, limit + 1], read_source)
+      .map_err(|e| e.to_string())?
+      .collect::<Result<Vec<_>, _>>()
+      .map_err(|e| e.to_string())?;
+    Ok(page(rows, limit))
+  }
+
+  /// The sources of the categories named, continued past `after`.
+  pub fn sources_in(
+    &self,
+    categories: &[String],
+    after: Option<i64>,
+    limit: i64,
+  ) -> Result<Page<Source>, String> {
+    let conn = self.lock();
+    let mut stmt = conn
+      .prepare(&format!(
+        "select {SOURCE_COLUMNS} from sources
+         where id > ?1 and category in (select value from json_each(?2)) order by id limit ?3"
+      ))
+      .map_err(|e| e.to_string())?;
+    let named = serde_json::to_string(categories).unwrap_or_else(|_| "[]".into());
+    let rows = stmt
+      .query_map(params![after.unwrap_or(i64::MIN), named, limit + 1], read_source)
       .map_err(|e| e.to_string())?
       .collect::<Result<Vec<_>, _>>()
       .map_err(|e| e.to_string())?;
@@ -793,16 +889,13 @@ impl Store {
   /// The earlier research a follow-up follows from, read as it stands now: a named item's document, title (its
   /// name where it has none) and live link; a named document's from the item that filed it, else from the
   /// research run that filed it, else its number alone. An item that does not stand, or has filed no document
-  /// yet, is refused.
-  /// The earlier work a follow-up of `owner`'s follows, by its item or its document. Work another owner asked for
-  /// is refused as one that does not stand, so a follow-up never carries another owner's document or link.
+  /// yet, is refused. Answers with it the item or research run it was read from, whose reach the caller is
+  /// asked for before a follow-up carries it.
   pub fn parent(
     &self,
     item: Option<i64>,
     document: Option<i64>,
-    owner: Option<Owner>,
-  ) -> Result<Parent, Refusal> {
-    let theirs = |what: String| Refusal::NotFound(format!("no {what} of this owner's"));
+  ) -> Result<(Parent, Option<Object>), Refusal> {
     let of_item = |item: Item| Parent {
       item_id: Some(item.id),
       document_id: item.document_id,
@@ -811,16 +904,13 @@ impl Store {
     };
     if let Some(id) = item {
       let item = self.item(id)?;
-      if self.item_owner(id).map_err(Refusal::Failed)? != owner {
-        return Err(theirs(format!("item {id}")));
-      }
       if item.document_id.is_none() {
         return Err(Refusal::Conflict(format!("item {id} has filed no document yet")));
       }
-      return Ok(of_item(item));
+      return Ok((of_item(item), Some(Object::Item(id))));
     }
     let Some(document) = document else {
-      return Ok(Parent::default());
+      return Ok((Parent::default(), None));
     };
     let filer: Option<i64> = self
       .lock()
@@ -831,40 +921,33 @@ impl Store {
       )
       .optional()?;
     if let Some(id) = filer {
-      if self.item_owner(id).map_err(Refusal::Failed)? != owner {
-        return Err(theirs(format!("document {document}")));
-      }
-      return Ok(of_item(self.item(id)?));
+      return Ok((of_item(self.item(id)?), Some(Object::Item(id))));
     }
-    type RunRow = (Option<String>, Option<String>, Option<i64>, Option<i64>);
+    type RunRow = (i64, Option<String>, Option<String>);
     let run: Option<RunRow> = self
       .lock()
       .query_row(
-        "select title, link, owner_account, owner_unit from research_runs where document_id = ?1
-         order by id desc limit 1",
+        "select id, title, link from research_runs where document_id = ?1 order by id desc limit 1",
         params![document],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
       )
       .optional()?;
-    let (title, share_url) = match run {
-      Some((title, link, account, unit)) => {
-        if owner_of(account, unit) != owner {
-          return Err(theirs(format!("document {document}")));
-        }
-        (title, link)
-      }
-      None => Default::default(),
+    let (filer, title, share_url) = match run {
+      Some((id, title, link)) => (Some(Object::Run(id)), title, link),
+      None => (None, None, None),
     };
-    Ok(Parent {
+    let parent = Parent {
       item_id: None,
       document_id: Some(document),
       title: title.filter(|t| !t.trim().is_empty()),
       share_url,
-    })
+    };
+    Ok((parent, filer))
   }
 
   /// An ask queued at once, above every item the scan took in, with the words it was made with and, for a
   /// follow-up, the earlier research it follows from; refused where an item of its key still waits or runs.
+  /// An ask naming no owner is its category's owner's, as an item the scan took in is.
   pub fn ask_from(
     &self,
     category: &str,
@@ -877,9 +960,19 @@ impl Store {
     let now = now_ms();
     let parent = asked.parent.clone().unwrap_or_default();
     let origin = if asked.parent.is_some() { OriginKind::FollowUp } else { OriginKind::Asked };
-    let (owner_account, owner_unit) = owner_columns(asked.owner);
     let mut conn = self.lock();
     let tx = conn.transaction()?;
+    let (owner_account, owner_unit) = match asked.owner {
+      Some(owner) => owner_columns(Some(owner)),
+      None => tx
+        .query_row(
+          "select owner_account, owner_unit from categories where name = ?1",
+          params![category],
+          |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .unwrap_or((None, None)),
+    };
     let standing: Option<i64> = tx
       .query_row(
         "select id from queue where key = ?1 and state in ('waiting', 'running', 'stuck') limit 1",
@@ -1886,11 +1979,14 @@ impl Store {
       .map_err(|e| e.to_string())
   }
 
-  pub fn add_stack_row(&self, row: &NewStackRow) -> Result<StackRow, Refusal> {
+  /// A stack row added for its owner.
+  pub fn add_stack_row(&self, row: &NewStackRow, owner: Owner) -> Result<StackRow, Refusal> {
     let conn = self.lock();
+    let (owner_account, owner_unit) = owner_columns(Some(owner));
     conn.execute(
-      "insert into stack (component, version, place, repository, worker, added_at) values (?1, ?2, ?3, ?4, ?5, ?6)",
-      params![row.component, row.version, row.place, row.repository, row.worker, now_ms()],
+      "insert into stack (component, version, place, repository, worker, added_at, owner_account, owner_unit)
+       values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+      params![row.component, row.version, row.place, row.repository, row.worker, now_ms(), owner_account, owner_unit],
     )?;
     let id = conn.last_insert_rowid();
     conn
@@ -1902,9 +1998,156 @@ impl Store {
       .map_err(Refusal::from)
   }
 
+  /// The owner a stack row names, or none.
+  pub fn stack_owner(&self, id: i64) -> Result<Option<Owner>, Refusal> {
+    let (account, unit) = self
+      .lock()
+      .query_row("select owner_account, owner_unit from stack where id = ?1", params![id], |r| {
+        Ok((r.get(0)?, r.get(1)?))
+      })
+      .optional()?
+      .ok_or_else(|| Refusal::NotFound(format!("no stack row {id}")))?;
+    Ok(owner_of(account, unit))
+  }
+
   pub fn remove_stack_row(&self, id: i64) -> Result<(), Refusal> {
     let n = self.lock().execute("delete from stack where id = ?1", params![id])?;
     if n == 0 { Err(Refusal::NotFound(format!("no stack row {id}"))) } else { Ok(()) }
+  }
+
+  // The owners (`docs/design.md`, 「Who reaches what」).
+
+  /// Every owned thing whose owner relation the account service does not hold yet, with its owner.
+  pub fn owed_relations(&self) -> Result<Vec<(Object, Owner)>, String> {
+    let conn = self.lock();
+    let mut owed = Vec::new();
+    let owned = "related = 0 and (owner_account is not null or owner_unit is not null)";
+    let mut stmt = conn
+      .prepare(&format!(
+        "select name, owner_account, owner_unit from categories where {owned} order by name"
+      ))
+      .map_err(|e| e.to_string())?;
+    let rows = stmt
+      .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?)))
+      .map_err(|e| e.to_string())?
+      .collect::<Result<Vec<_>, _>>()
+      .map_err(|e| e.to_string())?;
+    for (name, account, unit) in rows {
+      if let Some(owner) = owner_of(account, unit) {
+        owed.push((Object::Category(name), owner));
+      }
+    }
+    for (table, object) in [
+      ("queue", Object::Item as fn(i64) -> Object),
+      ("research_runs", Object::Run),
+      ("stack", Object::Stack),
+    ] {
+      let mut stmt = conn
+        .prepare(&format!("select id, owner_account, owner_unit from {table} where {owned} order by id"))
+        .map_err(|e| e.to_string())?;
+      let rows = stmt
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get(1)?, r.get(2)?)))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+      for (id, account, unit) in rows {
+        if let Some(owner) = owner_of(account, unit) {
+          owed.push((object(id), owner));
+        }
+      }
+    }
+    Ok(owed)
+  }
+
+  /// An owned thing marked as one whose owner relation the account service holds.
+  pub fn mark_related(&self, object: &Object) -> Result<(), String> {
+    let conn = self.lock();
+    let done = match object {
+      Object::Category(name) => {
+        conn.execute("update categories set related = 1 where name = ?1", params![name])
+      }
+      Object::Item(id) => conn.execute("update queue set related = 1 where id = ?1", params![id]),
+      Object::Run(id) => conn.execute("update research_runs set related = 1 where id = ?1", params![id]),
+      Object::Stack(id) => conn.execute("update stack set related = 1 where id = ?1", params![id]),
+      Object::Settings => Ok(0),
+    };
+    done.map(|_| ()).map_err(|e| e.to_string())
+  }
+
+  /// What names no owner, each as a phrase: every category by name, and how many items, research runs and
+  /// stack rows.
+  pub fn ownerless(&self) -> Result<Vec<String>, String> {
+    let conn = self.lock();
+    let nobody = "owner_account is null and owner_unit is null";
+    let mut said = Vec::new();
+    let mut stmt = conn
+      .prepare(&format!("select name from categories where {nobody} order by name"))
+      .map_err(|e| e.to_string())?;
+    let names = stmt
+      .query_map([], |r| r.get::<_, String>(0))
+      .map_err(|e| e.to_string())?
+      .collect::<Result<Vec<_>, _>>()
+      .map_err(|e| e.to_string())?;
+    said.extend(names.into_iter().map(|name| format!("category {name}")));
+    for (table, what) in [("queue", "items"), ("research_runs", "research runs"), ("stack", "stack rows")] {
+      let count: i64 = conn
+        .query_row(&format!("select count(*) from {table} where {nobody}"), [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+      if count > 0 {
+        said.push(format!("{count} {what}"));
+      }
+    }
+    Ok(said)
+  }
+
+  /// The owner named for what names none: the categories named, and the items in them, or, where none is
+  /// named, every category, item, research run and stack row naming none. Answers how many of each were
+  /// settled, in that order.
+  pub fn settle(&self, owner: Owner, categories: &[String]) -> Result<[usize; 4], String> {
+    let (account, unit) = owner_columns(Some(owner));
+    let mut conn = self.lock();
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let nobody = "owner_account is null and owner_unit is null";
+    let named = serde_json::to_string(categories).unwrap_or_else(|_| "[]".into());
+    let within = "(?3 = '[]' or category in (select value from json_each(?3)))";
+    let mut settled = [0; 4];
+    settled[0] = tx
+      .execute(
+        &format!(
+          "update categories set owner_account = ?1, owner_unit = ?2, related = 0
+           where {nobody} and (?3 = '[]' or name in (select value from json_each(?3)))"
+        ),
+        params![account, unit, named],
+      )
+      .map_err(|e| e.to_string())?;
+    for name in categories {
+      let stands: i64 = tx
+        .query_row("select count(*) from categories where name = ?1", params![name], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+      if stands == 0 {
+        return Err(format!("no category {name}"));
+      }
+    }
+    settled[1] = tx
+      .execute(
+        &format!(
+          "update queue set owner_account = ?1, owner_unit = ?2, related = 0 where {nobody} and {within}"
+        ),
+        params![account, unit, named],
+      )
+      .map_err(|e| e.to_string())?;
+    if categories.is_empty() {
+      for (at, table) in [(2, "research_runs"), (3, "stack")] {
+        settled[at] = tx
+          .execute(
+            &format!("update {table} set owner_account = ?1, owner_unit = ?2, related = 0 where {nobody}"),
+            params![account, unit],
+          )
+          .map_err(|e| e.to_string())?;
+      }
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(settled)
   }
 
   // The facts.
@@ -2010,7 +2253,7 @@ impl Store {
     Ok(())
   }
 
-  /// The account or the unit an item was asked for; none for the platform's own.
+  /// The account or the unit an item was asked for; none where it names neither.
   pub fn item_owner(&self, id: i64) -> Result<Option<Owner>, String> {
     let columns = self
       .lock()
@@ -2349,7 +2592,7 @@ impl Store {
     Ok(())
   }
 
-  /// The research settings the owner last set, as kept; none where he set none.
+  /// The research settings last set through the route, as kept; none where none were.
   pub fn kept_research_settings(&self) -> Result<Option<String>, String> {
     self
       .lock()
@@ -2428,6 +2671,11 @@ fn take_unqueued(
       })?
       .collect::<Result<Vec<_>, _>>()?
   };
+  let (owner_account, owner_unit): (Option<i64>, Option<i64>) = tx.query_row(
+    "select owner_account, owner_unit from categories where name = ?1",
+    params![category.name],
+    |r| Ok((r.get(0)?, r.get(1)?)),
+  )?;
   let now = now_ms();
   let mut made = Vec::new();
   let mut skipped = Vec::new();
@@ -2440,9 +2688,22 @@ fn take_unqueued(
     let shape = item_shape(category.shape, ItemKind::parse(&kind));
     tx.execute(
       "insert into queue (category, key, name, maker, address, kind, shape, source_id, asked, priority, state,
-         found_at, created_at, changed_at)
-       values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, 0, 'waiting', ?9, ?10, ?10)",
-      params![category.name, key, name, maker, address, kind, shape.as_str(), source_id, found_at, now],
+         found_at, created_at, changed_at, owner_account, owner_unit)
+       values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, 0, 'waiting', ?9, ?10, ?10, ?11, ?12)",
+      params![
+        category.name,
+        key,
+        name,
+        maker,
+        address,
+        kind,
+        shape.as_str(),
+        source_id,
+        found_at,
+        now,
+        owner_account,
+        owner_unit
+      ],
     )?;
     let id = tx.last_insert_rowid();
     tx.execute("update seen set state = 'queued', item_id = ?2 where key = ?1", params![key, id])?;

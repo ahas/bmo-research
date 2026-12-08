@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 async fn served() -> (support::Ground, String, ResearchClient) {
   let ground = support::ground(|_| {}).await;
   let base = support::serve(research_server::routes::router(ground.app.clone())).await;
-  let client = ResearchClient::new(&base).with_token("test-token");
+  let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(support::account()));
   (ground, base, client)
 }
 
@@ -30,6 +30,7 @@ async fn raw(base: &str, method: reqwest::Method, path: &str, body: Value) -> (S
   let answer = reqwest::Client::new()
     .request(method, format!("{base}{path}"))
     .bearer_auth("test-token")
+    .header("Owner-Key", support::ACCOUNT.to_string())
     .json(&body)
     .send()
     .await
@@ -449,7 +450,7 @@ async fn a_run_whose_roads_are_all_closed_waits_until_a_road_carries_it() {
 }
 
 #[tokio::test]
-async fn a_run_naming_its_road_and_no_room_is_told_to_none() {
+async fn a_run_naming_its_road_and_no_room_is_told_in_its_owner_s_private_room() {
   let (ground, _base, client) = served().await;
   let asked = client
     .ask_research(&ResearchRunAsk {
@@ -494,7 +495,10 @@ async fn a_run_naming_its_road_and_no_room_is_told_to_none() {
   assert!(!allowed.contains(&"web.branches"), "the basic depth opens no branch: {allowed:?}");
   assert!(allowed.contains(&"web.rulebooks"), "a search reads the rulebooks its record names");
   let told = ground.asked_path("receiver", "POST", "/instructions");
-  assert!(told[0].body["room"].is_null(), "the receiver hands it the owner's private room");
+  assert_eq!(
+    told[0].body["room"], 7,
+    "a run naming no room is told in its owning account's private room"
+  );
 }
 
 #[tokio::test]
@@ -1948,7 +1952,7 @@ fn the_review_is_told_a_candidate_shown_in_no_picture_is_a_fault_and_a_stated_ab
 async fn a_document_the_review_sends_back_is_rewritten_and_passed_on_the_next_review() {
   let ground = support::ground(|_| {}).await;
   let base = support::serve(research_server::routes::router(ground.app.clone())).await;
-  let client = ResearchClient::new(&base).with_token("test-token");
+  let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(support::account()));
   {
     let mut world = ground.world.lock().unwrap();
     world.review = std::collections::VecDeque::from(vec![
@@ -2022,7 +2026,7 @@ fn settled_document(run: i64) -> String {
 async fn a_document_whose_last_review_names_only_single_statements_is_settled_and_filed() {
   let ground = support::ground(|_| {}).await;
   let base = support::serve(research_server::routes::router(ground.app.clone())).await;
-  let client = ResearchClient::new(&base).with_token("test-token");
+  let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(support::account()));
   let sends = words::runner().review.sends;
   {
     let mut world = ground.world.lock().unwrap();
@@ -2083,7 +2087,7 @@ async fn a_document_whose_last_review_names_only_single_statements_is_settled_an
 async fn a_document_whose_last_review_names_a_fatal_fault_files_nothing_and_names_the_faults() {
   let ground = support::ground(|_| {}).await;
   let base = support::serve(research_server::routes::router(ground.app.clone())).await;
-  let client = ResearchClient::new(&base).with_token("test-token");
+  let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(support::account()));
   let sends = words::runner().review.sends;
   let fatal = "FATAL: The question is left unanswered.\nWHY: The verdict names no product at all.";
   ground.world.lock().unwrap().review = std::collections::VecDeque::from(

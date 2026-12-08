@@ -44,7 +44,7 @@ async fn with_gate() -> (support::Ground, Asked) {
 }
 
 fn client(base: &str) -> ResearchClient {
-  ResearchClient::new(base).with_token("test-token")
+  ResearchClient::new(base).with_token("test-token").for_owner(Some(support::account()))
 }
 
 /// The prompt of the first turn agency was sent under `name`, once it was sent.
@@ -103,7 +103,7 @@ async fn a_korean_angle_reaches_the_branch_in_english() {
 #[tokio::test]
 async fn a_korean_name_asked_for_a_deep_dive_reaches_the_model_in_english() {
   let (ground, asked) = with_gate().await;
-  research_server::dive::give_owner_room(&ground.app).await;
+  support::first_recipients(&ground.app).await;
   ground
     .app
     .store

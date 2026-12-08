@@ -1,9 +1,11 @@
 # The research tools
 
 Call an entry with `bmo use research/<entry> --json '{...}'`. Each answers a short text. An answer marked
-`isError: true` is a refusal, and its text says why; the table at the end gives the next step for each. The
-changing actions (`taken`, `dismiss`, `stop`, `resume`, and `add`, `change`, `remove` of the list entries) are
-the owner's: make them only on his word.
+`isError: true` is a refusal, and its text says why; the table at the end gives the next step for each. Every
+call acts for the account or the unit this session is owned by, and reaches only what the account service's
+relations let it: what it does not view is answered as not found, and a change of what it views and does not
+edit is refused as forbidden. Make the changing actions (`taken`, `dismiss`, `stop`, `resume`, and `add`,
+`change`, `remove` of the list entries) only on the word of the person you serve.
 
 ## research/ask
 
@@ -46,7 +48,7 @@ research runs.
   put into English through the gate's translator before the run's model reads it; the result still comes back in
   the language it was asked in.
 - `roomId`: the room the result comes back to; pass the room this turn answers.
-- `asker`: who asked, as the room knows them; default: the owner. `options`: such as a brief, a table or the
+- `asker`: who asked, as the room knows them; default: the person who asked. `options`: such as a brief, a table or the
   full document.
 - `model`, `provider`: pass them only where the owner named a model for this research; default: the role's own.
 - The supervisor whose turn makes the call is read from this session itself and kept on the run, so the
@@ -66,7 +68,7 @@ Read one research skill whole, with the asker's own rule for its kind.
   `bmo-research-economy-brief` (a day's economic news), `bmo-research-deep-dives` and `bmo-research-routine` (a
   deep look at a thing somebody made), `bmo-research-kinds` (what any search checks and attaches),
   `bmo-docs-plain-writing` (how the words read).
-- `asker`: who asked; default: the owner.
+- `asker`: who asked; default: the account this session is owned by.
 - Answer: `SKILL <name>:` and the skill's body, then `THE ASKER'S OWN RULE:` and their rule where they keep one.
   Where their rules file does not read, the answer says so: apply the default rule and tell the room.
 
@@ -123,14 +125,14 @@ Read one rulebook this search run was handed, whole, once its deciding section s
 |---|---|
 | `the call names no <key>` | add that argument and call again |
 | `<word> is no shape`, `is no item state`, `is no category shape`, `is no action of ...` | use one of the values listed above |
-| `... is the owner's: this session does not hold research.owner` | do not retry; tell the room it is the owner's to do |
+| `403 forbidden: ...` | this session's owner views it and may not change it, or the session names no owner: do not retry; tell the room |
 | `... add names a room or an agent, one of them` | pass exactly one of `room` and `agent` |
 | `<category> holds no such recipient` | list the category's recipients and name one it shows |
 | `<name> is no research skill: <names>` / `<name> is no rulebook this run was handed: <names>` | call again with one of the names the refusal lists |
 | `this run was handed no rulebook` | go on without one |
 | `400 bad-request: ...` (such as `category x does not take the shape y`, `item N filed no document M`) | fix what the sentence names |
-| `404 not-found: ...` | the item, category or source does not exist: read the ids with `research/queue` or the entry's `list` |
+| `404 not-found: ...` | the item, category or source does not exist, or is not this owner's to view: read the ids with `research/queue` or the entry's `list` |
 | `409 conflict: ...` | the item's state does not allow it, or the name is taken: read it back with `research/queue` or `list` |
 | `503 unavailable: ...` from `research/run` | the run cannot go out now: tell the room and try again later |
-| `the record's ownerAccount: ...`, `the record's labels.unit: ...`, `the session record names no owner: ...` from `research/ask` or `research/run` | the session's record is broken: do not retry; tell the room what failed, with the sentence |
+| `the record's ownerAccount: ...`, `the record's labels.unit: ...`, `the session record names no owner: ...` | the session's record is broken: do not retry; tell the room what failed, with the sentence |
 | `401`, `500 failed`, `502 upstream-failed`, the daemon's settings or `BMO_DATA_DIR` not read, no `prompts/skills`, a connection error | the research unit is broken: tell the room what failed, with the sentence |

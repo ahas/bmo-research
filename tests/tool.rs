@@ -1,7 +1,7 @@
 //! The research tool (`docs/api.md`, 「The tools」): its manifest held to the executable's entries, a call
-//! handed the way the tool host hands it answered against a served daemon, the owner's actions refused to a
-//! session that does not hold the owner's capability, a research sent out, and a skill read whole where the
-//! record hands it or the chat asks it, with the asker's own rule after it where they keep one.
+//! handed the way the tool host hands it answered against a served daemon, a change reaching only what the
+//! record's owner holds a relation on, a research sent out, and a skill read whole where the record hands it
+//! or the chat asks it, with the asker's own rule after it where they keep one.
 
 use crate::support;
 
@@ -45,7 +45,6 @@ fn the_manifest_names_exactly_the_executable_s_entries_with_their_schemas() {
     let capabilities: Vec<&str> =
       entry["capabilities"].as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
     let expected = match entry["name"].as_str().unwrap() {
-      "taken" | "dismiss" | "stop" | "resume" => research_tool::OWNER,
       "rulebook" => "web.rulebooks",
       _ => "research.ask",
     };
@@ -110,6 +109,7 @@ fn handed(root: &std::path::Path, entry: &str, arguments: Value, capabilities: &
     "arguments": arguments,
     "session": {
       "holderName": "a-chat-agent",
+      "ownerAccount": support::ACCOUNT,
       "namespaces": ["research"],
       "capabilities": capabilities,
       "variables": { "BMO_DATA_DIR": root.to_string_lossy() },
@@ -147,30 +147,46 @@ async fn an_ask_and_the_queue_answer_a_session_holding_the_ask_capability() {
 }
 
 #[tokio::test]
-async fn the_owner_s_actions_are_refused_without_the_owner_s_capability() {
+async fn a_change_reaches_only_what_the_record_s_owner_holds_a_relation_on() {
   let (ground, root) = daemon().await;
   let asking = ["research.ask"];
-  for (entry, arguments) in [
+  let changes = [
     (
       "research/sources",
       json!({"action": "add", "category": "it", "kind": "rss", "address": "https://example.org/f"}),
     ),
     ("research/categories", json!({"action": "remove", "name": "economy"})),
     ("research/recipients", json!({"action": "add", "category": "it", "agent": "worker-a"})),
-    ("research/stop", json!({})),
-  ] {
-    let answer = research_tool::answer(handed(&root, entry, arguments, &asking)).await;
-    assert_eq!(answer["isError"], true, "{entry}");
-    assert!(text(&answer).contains(research_tool::OWNER), "{entry}: {answer}");
+  ];
+  for (owner, refusal) in [(json!(12), "404 not-found"), (Value::Null, "404 not-found")] {
+    for (entry, arguments) in changes.clone() {
+      let mut call = handed(&root, entry, arguments, &asking);
+      call["session"]["ownerAccount"] = owner.clone();
+      let answer = research_tool::answer(call).await;
+      assert_eq!(answer["isError"], true, "{entry}");
+      assert!(text(&answer).contains(refusal), "{entry}: {answer}");
+    }
   }
   assert!(ground.app.store.sources(None, None, 10).unwrap().items.is_empty());
+  assert!(ground.app.store.category("economy").is_ok(), "nobody else's call took it away");
 
-  let owner = ["research.ask", research_tool::OWNER];
+  // A viewer of a category reads it and changes nothing in it.
+  ground.world.lock().unwrap().relate("user:12", "viewer", "research/category:it");
+  let mut viewing = handed(
+    &root,
+    "research/sources",
+    json!({"action": "add", "category": "it", "kind": "rss", "address": "https://example.org/f"}),
+    &asking,
+  );
+  viewing["session"]["ownerAccount"] = json!(12);
+  let answer = research_tool::answer(viewing).await;
+  assert!(text(&answer).contains("403 forbidden"), "{answer}");
+
   let added = research_tool::answer(handed(
     &root,
     "research/sources",
     json!({"action": "add", "category": "security", "kind": "rss", "address": "https://example.org/f", "require": ["libexample"]}),
-    &owner,
+    &asking,
   ))
   .await;
   assert_eq!(added["isError"], false, "{added}");
@@ -180,7 +196,7 @@ async fn the_owner_s_actions_are_refused_without_the_owner_s_capability() {
     &root,
     "research/recipients",
     json!({"action": "add", "category": "security", "agent": "worker-a"}),
-    &owner,
+    &asking,
   ))
   .await;
   assert_eq!(agent["isError"], false, "{agent}");
@@ -188,12 +204,12 @@ async fn the_owner_s_actions_are_refused_without_the_owner_s_capability() {
     &root,
     "research/recipients",
     json!({"action": "remove", "category": "security", "agent": "worker-a"}),
-    &owner,
+    &asking,
   ))
   .await;
   assert_eq!(removed["isError"], false, "{removed}");
   let stopped =
-    research_tool::answer(handed(&root, "research/stop", json!({"category": "economy"}), &owner)).await;
+    research_tool::answer(handed(&root, "research/stop", json!({"category": "economy"}), &asking)).await;
   assert!(text(&stopped).contains("economy: stopped"), "{stopped}");
 }
 
@@ -297,7 +313,7 @@ fn placed() -> (PathBuf, PathBuf) {
   std::fs::create_dir_all(root.join("research")).unwrap();
   std::fs::write(
     root.join(research_tool::PEOPLE),
-    "[[person]]\nnames = [\"the owner\", \"Sam\"]\n[person.rules]\nbmo-research-restaurants = \"\"\"\n## Sam's rule\n\nFive checks.\n\"\"\"\n",
+    "[[person]]\nnames = [\"Sam\"]\naccounts = [41]\n[person.rules]\nbmo-research-restaurants = \"\"\"\n## Sam's rule\n\nFive checks.\n\"\"\"\n",
   )
   .unwrap();
   (inside, root)
@@ -310,12 +326,12 @@ fn a_rulebook_the_record_hands_is_its_skill_whole_with_the_asker_s_own_rule_afte
     research_tool::skills_folder(&inside),
     Some(inside.parent().unwrap().join("prompts/skills"))
   );
-  let handed = |owner: Value| json!({"research": {"rulebooks": ["bmo-research-restaurants", "bmo-research-products"], "owner": owner}});
+  let handed = |owner: Value| json!({"research": {"rulebooks": ["bmo-research-restaurants", "bmo-research-products"], "owner": owner, "account": support::ACCOUNT}});
   let read = |labels: Value, name: &str| {
     research_tool::rulebook(&inside, &root, &labels, &json!({"name": name})).unwrap()
   };
   assert_eq!(
-    read(handed(Value::Null), "bmo-research-products"),
+    read(json!({"research": {"rulebooks": ["bmo-research-products"]}}), "bmo-research-products"),
     "SKILL bmo-research-products:\n# bmo-research-products\n\nThe default rule.\n",
     "the front matter is left out, and a skill the asker keeps no rule for is the skill alone"
   );
@@ -324,7 +340,7 @@ fn a_rulebook_the_record_hands_is_its_skill_whole_with_the_asker_s_own_rule_afte
   assert_eq!(
     read(handed(Value::Null), "bmo-research-restaurants"),
     own,
-    "an ask naming nobody is the owner's"
+    "an ask naming nobody is the person whose account owns the run"
   );
   assert_eq!(
     read(handed(json!(" sam ")), "bmo-research-restaurants"),
@@ -348,12 +364,24 @@ fn a_rulebook_the_record_hands_is_its_skill_whole_with_the_asker_s_own_rule_afte
 #[test]
 fn a_research_skill_is_read_whole_for_the_asker_the_chat_names_and_any_other_name_refused() {
   let (inside, root) = placed();
-  let read = |arguments: Value| research_tool::skill(&inside, &root, &arguments);
-  let own = read(json!({"name": "bmo-research-restaurants", "asker": "Sam"})).unwrap();
+  let read =
+    |arguments: Value, account: Option<i64>| research_tool::skill(&inside, &root, &arguments, account);
+  let own = read(json!({"name": "bmo-research-restaurants", "asker": "Sam"}), None).unwrap();
   assert!(own.ends_with("THE ASKER'S OWN RULE:\n## Sam's rule\n\nFive checks.\n"), "{own}");
-  let other = read(json!({"name": "bmo-research-restaurants", "asker": "Lee"})).unwrap();
-  assert!(!other.contains("THE ASKER'S OWN RULE"), "{other}");
-  let refused = read(json!({"name": "bmo-research-anything"})).unwrap_err();
+  let other =
+    read(json!({"name": "bmo-research-restaurants", "asker": "Lee"}), Some(support::ACCOUNT)).unwrap();
+  assert!(
+    !other.contains("THE ASKER'S OWN RULE"),
+    "a named asker is held to their own name: {other}"
+  );
+  let unnamed = read(json!({"name": "bmo-research-restaurants"}), Some(support::ACCOUNT)).unwrap();
+  assert!(
+    unnamed.contains("THE ASKER'S OWN RULE"),
+    "an unnamed asker is the session's account: {unnamed}"
+  );
+  let nobody = read(json!({"name": "bmo-research-restaurants"}), Some(12)).unwrap();
+  assert!(!nobody.contains("THE ASKER'S OWN RULE"), "{nobody}");
+  let refused = read(json!({"name": "bmo-research-anything"}), None).unwrap_err();
   assert!(refused.contains("bmo-research-products, bmo-research-restaurants"), "{refused}");
 }
 

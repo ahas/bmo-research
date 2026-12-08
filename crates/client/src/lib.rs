@@ -21,7 +21,7 @@ pub const OWNER_KEY: &str = "Owner-Key";
 pub const OWNER_UNIT: &str = "Owner-Unit";
 
 /// Whom work is asked for (`docs/api.md`, 「The wire format」): an account or an organisation unit, each by
-/// its number. Work naming neither is the platform's own.
+/// its number. A call naming neither owns nothing: it reaches nothing and makes nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Owner {
   Account(i64),
@@ -362,7 +362,7 @@ pub struct NewRecipient {
   pub agent_name: Option<String>,
 }
 
-/// A row of the platform's stack inventory.
+/// A row of the stack inventory, its owner's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct StackRow {
@@ -523,7 +523,7 @@ impl Shape {
 }
 
 /// An item's place in its life (`docs/api.md`, 「queue」): `skipped` stands for an advisory the run judged
-/// outside the platform's age floor before researching it, with no document and no notice.
+/// outside its owner's age floor before researching it, with no document and no notice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum ItemState {
@@ -978,8 +978,8 @@ impl ResearchClient {
     self
   }
 
-  /// The client asking for `owner`'s work, named in its header on every call; none asks for the platform's
-  /// own.
+  /// The client asking for `owner`'s work, named in its header on every call; one naming none reaches
+  /// nothing.
   pub fn for_owner(mut self, owner: Option<Owner>) -> ResearchClient {
     self.owner = owner;
     self

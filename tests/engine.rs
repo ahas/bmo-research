@@ -148,7 +148,12 @@ async fn a_run_waiting_for_its_card_starts_nothing_and_the_state_says_why() {
   assert!(ground.run_slots().is_empty(), "no slot is asked at all");
   assert!(sessions(&ground).is_empty(), "nothing started while the card waits");
   let base = support::serve(research_server::routes::router(ground.app.clone())).await;
-  let state = ResearchClient::new(&base).with_token("test-token").state().await.unwrap();
+  let state = ResearchClient::new(&base)
+    .with_token("test-token")
+    .for_owner(Some(support::account()))
+    .state()
+    .await
+    .unwrap();
   assert_eq!(state.holds.len(), 1);
   let hold = &state.holds[0];
   assert_eq!(
@@ -214,7 +219,7 @@ async fn demands_a_stopped_daemon_left_held_are_given_back() {
 async fn a_branch_of_a_run_holding_a_card_asks_its_own_within_the_run_s() {
   let ground = support::ground(|_| {}).await;
   let base = support::serve(research_server::routes::router(ground.app.clone())).await;
-  let client = ResearchClient::new(&base).with_token("test-token");
+  let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(support::account()));
   let store = &ground.app.store;
   let run = store
     .open_research_run(&NewResearchRun {
@@ -270,7 +275,7 @@ async fn a_branch_of_a_run_holding_a_card_asks_its_own_within_the_run_s() {
 async fn a_branch_s_card_granted_late_still_opens_the_branch() {
   let ground = support::ground(|_| {}).await;
   let base = support::serve(research_server::routes::router(ground.app.clone())).await;
-  let client = ResearchClient::new(&base).with_token("test-token");
+  let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(support::account()));
   let store = &ground.app.store;
   let run = store
     .open_research_run(&NewResearchRun {
@@ -438,7 +443,7 @@ async fn a_stopped_category_gives_back_the_card_its_waiting_run_asked() {
   let carried = tick(&ground.app).await;
   until("the hold", || holds(&ground.app).first().is_some_and(|h| h.demand_id.is_some())).await;
 
-  ground.app.store.set_running(Some("it"), Running::Stopped).unwrap();
+  ground.app.store.set_running(&["it".into()], Running::Stopped).unwrap();
   for handle in carried {
     handle.await.unwrap();
   }

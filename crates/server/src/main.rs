@@ -36,6 +36,20 @@ enum Step {
   Redraw,
   /// Prints the skills the runner composes a run of, one name a line: what a deployment places.
   Skills,
+  /// Names the owner of what names none: the categories named and their items, or, where none is named,
+  /// every category, item, research run and stack row naming none, and the research settings; gives each
+  /// category the owner owns that holds no recipient the owning account's private room; then writes every
+  /// owner relation the account service does not hold yet.
+  Own {
+    /// The account that owns them.
+    #[arg(long, conflicts_with = "unit", required_unless_present = "unit")]
+    account: Option<i64>,
+    /// The organisation unit that owns them.
+    #[arg(long)]
+    unit: Option<i64>,
+    /// The categories settled; none settles everything naming no owner.
+    categories: Vec<String>,
+  },
   /// The unit's own verbs, as `bmo research` hands them.
   Research {
     #[command(subcommand)]
@@ -151,6 +165,11 @@ async fn main() -> ExitCode {
       research_server::words::skills().iter().for_each(|name| println!("{name}"));
       Ok(())
     }
+    Step::Own {
+      account,
+      unit,
+      categories,
+    } => own(account, unit, categories).await,
     Step::Research { verb } => command(verb).await,
   };
   match said {
@@ -167,6 +186,38 @@ fn migrate() -> Result<(), String> {
   let store = Store::open(&settings.store_dir())?;
   println!("schema version {}", store.version()?);
   Ok(())
+}
+
+async fn own(account: Option<i64>, unit: Option<i64>, categories: Vec<String>) -> Result<(), String> {
+  let owner = match (account, unit) {
+    (Some(account), None) if account > 0 => Owner::Account(account),
+    (None, Some(unit)) if unit > 0 => Owner::Unit(unit),
+    _ => return Err("own names one owner, --account or --unit, a positive whole number".into()),
+  };
+  let settings = Settings::load()?;
+  let token = settings.read_token()?;
+  let store = Store::open(&settings.store_dir())?;
+  let app = App::new(settings, store, token);
+  let [named, items, runs, rows] = app.store.settle(owner, &categories)?;
+  println!("settled {named} categories, {items} items, {runs} research runs and {rows} stack rows");
+  for category in app.store.bare_categories_of(owner)? {
+    research_server::dive::first_recipient(&app, &category, owner).await;
+  }
+  if categories.is_empty() {
+    use research_server::relations::{Object, give};
+    give(&app, owner, &Object::Settings)
+      .await
+      .map_err(|why| format!("the research settings' owner was not written: {why}"))?;
+    println!("the research settings' owner written");
+  }
+  let written = research_server::relations::write_owed(&app).await;
+  println!("{written} owner relations written");
+  match app.store.owed_relations()?.len() {
+    0 => Ok(()),
+    left => Err(format!(
+      "{left} owner relations are not written yet; the daemon writes them on its next pass"
+    )),
+  }
 }
 
 async fn redraw() -> Result<(), String> {
@@ -187,7 +238,7 @@ fn client() -> Result<(Settings, ResearchClient), String> {
 }
 
 /// The owner the environment names as a program acting for someone holds it (`docs/api.md`, 「The command」):
-/// `BMO_OWNER_ACCOUNT`, else `BMO_OWNER_UNIT`, else none, the platform's own.
+/// `BMO_OWNER_ACCOUNT`, else `BMO_OWNER_UNIT`, else none, which owns nothing.
 fn environment_owner() -> Result<Option<Owner>, String> {
   let variable = |name: &str| std::env::var(name).ok();
   let (account, unit) = (variable("BMO_OWNER_ACCOUNT"), variable("BMO_OWNER_UNIT"));

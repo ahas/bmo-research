@@ -41,6 +41,16 @@
         },
         "description": "failed"
       },
+      "Forbidden": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Failure"
+            }
+          }
+        },
+        "description": "forbidden"
+      },
       "NotFound": {
         "content": {
           "application/json": {
@@ -901,7 +911,7 @@
         "type": "object"
       },
       "ItemState": {
-        "description": "An item's place in its life (`docs/api.md`, 「queue」): `skipped` stands for an advisory the run judged\noutside the platform's age floor before researching it, with no document and no notice.",
+        "description": "An item's place in its life (`docs/api.md`, 「queue」): `skipped` stands for an advisory the run judged\noutside its owner's age floor before researching it, with no document and no notice.",
         "enum": [
           "waiting",
           "running",
@@ -2106,7 +2116,7 @@
         "type": "object"
       },
       "StackRow": {
-        "description": "A row of the platform's stack inventory.",
+        "description": "A row of the stack inventory, its owner's.",
         "properties": {
           "addedAt": {
             "format": "int64",
@@ -2256,11 +2266,17 @@
             },
             "description": "Answered."
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "The categories by name.",
@@ -2269,7 +2285,9 @@
         ],
         "x-codes": [
           "unauthorized",
-          "failed"
+          "bad-request",
+          "failed",
+          "upstream-failed"
         ]
       },
       "post": {
@@ -2301,22 +2319,30 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "409": {
             "$ref": "#/components/responses/Conflict"
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
-        "summary": "Register a category, its first recipient the owner's private room.",
+        "summary": "Register a category for the owner its headers name, its first recipient that account's private room.",
         "tags": [
           "categories"
         ],
         "x-codes": [
           "unauthorized",
           "bad-request",
+          "forbidden",
           "conflict",
-          "failed"
+          "failed",
+          "upstream-failed"
         ]
       }
     },
@@ -2338,8 +2364,14 @@
           "204": {
             "description": "Answered."
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -2349,6 +2381,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "Take a category away with its recipients.",
@@ -2357,9 +2392,12 @@
         ],
         "x-codes": [
           "unauthorized",
+          "bad-request",
+          "forbidden",
           "not-found",
           "conflict",
-          "failed"
+          "failed",
+          "upstream-failed"
         ]
       },
       "get": {
@@ -2386,6 +2424,9 @@
             },
             "description": "Answered."
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -2394,6 +2435,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "One category.",
@@ -2402,8 +2446,10 @@
         ],
         "x-codes": [
           "unauthorized",
+          "bad-request",
           "not-found",
-          "failed"
+          "failed",
+          "upstream-failed"
         ]
       },
       "patch": {
@@ -2446,11 +2492,17 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "Change a category's purpose, cadence, gathering or road.",
@@ -2460,8 +2512,10 @@
         "x-codes": [
           "unauthorized",
           "bad-request",
+          "forbidden",
           "not-found",
-          "failed"
+          "failed",
+          "upstream-failed"
         ]
       }
     },
@@ -2490,6 +2544,9 @@
             },
             "description": "Answered."
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -2498,16 +2555,21 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
-        "summary": "A category's recipients, the owner's room first.",
+        "summary": "A category's recipients, its owning account's room first.",
         "tags": [
           "recipients"
         ],
         "x-codes": [
           "unauthorized",
+          "bad-request",
           "not-found",
-          "failed"
+          "failed",
+          "upstream-failed"
         ]
       },
       "post": {
@@ -2550,6 +2612,9 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
@@ -2558,6 +2623,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "Add a room or an agent to a category.",
@@ -2567,9 +2635,11 @@
         "x-codes": [
           "unauthorized",
           "bad-request",
+          "forbidden",
           "not-found",
           "conflict",
-          "failed"
+          "failed",
+          "upstream-failed"
         ]
       }
     },
@@ -2606,11 +2676,17 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "Take a recipient away.",
@@ -2620,8 +2696,10 @@
         "x-codes": [
           "unauthorized",
           "bad-request",
+          "forbidden",
           "not-found",
-          "failed"
+          "failed",
+          "upstream-failed"
         ]
       }
     },
@@ -2676,6 +2754,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "The figures the briefs kept, newest first.",
@@ -2685,7 +2766,8 @@
         "x-codes": [
           "unauthorized",
           "bad-request",
-          "failed"
+          "failed",
+          "upstream-failed"
         ]
       }
     },
@@ -2776,6 +2858,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "The items in the queue's order.",
@@ -2785,7 +2870,8 @@
         "x-codes": [
           "unauthorized",
           "bad-request",
-          "failed"
+          "failed",
+          "upstream-failed"
         ]
       },
       "post": {
@@ -2837,6 +2923,9 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
@@ -2845,6 +2934,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "Ask for a thing by its name and its maker's address, for the owner its headers name.",
@@ -2854,9 +2946,11 @@
         "x-codes": [
           "unauthorized",
           "bad-request",
+          "forbidden",
           "not-found",
           "conflict",
-          "failed"
+          "failed",
+          "upstream-failed"
         ]
       }
     },
@@ -2896,6 +2990,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "One item.",
@@ -2906,7 +3003,8 @@
           "unauthorized",
           "bad-request",
           "not-found",
-          "failed"
+          "failed",
+          "upstream-failed"
         ]
       },
       "patch": {
@@ -2949,6 +3047,9 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
@@ -2957,6 +3058,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "Dismiss an item, mark it taken, ask a stuck one again, or move it to the front.",
@@ -2966,9 +3070,11 @@
         "x-codes": [
           "unauthorized",
           "bad-request",
+          "forbidden",
           "not-found",
           "conflict",
-          "failed"
+          "failed",
+          "upstream-failed"
         ]
       }
     },
@@ -3022,8 +3128,14 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -3036,8 +3148,10 @@
         "x-codes": [
           "unauthorized",
           "bad-request",
-          "unavailable",
-          "failed"
+          "forbidden",
+          "failed",
+          "upstream-failed",
+          "unavailable"
         ]
       }
     },
@@ -3077,6 +3191,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "One research run.",
@@ -3087,7 +3204,8 @@
           "unauthorized",
           "bad-request",
           "not-found",
-          "failed"
+          "failed",
+          "upstream-failed"
         ]
       }
     },
@@ -3127,6 +3245,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "A research run's log, oldest first.",
@@ -3137,7 +3258,8 @@
           "unauthorized",
           "bad-request",
           "not-found",
-          "failed"
+          "failed",
+          "upstream-failed"
         ]
       }
     },
@@ -3155,11 +3277,20 @@
             },
             "description": "Answered."
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "The settings every research run is held to, with the search engines' state.",
@@ -3168,7 +3299,10 @@
         ],
         "x-codes": [
           "unauthorized",
-          "failed"
+          "bad-request",
+          "not-found",
+          "failed",
+          "upstream-failed"
         ]
       },
       "put": {
@@ -3200,6 +3334,12 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "500": {
             "$ref": "#/components/responses/Failed"
           },
@@ -3214,8 +3354,10 @@
         "x-codes": [
           "unauthorized",
           "bad-request",
-          "upstream-failed",
-          "failed"
+          "forbidden",
+          "not-found",
+          "failed",
+          "upstream-failed"
         ]
       }
     },
@@ -3279,6 +3421,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "The tries newest first.",
@@ -3288,7 +3433,8 @@
         "x-codes": [
           "unauthorized",
           "bad-request",
-          "failed"
+          "failed",
+          "upstream-failed"
         ]
       }
     },
@@ -3328,6 +3474,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "One try.",
@@ -3338,7 +3487,8 @@
           "unauthorized",
           "bad-request",
           "not-found",
-          "failed"
+          "failed",
+          "upstream-failed"
         ]
       }
     },
@@ -3393,6 +3543,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "The registered sources by id.",
@@ -3402,7 +3555,8 @@
         "x-codes": [
           "unauthorized",
           "bad-request",
-          "failed"
+          "failed",
+          "upstream-failed"
         ]
       },
       "post": {
@@ -3434,11 +3588,17 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "Register a source.",
@@ -3448,8 +3608,10 @@
         "x-codes": [
           "unauthorized",
           "bad-request",
+          "forbidden",
           "not-found",
-          "failed"
+          "failed",
+          "upstream-failed"
         ]
       }
     },
@@ -3477,11 +3639,17 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "Take a source away; what it turned up stays.",
@@ -3491,8 +3659,10 @@
         "x-codes": [
           "unauthorized",
           "bad-request",
+          "forbidden",
           "not-found",
-          "failed"
+          "failed",
+          "upstream-failed"
         ]
       },
       "get": {
@@ -3530,6 +3700,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "One source.",
@@ -3540,7 +3713,8 @@
           "unauthorized",
           "bad-request",
           "not-found",
-          "failed"
+          "failed",
+          "upstream-failed"
         ]
       },
       "patch": {
@@ -3583,11 +3757,17 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "Change a source's address, query, filter, cadence or limit.",
@@ -3597,8 +3777,10 @@
         "x-codes": [
           "unauthorized",
           "bad-request",
+          "forbidden",
           "not-found",
-          "failed"
+          "failed",
+          "upstream-failed"
         ]
       }
     },
@@ -3616,11 +3798,17 @@
             },
             "description": "Answered."
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "The platform's stack inventory, by component.",
@@ -3629,7 +3817,9 @@
         ],
         "x-codes": [
           "unauthorized",
-          "failed"
+          "bad-request",
+          "failed",
+          "upstream-failed"
         ]
       },
       "post": {
@@ -3661,8 +3851,14 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "Add a row to the stack inventory.",
@@ -3672,7 +3868,9 @@
         "x-codes": [
           "unauthorized",
           "bad-request",
-          "failed"
+          "forbidden",
+          "failed",
+          "upstream-failed"
         ]
       }
     },
@@ -3700,11 +3898,17 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "Take a row of the stack inventory away.",
@@ -3714,8 +3918,10 @@
         "x-codes": [
           "unauthorized",
           "bad-request",
+          "forbidden",
           "not-found",
-          "failed"
+          "failed",
+          "upstream-failed"
         ]
       }
     },
@@ -3733,11 +3939,17 @@
             },
             "description": "Answered."
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "Whether the loop runs, each category's state and its part of the queue.",
@@ -3746,7 +3958,9 @@
         ],
         "x-codes": [
           "unauthorized",
-          "failed"
+          "bad-request",
+          "failed",
+          "upstream-failed"
         ]
       },
       "patch": {
@@ -3778,11 +3992,17 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "Stop or resume every category, or the one named.",
@@ -3792,8 +4012,10 @@
         "x-codes": [
           "unauthorized",
           "bad-request",
+          "forbidden",
           "not-found",
-          "failed"
+          "failed",
+          "upstream-failed"
         ]
       }
     }
@@ -3886,6 +4108,18 @@
       "unit": "agency"
     },
     {
+      "route": "POST /relations/checks",
+      "unit": "accounts"
+    },
+    {
+      "route": "PUT /relations",
+      "unit": "accounts"
+    },
+    {
+      "route": "DELETE /relations",
+      "unit": "accounts"
+    },
+    {
       "route": "GET /documents",
       "unit": "artifact"
     },
@@ -3914,7 +4148,7 @@
       "unit": "artifact"
     },
     {
-      "route": "GET /owner",
+      "route": "GET /accounts/{accountId}/private-room",
       "unit": "receiver"
     },
     {

@@ -1,6 +1,7 @@
-//! The platform's recorded stack (`docs/design.md`, 「The age floor」): the components the owner's registrations
-//! and the unit deployments record, the age floor an advisory is judged against, and the block an advisory's
-//! question hands its run.
+//! The recorded stack (`docs/design.md`, 「The age floor」): the components an owner's registrations and the
+//! unit deployments record, the age floor an advisory is judged against, and the block an advisory's question
+//! hands its run. Each owner's inventory holds what it reaches: the stack rows it views, and the deployments'
+//! records where it views the research settings, which stand for the deployment this unit runs in.
 //!
 //! The floor is the oldest recorded component, by the moment its build or version was recorded. An advisory
 //! whose fixed builds appeared before it cannot reach any recorded build, so it is skipped before it joins
@@ -11,8 +12,11 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
+use bmo_research_client::Owner;
+
 use crate::App;
 use crate::config::Settings;
+use crate::relations::{self, Object, VIEWER};
 
 /// One component the platform records: a row the owner or a job registered, or a unit's deployment record.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,12 +45,22 @@ impl AgeFloor {
   }
 }
 
-/// The platform's whole recorded stack: the registered rows and the deployments' records.
-pub fn inventory(app: &App) -> Vec<Recorded> {
-  let mut rows: Vec<Recorded> = app
-    .store
-    .stack()
-    .unwrap_or_default()
+/// The stack `owner` reaches, as the account service answers it: the registered rows it views, and the
+/// deployments' records where it views the research settings. Work naming no owner reaches nothing.
+pub async fn inventory(app: &App, owner: Option<Owner>) -> Result<Vec<Recorded>, String> {
+  let stack = app.store.stack()?;
+  let mut objects: Vec<Object> = stack.iter().map(|row| Object::Stack(row.id)).collect();
+  objects.push(Object::Settings);
+  let mut held = relations::holds(app, owner, VIEWER, &objects).await?;
+  let deployments = held.pop().unwrap_or(false);
+  let rows = stack.into_iter().zip(held).filter_map(|(row, held)| held.then_some(row)).collect();
+  let deployed = if deployments { deployed(&app.settings) } else { Vec::new() };
+  Ok(recorded(rows, deployed))
+}
+
+/// The rows registered and the deployments' records as one inventory, by component, each once.
+pub fn recorded(stack: Vec<bmo_research_client::StackRow>, deployed: Vec<Recorded>) -> Vec<Recorded> {
+  let mut rows: Vec<Recorded> = stack
     .into_iter()
     .map(|row| Recorded {
       component: row.component,
@@ -57,7 +71,7 @@ pub fn inventory(app: &App) -> Vec<Recorded> {
       at: Some(row.added_at),
     })
     .collect();
-  rows.extend(deployed(&app.settings));
+  rows.extend(deployed);
   rows.sort_by(|a, b| {
     a.component
       .to_lowercase()
@@ -135,7 +149,7 @@ pub fn floor_text(floor: Option<&AgeFloor>) -> String {
   }
 }
 
-/// The platform's deploy records, one row each: a unit's live commit, its release version where the record
+/// The deployments' records, one row each: a unit's live commit, its release version where the record
 /// names one, and the moment it was recorded. The folders are the settings' roots; empty reads the folders
 /// beside the data root's own, where the unit deployments stand.
 pub fn deployed(settings: &Settings) -> Vec<Recorded> {

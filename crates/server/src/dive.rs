@@ -153,13 +153,14 @@ fn source(app: &App, run_id: i64) -> Result<Source, String> {
 }
 
 /// The daemon's loop: the tries it left running taken up, every filed page drawn as this binary draws it, the
-/// owner's room given to every category holding no recipient, the pull woken by what changes it, then a scan
-/// and a pull every `tick_seconds`, until a stop is asked (`docs/runner.md`, 「A stop」).
+/// owner relations not yet written written and what names no owner said, the pull woken by what changes it,
+/// then a scan and a pull every `tick_seconds`, until a stop is asked (`docs/runner.md`, 「A stop」).
 pub async fn daemon(app: Arc<App>) {
   take_up(&app);
   let drawing = app.clone();
   tokio::spawn(async move { redraw_filed(&drawing).await });
-  give_owner_room(&app).await;
+  crate::relations::write_owed(&app).await;
+  crate::relations::say_ownerless(&app);
   tokio::spawn(pull::wakes(app.clone()));
   while !app.stop.asked() {
     let _ = tick(&app).await;
@@ -193,19 +194,21 @@ pub fn take_up(app: &Arc<App>) {
   }
 }
 
-/// The owner's private room added to every category holding no recipient.
-pub async fn give_owner_room(app: &App) {
-  let bare = match app.store.categories_without_recipients() {
-    Ok(b) if !b.is_empty() => b,
-    _ => return,
+/// A new category's first recipient: its owning account's private room. A category a unit owns starts with
+/// none, since a unit has no room of its own.
+pub async fn first_recipient(app: &App, category: &str, owner: Owner) {
+  let Owner::Account(account) = owner else {
+    return;
   };
-  match app.peers.owner_room().await {
+  match app.peers.private_room(account).await {
     Ok(room) => {
-      for category in bare {
-        let _ = app.store.add_recipient(&category, RecipientKind::Room, Some(room), None, "owner");
+      if let Err(refusal) =
+        app.store.add_recipient(category, RecipientKind::Room, Some(room), None, "owner")
+      {
+        eprintln!("bmo-research: category {category}'s owner's room was not added: {refusal:?}");
       }
     }
-    Err(why) => eprintln!("bmo-research: the owner's room could not be read: {why}"),
+    Err(why) => eprintln!("bmo-research: the private room of account {account} could not be read: {why}"),
   }
 }
 
@@ -216,6 +219,7 @@ pub async fn give_owner_room(app: &App) {
 /// its own: a place's carries the try it takes.
 pub async fn tick(app: &Arc<App>) -> Vec<JoinHandle<()>> {
   engine::give_back_left(app).await;
+  crate::relations::write_owed(app).await;
   if let Err(why) = crate::scan::scan(app).await {
     eprintln!("bmo-research: the scan: {why}");
   }
@@ -260,7 +264,7 @@ pub fn next(app: &App, road: &Road) -> Option<(Category, Vec<Item>)> {
   }
   let now = now_ms();
   let mut best: Option<(Option<i64>, Category, Vec<Item>)> = None;
-  for category in app.store.categories().ok()? {
+  for category in app.store.owned_categories().ok()? {
     if category.state == Running::Stopped || self::road(app, &category) != *road {
       continue;
     }
@@ -352,8 +356,8 @@ fn origin_of(app: &App, item: &Item, code: &str) -> Option<String> {
 }
 
 /// The question a try is asked: one item's shape with its name, address and origin, an advisory's with the
-/// stack, a brief's with every item it gathers.
-fn question(app: &App, items: &[Item]) -> String {
+/// stack its owner reaches, a brief's with every item it gathers.
+fn question(app: &App, items: &[Item], inventory: &[crate::stack::Recorded]) -> String {
   let lead = &items[0];
   let address = lead.address.clone().unwrap_or_default();
   let origin = origin_of(app, lead, LANGUAGES[1]).unwrap_or_default();
@@ -393,9 +397,8 @@ fn question(app: &App, items: &[Item]) -> String {
       )
     }
     Shape::Advisory => {
-      let inventory = crate::stack::inventory(app);
-      let floor = crate::stack::age_floor(&inventory);
-      let block = crate::stack::block(&inventory);
+      let floor = crate::stack::age_floor(inventory);
+      let block = crate::stack::block(inventory);
       let floor_text = crate::stack::floor_text(floor.as_ref());
       words::question(
         Shape::Advisory,
@@ -572,13 +575,24 @@ async fn carried(app: Arc<App>, run: i64, asked: Option<i64>) {
     let _ = app.store.end_run(run, "failed", None, Some("the try's category no longer stands"));
     return;
   };
+  let owner = match app.store.item_owner(lead.id) {
+    Ok(owner) => owner,
+    Err(why) => return interrupt(&app, run, &lead, "refused", None, &why),
+  };
+  let inventory = match lead.shape {
+    Shape::Advisory => match crate::stack::inventory(&app, owner).await {
+      Ok(inventory) => inventory,
+      Err(why) => return interrupt(&app, run, &lead, "refused", None, &why),
+    },
+    _ => Vec::new(),
+  };
   let earlier = app.store.earlier_research_run(lead.id, run).ok().flatten();
   // A run before this try that filed its document for the same question is taken up rather than asked again.
   let filed_before = earlier.filter(|id| {
     app.store.research_run(*id).is_ok_and(|row| {
       row.state == ResearchRunState::Closed
         && row.document_id.is_some()
-        && row.query.trim() == question(&app, &items).trim()
+        && row.query.trim() == question(&app, &items, &inventory).trim()
     })
   });
   let run_id = match asked.or(filed_before) {
@@ -592,15 +606,13 @@ async fn carried(app: Arc<App>, run: i64, asked: Option<i64>) {
       let (provider, model) = road(&app, &category);
       let ask = ResearchRunAsk {
         key: app.settings.road.key.clone(),
-        query: question(&app, &items),
+        query: question(&app, &items, &inventory),
         provider: Some(provider),
         model: Some(model),
         ..ResearchRunAsk::default()
       };
       let floor = match lead.shape {
-        Shape::Advisory => {
-          crate::stack::age_floor(&crate::stack::inventory(&app)).map(|floor| floor.line())
-        }
+        Shape::Advisory => crate::stack::age_floor(&inventory).map(|floor| floor.line()),
         _ => None,
       };
       let filing = Filing::Page(PageAsk {
@@ -611,10 +623,6 @@ async fn carried(app: Arc<App>, run: i64, asked: Option<i64>) {
         continues: earlier,
         floor,
       });
-      let owner = match app.store.item_owner(lead.id) {
-        Ok(owner) => owner,
-        Err(why) => return interrupt(&app, run, &lead, "refused", None, &why),
-      };
       match runner::launch(app.clone(), ask, filing, owner).await {
         Ok(launched) => {
           let _ = app.store.keep_run_id(run, launched.run_id);
@@ -671,7 +679,7 @@ async fn carried(app: Arc<App>, run: i64, asked: Option<i64>) {
     Ok(source) => source,
     Err(why) => return fail(&app, run, &lead, Some(run_id), "failed", outcome.as_deref(), &why).await,
   };
-  let owner = match app.peers.acting(closed.owner).await {
+  let owner = match crate::relations::owning(closed.owner) {
     Ok(owner) => owner,
     Err(why) => return fail(&app, run, &lead, Some(run_id), "failed", outcome.as_deref(), &why).await,
   };
@@ -716,7 +724,7 @@ async fn carried(app: Arc<App>, run: i64, asked: Option<i64>) {
         );
       }
     }
-    Shape::Topic => write_events(&app, &category, &content).await,
+    Shape::Topic => write_events(&app, &category, Some(owner), &content).await,
     Shape::Investigation => {}
   }
   // The page is opened first, so what it lacks is asked again on its retry wait where the daemon stops
@@ -760,8 +768,12 @@ fn event_id(category: &str, title: &str, start: &str) -> String {
 /// its report's events table one event, keyed so a finding written again changes nothing. A row whose dates
 /// do not read, and a write the calendar refuses, is said in the log; neither fails the run, whose document
 /// stands whatever the calendar took.
-async fn write_events(app: &App, category: &Category, content: &str) {
+async fn write_events(app: &App, category: &Category, owner: Option<Owner>, content: &str) {
   let Some(calendar) = &category.calendar else { return };
+  let Some(owner) = owner else {
+    eprintln!("bmo-research: topic {} names no owner, so no calendar is written for it", category.name);
+    return;
+  };
   let (events, unread) = reading::events(content, &words::document().events);
   for title in unread {
     eprintln!(
@@ -784,7 +796,7 @@ async fn write_events(app: &App, category: &Category, content: &str) {
       "end": event.end,
       "allDay": event.all_day,
     });
-    if let Err(why) = app.peers.write_event(&calendar.realm, &body).await {
+    if let Err(why) = app.peers.write_event(&calendar.realm, owner, &body).await {
       eprintln!(
         "bmo-research: topic {}: {} was not written to the calendar: {why}",
         category.name, event.title
@@ -1099,7 +1111,7 @@ pub async fn redraw_filed(app: &App) -> usize {
     let Some(_held) = app.pages.hold(document_id) else {
       continue;
     };
-    let owner = match page_owner(app, run_id).await {
+    let owner = match page_owner(app, run_id) {
       Ok(owner) => owner,
       Err(why) => {
         eprintln!("bmo-research: item {}'s page {document_id} was not drawn again: {why}", item.id);
@@ -1124,11 +1136,11 @@ pub async fn redraw_filed(app: &App) -> usize {
   set
 }
 
-/// The owner a page's calls of the archive act for: the account or the unit its run was asked for, else, for
-/// the platform's own, the platform administrator's account (`docs/runner.md`, 「The document」).
-async fn page_owner(app: &App, run_id: i64) -> Result<Owner, String> {
+/// The owner a page's calls of the archive act for: the account or the unit its run was asked for; a run that
+/// names neither files nothing (`docs/runner.md`, 「The document」).
+fn page_owner(app: &App, run_id: i64) -> Result<Owner, String> {
   let row = app.store.research_run(run_id).map_err(|why| why.to_string())?;
-  app.peers.acting(row.owner).await
+  crate::relations::owning(row.owner)
 }
 
 /// Whether a page's document is gone, the page closed as failed where it is (`docs/runner.md`, 「The page」):
@@ -1594,7 +1606,7 @@ async fn render_again(app: Arc<App>, item: Item) {
   let Some(_held) = app.pages.hold(document_id) else {
     return;
   };
-  let owner = match page_owner(&app, run_id).await {
+  let owner = match page_owner(&app, run_id) {
     Ok(owner) => owner,
     Err(why) => {
       eprintln!("bmo-research: item {}'s page cannot be drawn again now: {why}", item.id);

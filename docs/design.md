@@ -42,12 +42,12 @@ launch room, and the lock of a worker's checkout, and nothing more.
     (`POST /documents`, `PATCH /documents/{id}`, `POST /documents/{id}/attachments`, `POST /shares`), and to
     read a filed page as it keeps it, so a page drawn otherwise now is set again
     (`GET /documents/{id}/content`), each call naming the account or the organisation unit the work was asked
-    for, and the platform administrator's for the platform's own work (`docs/api.md`, 「Calls this unit
-    makes」);
+    for (`docs/api.md`, 「Calls this unit makes」);
+  - the account service, whose relation store decides who reaches what (「Who reaches what」);
   - the voice unit, to speak a document's narration, a deep dive's page's and a room's research's alike
     (`POST /syntheses`);
-  - the receiver, to tell a room (`POST /instructions`), to learn the owner's private room (`GET /owner`) and
-    the platform administrator's account (`GET /acting-account`);
+  - the receiver, to tell a room (`POST /instructions`) and to learn an account's private room
+    (`GET /accounts/{id}/private-room`);
   - the arbiter's master, to ask for the engine each run needs and to read why it waits (「The engine a run
     needs」).
   - the job service, for one item alone: the repair of an item stuck past its retries, filed for the repair worker
@@ -384,7 +384,7 @@ take; so its own area stays the research and the measurement, however many categ
   or host that runs it and the worker that keeps it; the advisory investigation's exposure table carries
   that column, and the daemon sends each touched repository's worker its own part. A component with no
   worker goes to the owner's room alone.
-- **The owner's private room hears every category** unless its recipients are changed; the chat agent
+- **The owning account's private room hears its category** unless its recipients are changed; the chat agent
   says the notice in its own voice, and the owner's word comes back through the chat agent.
 
 ## Language
@@ -480,6 +480,23 @@ take; so its own area stays the research and the measurement, however many categ
   `stack` (the security category's inventory), `demands` (the arbiter demands held), and the runner's `research_runs`, `research_log`,
   `research_holds` and `research_settings`. The schema starts at the 1.0.0 baseline, laid at start where none is.
 
+## Who reaches what
+
+- **Everything is reached by organisation, user and ownership alone,** as the account service's relation
+  store answers it; the unit keeps no permission rule of its own and treats no account apart.
+- **Each thing kept is a relation object:** `research/category:<name>`, `research/item:<id>`,
+  `research/run:<id>`, `research/stack:<id>` and `research/settings:research`. A source and a recipient are
+  reached through their category, a try through its item, a fact and a run's log through their run.
+- **What is made is its maker's:** a category, an ask, a stack row and a research run are written with the
+  caller's `owner` relation as they are made; an item the scan takes in is its category's owner's, and a
+  deep dive's run its item's. A relation not written at once is written on the daemon's next pass.
+- **A route asks before it answers:** `viewer` to read, `editor` to change, `owner` holding both. A call
+  naming no owner owns and reaches nothing, and an unanswered check allows nothing.
+- **Work is done for its owner:** the scan reads a category for its owner, its archive check asks as them,
+  a page is filed as them, a notice with no room of its own goes to the owning account's private room, and a
+  topic's events are written to that account's calendar. What names no owner is not worked; the daemon says
+  it in the log until `bmo-research own` names one.
+
 ## The routes and the tools
 
 `docs/api.md` is the contract: `/health`, `/categories`, `/sources`, `/queue` and `/queue/{item}` (ask,
@@ -488,8 +505,8 @@ category, with `PATCH` to stop and resume, and what holds the queue while a run'
 `/research-runs`, `/research-settings` and `/branches`. The tools the tool host places under the namespace
 `research` are the chat agent's doors to the same: `research/ask`, `research/queue`, `research/taken`,
 `research/dismiss`, `research/categories`, `research/sources`, `research/rooms`, `research/stop`,
-`research/resume` and `research/run`; the owner-only ones hold a capability the chat line alone is given. A
-search run is shown `research/rulebook`, the reader of the rulebooks its record names, and the chat line
+`research/resume` and `research/run`, each calling for the session's owner and reaching what that owner
+holds a relation on. A search run is shown `research/rulebook`, the reader of the rulebooks its record names, and the chat line
 `research/skill`, the reader of every research skill, each with the asker's own rule for its kind where
 they keep one (`docs/api.md`, 「The tools」).
 

@@ -1,8 +1,7 @@
 //! Whom the archive is called for (`docs/api.md`, 「The wire format」 and 「Calls this unit makes」): a run asked
 //! for an account files, shares and finishes its document as that account; an ask queued for a unit has every
-//! try's page filed and drawn again as that unit; work nobody asked for goes as the platform administrator the
-//! receiver names, and where none is named nothing goes to the archive at all; and the owner headers a call
-//! may name.
+//! try's page filed and drawn again as that unit; a category's work goes as its owner, and a category nobody
+//! owns is not worked at all; and the owner headers a call may name.
 
 use crate::support;
 
@@ -13,7 +12,7 @@ use reqwest::StatusCode;
 use research_server::dive::{redraw_filed, tick};
 use research_server::words;
 use serde_json::json;
-use support::{ADMINISTRATOR, Filed, Ground, Named};
+use support::{Filed, Ground, Named};
 
 async fn served() -> (Ground, String) {
   let ground = support::ground(|_| {}).await;
@@ -92,8 +91,12 @@ async fn a_research_asked_for_an_account_is_filed_shared_and_finished_as_that_ac
   assert!(!ground.asked_path("artifact", "POST", "/shares").is_empty());
   assert_eq!(archive_owners(&ground), vec![Named::account(12)]);
   assert!(
-    ground.asked_path("receiver", "GET", "/acting-account").is_empty(),
-    "an asked run asks no administrator"
+    ground
+      .world
+      .lock()
+      .unwrap()
+      .holds("user:12", "owner", &format!("research/run:{}", asked.run_id)),
+    "the run's owner relation is written as it is opened"
   );
 }
 
@@ -101,6 +104,8 @@ async fn a_research_asked_for_an_account_is_filed_shared_and_finished_as_that_ac
 async fn an_ask_queued_for_a_unit_has_its_page_filed_finished_and_drawn_again_as_that_unit() {
   let (ground, base) = served().await;
   let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(Owner::Unit(9)));
+  // The unit views the category its ask is queued in.
+  ground.world.lock().unwrap().relate("unit:9", "viewer", "research/category:it");
   let item = client
     .ask(&Ask {
       name: "Thing-7B".into(),
@@ -126,8 +131,8 @@ async fn an_ask_queued_for_a_unit_has_its_page_filed_finished_and_drawn_again_as
 }
 
 #[tokio::test]
-async fn work_nobody_asked_for_goes_as_the_administrator_and_not_at_all_without_one() {
-  let ground = support::ground(|_| {}).await;
+async fn a_category_s_work_goes_as_its_owner_and_a_category_nobody_owns_is_not_worked() {
+  let ground = support::unowned(|_| {}).await;
   let item = ground
     .app
     .store
@@ -135,26 +140,23 @@ async fn work_nobody_asked_for_goes_as_the_administrator_and_not_at_all_without_
     .unwrap();
   file(&ground, 1, 501);
   settle(&ground).await;
-  assert_eq!(ground.app.store.item(item.id).unwrap().document_id, Some(501));
-  assert_eq!(archive_owners(&ground), vec![Named::account(ADMINISTRATOR)]);
-
-  // With no administrator named, the next item's try files nothing and fails saying why.
-  ground.world.lock().unwrap().administrator = None;
-  let before = ground.asked("artifact").len();
-  let next = ground
-    .app
-    .store
-    .ask("it", "example.org/other", "Other-3B", "https://example.org/other", Shape::Manual)
-    .unwrap();
-  file(&ground, 2, 502);
-  settle(&ground).await;
-  let failed = ground.app.store.item(next.id).unwrap();
-  assert_eq!(failed.document_id, None);
-  assert!(
-    failed.error.as_deref().unwrap_or_default().contains("no platform administrator"),
-    "{failed:?}"
+  let waiting = ground.app.store.item(item.id).unwrap();
+  assert_eq!(
+    (waiting.state, waiting.tries),
+    (ItemState::Waiting, 0),
+    "nobody owns it, so no try takes it"
   );
-  assert_eq!(ground.asked("artifact").len(), before, "no call goes to the archive naming no owner");
+  assert!(ground.asked("artifact").is_empty(), "no call goes to the archive naming no owner");
+
+  // Once the category is settled to an account, its work goes as that account.
+  ground.app.store.settle(support::account(), &["it".into()]).unwrap();
+  settle(&ground).await;
+  assert_eq!(ground.app.store.item(item.id).unwrap().document_id, Some(501));
+  assert_eq!(archive_owners(&ground), vec![Named::account(support::ACCOUNT)]);
+  let world = ground.world.lock().unwrap();
+  let owner = format!("user:{}", support::ACCOUNT);
+  assert!(world.holds(&owner, "owner", "research/category:it"));
+  assert!(world.holds(&owner, "owner", &format!("research/item:{}", item.id)));
 }
 
 #[tokio::test]

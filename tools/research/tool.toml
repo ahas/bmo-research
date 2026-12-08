@@ -44,7 +44,7 @@ title = "Mark research taken"
 description = "Record the job item filed for a reported research item."
 input = "taken.json"
 manual = "manual.md"
-capabilities = ["research.owner"]
+capabilities = ["research.ask"]
 
 [entry.listing]
 line = "- taken — record the job item filed for a reported item"
@@ -57,10 +57,10 @@ title = "Dismiss research"
 description = "Dismiss a research item; nothing turns it up again."
 input = "dismiss.json"
 manual = "manual.md"
-capabilities = ["research.owner"]
+capabilities = ["research.ask"]
 
 [entry.listing]
-line = "- dismiss — dismiss a research item on the owner's word"
+line = "- dismiss — dismiss a research item"
 order = 4
 
 [[entry]]
@@ -73,7 +73,7 @@ manual = "manual.md"
 capabilities = ["research.ask"]
 
 [entry.listing]
-line = "- categories — the research categories; adding, changing and removing them is the owner's"
+line = "- categories — the research categories; changing one takes the editor relation on it"
 order = 5
 
 [[entry]]
@@ -86,7 +86,7 @@ manual = "manual.md"
 capabilities = ["research.ask"]
 
 [entry.listing]
-line = "- sources — the sources read; adding and removing them is the owner's"
+line = "- sources — the sources read; adding and removing them takes the editor relation on their category"
 order = 6
 
 [[entry]]
@@ -99,7 +99,7 @@ manual = "manual.md"
 capabilities = ["research.ask"]
 
 [entry.listing]
-line = "- recipients — who hears a category's notices; adding and removing them is the owner's"
+line = "- recipients — who hears a category's notices; adding and removing them takes the editor relation on it"
 order = 7
 
 [[entry]]
@@ -122,7 +122,7 @@ title = "Stop research"
 description = "Stop the research daemon's runs, every category or one; a run under way finishes."
 input = "stop.json"
 manual = "manual.md"
-capabilities = ["research.owner"]
+capabilities = ["research.ask"]
 
 [entry.listing]
 line = "- stop — stop the research runs, whole or by category"
@@ -135,7 +135,7 @@ title = "Resume research"
 description = "Resume the research daemon's runs, every category or one."
 input = "resume.json"
 manual = "manual.md"
-capabilities = ["research.owner"]
+capabilities = ["research.ask"]
 
 [entry.listing]
 line = "- resume — resume the research runs, whole or by category"

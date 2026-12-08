@@ -4,26 +4,45 @@
 use bmo_research_client::{Category, Owner, Running, Source};
 
 use crate::App;
+use crate::stack::AgeFloor;
 use crate::store::{Yield, now_ms};
 
-/// One pass: the sources due of every running category read, then every running category's slots filled.
+/// One pass: the sources due of every running category an owner owns read, then its slots filled. A
+/// category naming no owner is nobody's work, and is left alone.
 pub async fn scan(app: &App) -> Result<(), String> {
   let now = now_ms();
-  // The floor is read afresh every pass, so a deployment or a registration that moved it moves what the
-  // queue takes next.
-  let inventory = crate::stack::inventory(app);
-  let floor = crate::stack::age_floor(&inventory);
-  for category in app.store.categories()? {
+  // The floor is read afresh every pass, once for each owner, so a deployment or a registration that moved
+  // it moves what the queue takes next.
+  let mut floors: Vec<(Owner, Option<AgeFloor>)> = Vec::new();
+  for category in app.store.owned_categories()? {
     if category.state == Running::Stopped {
       continue;
     }
+    let Some(owner) = app.store.category_owner(&category.name).map_err(|why| format!("{why:?}"))? else {
+      continue;
+    };
     for source in app.store.category_sources(&category.name)? {
       let every = source.every_minutes.unwrap_or(category.cadence_minutes).max(1);
       if source.read_at.is_some_and(|read| now - read < every * 60_000) {
         continue;
       }
-      read_source(app, &category, &source).await;
+      read_source(app, &category, owner, &source).await;
     }
+    let floor = match floors.iter().find(|(had, _)| *had == owner) {
+      Some((_, floor)) => floor.clone(),
+      None => match crate::stack::inventory(app, Some(owner)).await {
+        Ok(inventory) => {
+          let floor = crate::stack::age_floor(&inventory);
+          floors.push((owner, floor.clone()));
+          floor
+        }
+        Err(why) => {
+          // An unknown inventory is no floor: the slots wait for the next pass rather than fill unjudged.
+          eprintln!("bmo-research: category {}'s slots wait: {why}", category.name);
+          continue;
+        }
+      },
+    };
     let (_, skipped) = app.store.fill_with(&category, floor.as_ref())?;
     if let Some(floor) = floor.as_ref() {
       for name in skipped {
@@ -35,9 +54,8 @@ pub async fn scan(app: &App) -> Result<(), String> {
 }
 
 /// One source read: a failure said once in the log and counted, each new candidate kept as seen, and what the
-/// reading left written on the source. The archive is asked as the platform administrator's account, the scan
-/// being the platform's own work, the account asked of the receiver once a reading.
-pub async fn read_source(app: &App, category: &Category, source: &Source) {
+/// reading left written on the source. The archive is asked as the category's owner, whose work the scan does.
+pub async fn read_source(app: &App, category: &Category, owner: Owner, source: &Source) {
   let candidates = match crate::sources::fetch(app, source).await {
     Ok(c) => c,
     Err(why) => {
@@ -53,7 +71,6 @@ pub async fn read_source(app: &App, category: &Category, source: &Source) {
     taken: 0,
   };
   let mut archive_said = false;
-  let mut administrator: Option<Result<Owner, String>> = None;
   for candidate in candidates {
     match app.store.is_seen(&candidate.key()) {
       Ok(false) => {}
@@ -63,14 +80,7 @@ pub async fn read_source(app: &App, category: &Category, source: &Source) {
         return;
       }
     }
-    let acting = match &administrator {
-      Some(had) => had.clone(),
-      None => administrator.insert(app.peers.administrator().await).clone(),
-    };
-    let held = match acting {
-      Ok(owner) => app.peers.archive_holds(owner, &candidate.name).await,
-      Err(why) => Err(why),
-    };
+    let held = app.peers.archive_holds(owner, &candidate.name).await;
     match held {
       Ok(held) => match app.store.keep_seen(&candidate, &category.name, Some(source.id), held) {
         Ok(made) => found.taken += i64::from(made && !held),

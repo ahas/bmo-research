@@ -94,7 +94,7 @@ pub const OPERATIONS: &[Operation] = &[
     params: &[],
     body: None,
     answer: (200, Some("DaemonState")),
-    codes: &["failed"],
+    codes: &["bad-request", "failed", "upstream-failed"],
   },
   Operation {
     method: "PATCH",
@@ -105,7 +105,7 @@ pub const OPERATIONS: &[Operation] = &[
     params: &[],
     body: Some("StateChange"),
     answer: (200, Some("DaemonState")),
-    codes: &["bad-request", "not-found", "failed"],
+    codes: &["bad-request", "forbidden", "not-found", "failed", "upstream-failed"],
   },
   Operation {
     method: "GET",
@@ -116,18 +116,18 @@ pub const OPERATIONS: &[Operation] = &[
     params: &[],
     body: None,
     answer: (200, Some("CategoryPage")),
-    codes: &["failed"],
+    codes: &["bad-request", "failed", "upstream-failed"],
   },
   Operation {
     method: "POST",
     path: "/categories",
     id: "createCategory",
     tag: "categories",
-    summary: "Register a category, its first recipient the owner's private room.",
+    summary: "Register a category for the owner its headers name, its first recipient that account's private room.",
     params: &[],
     body: Some("NewCategory"),
     answer: (201, Some("Category")),
-    codes: &["bad-request", "conflict", "failed"],
+    codes: &["bad-request", "forbidden", "conflict", "failed", "upstream-failed"],
   },
   Operation {
     method: "GET",
@@ -138,7 +138,7 @@ pub const OPERATIONS: &[Operation] = &[
     params: &[CATEGORY],
     body: None,
     answer: (200, Some("Category")),
-    codes: &["not-found", "failed"],
+    codes: &["bad-request", "not-found", "failed", "upstream-failed"],
   },
   Operation {
     method: "PATCH",
@@ -149,7 +149,7 @@ pub const OPERATIONS: &[Operation] = &[
     params: &[CATEGORY],
     body: Some("CategoryChange"),
     answer: (200, Some("Category")),
-    codes: &["bad-request", "not-found", "failed"],
+    codes: &["bad-request", "forbidden", "not-found", "failed", "upstream-failed"],
   },
   Operation {
     method: "DELETE",
@@ -160,18 +160,18 @@ pub const OPERATIONS: &[Operation] = &[
     params: &[CATEGORY],
     body: None,
     answer: (204, None),
-    codes: &["not-found", "conflict", "failed"],
+    codes: &["bad-request", "forbidden", "not-found", "conflict", "failed", "upstream-failed"],
   },
   Operation {
     method: "GET",
     path: "/categories/{categoryName}/recipients",
     id: "listRecipients",
     tag: "recipients",
-    summary: "A category's recipients, the owner's room first.",
+    summary: "A category's recipients, its owning account's room first.",
     params: &[CATEGORY],
     body: None,
     answer: (200, Some("RecipientPage")),
-    codes: &["not-found", "failed"],
+    codes: &["bad-request", "not-found", "failed", "upstream-failed"],
   },
   Operation {
     method: "POST",
@@ -182,7 +182,7 @@ pub const OPERATIONS: &[Operation] = &[
     params: &[CATEGORY],
     body: Some("NewRecipient"),
     answer: (201, Some("Recipient")),
-    codes: &["bad-request", "not-found", "conflict", "failed"],
+    codes: &["bad-request", "forbidden", "not-found", "conflict", "failed", "upstream-failed"],
   },
   Operation {
     method: "DELETE",
@@ -193,7 +193,7 @@ pub const OPERATIONS: &[Operation] = &[
     params: &[CATEGORY, path("recipientId", "the recipient's id")],
     body: None,
     answer: (204, None),
-    codes: &["bad-request", "not-found", "failed"],
+    codes: &["bad-request", "forbidden", "not-found", "failed", "upstream-failed"],
   },
   Operation {
     method: "GET",
@@ -208,7 +208,7 @@ pub const OPERATIONS: &[Operation] = &[
     ],
     body: None,
     answer: (200, Some("SourcePage")),
-    codes: &["bad-request", "failed"],
+    codes: &["bad-request", "failed", "upstream-failed"],
   },
   Operation {
     method: "POST",
@@ -219,7 +219,7 @@ pub const OPERATIONS: &[Operation] = &[
     params: &[],
     body: Some("NewSource"),
     answer: (201, Some("Source")),
-    codes: &["bad-request", "not-found", "failed"],
+    codes: &["bad-request", "forbidden", "not-found", "failed", "upstream-failed"],
   },
   Operation {
     method: "GET",
@@ -230,7 +230,7 @@ pub const OPERATIONS: &[Operation] = &[
     params: &[path("sourceId", "the source's id")],
     body: None,
     answer: (200, Some("Source")),
-    codes: &["bad-request", "not-found", "failed"],
+    codes: &["bad-request", "not-found", "failed", "upstream-failed"],
   },
   Operation {
     method: "PATCH",
@@ -241,7 +241,7 @@ pub const OPERATIONS: &[Operation] = &[
     params: &[path("sourceId", "the source's id")],
     body: Some("SourceChange"),
     answer: (200, Some("Source")),
-    codes: &["bad-request", "not-found", "failed"],
+    codes: &["bad-request", "forbidden", "not-found", "failed", "upstream-failed"],
   },
   Operation {
     method: "DELETE",
@@ -252,7 +252,7 @@ pub const OPERATIONS: &[Operation] = &[
     params: &[path("sourceId", "the source's id")],
     body: None,
     answer: (204, None),
-    codes: &["bad-request", "not-found", "failed"],
+    codes: &["bad-request", "forbidden", "not-found", "failed", "upstream-failed"],
   },
   Operation {
     method: "GET",
@@ -268,7 +268,7 @@ pub const OPERATIONS: &[Operation] = &[
     ],
     body: None,
     answer: (200, Some("ItemPage")),
-    codes: &["bad-request", "failed"],
+    codes: &["bad-request", "failed", "upstream-failed"],
   },
   Operation {
     method: "POST",
@@ -279,7 +279,7 @@ pub const OPERATIONS: &[Operation] = &[
     params: &OWNER_HEADERS,
     body: Some("Ask"),
     answer: (201, Some("Item")),
-    codes: &["bad-request", "not-found", "conflict", "failed"],
+    codes: &["bad-request", "forbidden", "not-found", "conflict", "failed", "upstream-failed"],
   },
   Operation {
     method: "GET",
@@ -290,7 +290,7 @@ pub const OPERATIONS: &[Operation] = &[
     params: &[path("itemId", "the item's id")],
     body: None,
     answer: (200, Some("Item")),
-    codes: &["bad-request", "not-found", "failed"],
+    codes: &["bad-request", "not-found", "failed", "upstream-failed"],
   },
   Operation {
     method: "PATCH",
@@ -301,7 +301,7 @@ pub const OPERATIONS: &[Operation] = &[
     params: &[path("itemId", "the item's id")],
     body: Some("ItemChange"),
     answer: (200, Some("Item")),
-    codes: &["bad-request", "not-found", "conflict", "failed"],
+    codes: &["bad-request", "forbidden", "not-found", "conflict", "failed", "upstream-failed"],
   },
   Operation {
     method: "GET",
@@ -317,7 +317,7 @@ pub const OPERATIONS: &[Operation] = &[
     ],
     body: None,
     answer: (200, Some("RunPage")),
-    codes: &["bad-request", "failed"],
+    codes: &["bad-request", "failed", "upstream-failed"],
   },
   Operation {
     method: "GET",
@@ -328,7 +328,7 @@ pub const OPERATIONS: &[Operation] = &[
     params: &[path("id", "the try's id")],
     body: None,
     answer: (200, Some("Run")),
-    codes: &["bad-request", "not-found", "failed"],
+    codes: &["bad-request", "not-found", "failed", "upstream-failed"],
   },
   Operation {
     method: "GET",
@@ -339,7 +339,7 @@ pub const OPERATIONS: &[Operation] = &[
     params: &[],
     body: None,
     answer: (200, Some("StackPage")),
-    codes: &["failed"],
+    codes: &["bad-request", "failed", "upstream-failed"],
   },
   Operation {
     method: "POST",
@@ -350,7 +350,7 @@ pub const OPERATIONS: &[Operation] = &[
     params: &[],
     body: Some("NewStackRow"),
     answer: (201, Some("StackRow")),
-    codes: &["bad-request", "failed"],
+    codes: &["bad-request", "forbidden", "failed", "upstream-failed"],
   },
   Operation {
     method: "DELETE",
@@ -361,7 +361,7 @@ pub const OPERATIONS: &[Operation] = &[
     params: &[path("id", "the row's id")],
     body: None,
     answer: (204, None),
-    codes: &["bad-request", "not-found", "failed"],
+    codes: &["bad-request", "forbidden", "not-found", "failed", "upstream-failed"],
   },
   Operation {
     method: "GET",
@@ -376,7 +376,7 @@ pub const OPERATIONS: &[Operation] = &[
     ],
     body: None,
     answer: (200, Some("FactPage")),
-    codes: &["bad-request", "failed"],
+    codes: &["bad-request", "failed", "upstream-failed"],
   },
   Operation {
     method: "POST",
@@ -387,7 +387,7 @@ pub const OPERATIONS: &[Operation] = &[
     params: &OWNER_HEADERS,
     body: Some("ResearchRunAsk"),
     answer: (202, Some("ResearchRun")),
-    codes: &["bad-request", "unavailable", "failed"],
+    codes: &["bad-request", "forbidden", "failed", "upstream-failed", "unavailable"],
   },
   Operation {
     method: "GET",
@@ -398,7 +398,7 @@ pub const OPERATIONS: &[Operation] = &[
     params: &[RUN],
     body: None,
     answer: (200, Some("ResearchRunView")),
-    codes: &["bad-request", "not-found", "failed"],
+    codes: &["bad-request", "not-found", "failed", "upstream-failed"],
   },
   Operation {
     method: "GET",
@@ -409,7 +409,7 @@ pub const OPERATIONS: &[Operation] = &[
     params: &[RUN],
     body: None,
     answer: (200, Some("ResearchLog")),
-    codes: &["bad-request", "not-found", "failed"],
+    codes: &["bad-request", "not-found", "failed", "upstream-failed"],
   },
   Operation {
     method: "POST",
@@ -431,7 +431,7 @@ pub const OPERATIONS: &[Operation] = &[
     params: &[],
     body: None,
     answer: (200, Some("ResearchSettings")),
-    codes: &["failed"],
+    codes: &["bad-request", "not-found", "failed", "upstream-failed"],
   },
   Operation {
     method: "PUT",
@@ -442,7 +442,7 @@ pub const OPERATIONS: &[Operation] = &[
     params: &[],
     body: Some("ResearchSettingsChange"),
     answer: (200, Some("ResearchSettings")),
-    codes: &["bad-request", "upstream-failed", "failed"],
+    codes: &["bad-request", "forbidden", "not-found", "failed", "upstream-failed"],
   },
 ];
 
@@ -489,6 +489,7 @@ fn status_of(code: &str) -> u16 {
   match code {
     "bad-request" => 400,
     "unauthorized" => 401,
+    "forbidden" => 403,
     "no-route" | "not-found" => 404,
     "conflict" | "branch-refused" => 409,
     "failed" => 500,
@@ -528,6 +529,9 @@ const CALLS: &[(&str, &str)] = &[
   ("agency", "PATCH /slot-requests/{token}"),
   ("agency", "DELETE /slot-requests"),
   ("agency", "POST /translation-runs"),
+  ("accounts", "POST /relations/checks"),
+  ("accounts", "PUT /relations"),
+  ("accounts", "DELETE /relations"),
   ("artifact", "GET /documents"),
   ("artifact", "POST /documents"),
   ("artifact", "PATCH /documents/{documentId}"),
@@ -535,7 +539,7 @@ const CALLS: &[(&str, &str)] = &[
   ("artifact", "GET /documents/{documentId}/content"),
   ("artifact", "GET /shares"),
   ("artifact", "POST /shares"),
-  ("receiver", "GET /owner"),
+  ("receiver", "GET /accounts/{accountId}/private-room"),
   ("receiver", "POST /instructions"),
   ("tool-host", "GET /namespaces/{namespace}/tools"),
   ("tool-host", "POST /tool-sessions"),

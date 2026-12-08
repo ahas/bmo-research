@@ -4,7 +4,7 @@
 //! but the skills placed beside the executable and the asker's own rules under the data root. It speaks the
 //! tool host's call protocol 1: one request on standard input, one tool result on standard output.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use bmo_research_client::*;
@@ -17,9 +17,6 @@ pub const PROTOCOL: u64 = 1;
 
 /// The namespace every entry stands under.
 pub const NAMESPACE: &str = "research";
-
-/// The capability a session must also hold for an entry's changing actions.
-pub const OWNER: &str = "research.owner";
 
 /// Every entry this executable answers, by its name in the namespace.
 pub const ENTRIES: &[&str] = &[
@@ -44,9 +41,6 @@ pub const SKILLS: &str = "prompts/skills";
 
 /// The file under the data root holding each person's own rules (`docs/settings.md`, 「A person's own rules」).
 pub const PEOPLE: &str = "research/people.toml";
-
-/// The asker a run or a call names nobody as.
-pub const NOBODY: &str = "the owner";
 
 /// The line a person's own rule is answered under, after the skill it stands in.
 pub const OWN_RULE: &str = "THE ASKER'S OWN RULE:";
@@ -129,23 +123,27 @@ pub async fn answer(handed: Value) -> Value {
   };
   let session = &handed["session"];
   let arguments = handed.get("arguments").cloned().unwrap_or_else(|| json!({}));
+  let owner = match record_owner(session) {
+    Ok(owner) => owner,
+    Err(why) => return result(format!("ERROR: {why}"), true),
+  };
   if name == "rulebook" || name == "skill" {
     let here = std::env::current_dir().unwrap_or_default();
     let root = data_root(session);
     let read = if name == "rulebook" {
       rulebook(&here, &root, &session["labels"], &arguments)
     } else {
-      skill(&here, &root, &arguments)
+      let account = match owner {
+        Some(Owner::Account(account)) => Some(account),
+        _ => None,
+      };
+      skill(&here, &root, &arguments, account)
     };
     return match read {
       Ok(text) => result(text, false),
       Err(why) => result(why, true),
     };
   }
-  let capabilities: BTreeSet<String> = session["capabilities"]
-    .as_array()
-    .map(|c| c.iter().filter_map(|c| c.as_str().map(String::from)).collect())
-    .unwrap_or_default();
   let Some(root) = session["variables"]["BMO_DATA_DIR"].as_str().filter(|r| !r.is_empty()) else {
     return result("ERROR: the session record names no BMO_DATA_DIR", true);
   };
@@ -153,19 +151,12 @@ pub async fn answer(handed: Value) -> Value {
     Ok(d) => d,
     Err(why) => return result(format!("ERROR: the daemon's settings could not be read: {why}"), true),
   };
-  let owner = match name {
-    "ask" | "run" => match record_owner(session) {
-      Ok(owner) => owner,
-      Err(why) => return result(format!("ERROR: {why}"), true),
-    },
-    _ => None,
-  };
   let client = daemon.client().for_owner(owner);
   let arguments = match name {
     "run" => with_asking_supervisor(arguments, session),
     _ => arguments,
   };
-  match call(&client, name, &arguments, capabilities.contains(OWNER)).await {
+  match call(&client, name, &arguments).await {
     Ok(text) => result(text, false),
     Err(why) => result(why, true),
   }
@@ -173,7 +164,7 @@ pub async fn answer(handed: Value) -> Value {
 
 /// The owner a session record asks for (`docs/api.md`, 「The tools」): the account its `ownerAccount` names,
 /// else the organisation unit its `labels.unit` names, each a number or its decimal text; none where it names
-/// neither, which asks for the platform's own work.
+/// neither, and a call naming none reaches nothing.
 pub fn record_owner(session: &Value) -> Result<Option<Owner>, String> {
   let written = |value: &Value| match value {
     Value::Null => Ok(None),
@@ -217,8 +208,8 @@ fn with_asking_supervisor(mut arguments: Value, session: &Value) -> Value {
   arguments
 }
 
-/// The calendar a topic's arguments name: `calendar` with its `realm` and `calendarId`, the realm the owner's
-/// own where none is named.
+/// The calendar a topic's arguments name: `calendar` with its `realm` and `calendarId`, the realm `mine` where
+/// none is named.
 fn calendar_of(arguments: &Value) -> Option<CalendarTarget> {
   let named = arguments.get("calendar")?.as_object()?;
   Some(CalendarTarget {
@@ -245,22 +236,8 @@ fn words(arguments: &Value, key: &str) -> Vec<String> {
     .unwrap_or_default()
 }
 
-/// The owner's capability, asked of a changing action.
-fn owner(held: bool, what: &str) -> Result<(), String> {
-  if held {
-    Ok(())
-  } else {
-    Err(format!("{what} is the owner's: this session does not hold {OWNER}"))
-  }
-}
-
 /// One entry called with its arguments: the text the model reads, or the refusal.
-pub async fn call(
-  client: &ResearchClient,
-  name: &str,
-  arguments: &Value,
-  is_owner: bool,
-) -> Result<String, String> {
+pub async fn call(client: &ResearchClient, name: &str, arguments: &Value) -> Result<String, String> {
   match name {
     "ask" => {
       let shape = match text(arguments, "shape") {
@@ -313,7 +290,6 @@ pub async fn call(
       Ok(lines.join("\n"))
     }
     "taken" => {
-      owner(is_owner, "Marking an item taken")?;
       let change = ItemChange {
         state: Some(ItemState::Taken),
         job_item_id: Some(need_number(arguments, "job")?),
@@ -328,7 +304,6 @@ pub async fn call(
       ))
     }
     "dismiss" => {
-      owner(is_owner, "Dismissing an item")?;
       let change = ItemChange {
         state: Some(ItemState::Dismissed),
         ..ItemChange::default()
@@ -336,12 +311,11 @@ pub async fn call(
       let item = client.change_item(need_number(arguments, "item")?, &change).await?;
       Ok(format!("#{} {} is dismissed.", item.id, item.name))
     }
-    "categories" => categories(client, arguments, is_owner).await,
-    "sources" => sources(client, arguments, is_owner).await,
-    "recipients" => recipients(client, arguments, is_owner, false).await,
-    "rooms" => recipients(client, arguments, is_owner, true).await,
+    "categories" => categories(client, arguments).await,
+    "sources" => sources(client, arguments).await,
+    "recipients" => recipients(client, arguments, false).await,
+    "rooms" => recipients(client, arguments, true).await,
     "stop" | "resume" => {
-      owner(is_owner, "Stopping and resuming")?;
       let state = if name == "stop" { Running::Stopped } else { Running::Running };
       let answered = client
         .set_state(&StateChange {
@@ -396,7 +370,8 @@ pub fn data_root(session: &Value) -> PathBuf {
 
 /// One rulebook the session record's `labels.research.rulebooks` names, whole, read from the skills folder
 /// found from `here`, with the asker's own rule for it where they keep one; a name the record does not name
-/// is refused with the names it does. The asker is the record's `owner`, the owner where it names none.
+/// is refused with the names it does. The asker is the person the record's `owner` names, else the account
+/// its `account` names.
 pub fn rulebook(
   here: &Path,
   data_root: &Path,
@@ -416,23 +391,42 @@ pub fn rulebook(
       format!("{name} is no rulebook this run was handed: {}", handed.join(", "))
     });
   }
-  let asker = labels["research"]["owner"].as_str().filter(|a| !a.trim().is_empty()).unwrap_or(NOBODY);
+  let asker = Asker {
+    name: labels["research"]["owner"].as_str().map(str::to_owned),
+    account: labels["research"]["account"].as_i64(),
+  };
   let folder = skills_folder(here).ok_or_else(|| format!("no {SKILLS} stands above {}", here.display()))?;
-  with_own_rule(&folder, data_root, &name, asker)
+  with_own_rule(&folder, data_root, &name, &asker)
 }
 
 /// One skill placed in the skills folder found from `here`, whole, with the asker's own rule for it where
-/// they keep one; a name no skill is placed under is refused with the names that are. The asker is the
-/// argument `asker`, the owner where it names none.
-pub fn skill(here: &Path, data_root: &Path, arguments: &Value) -> Result<String, String> {
+/// they keep one; a name no skill is placed under is refused with the names that are. The asker is the person
+/// the argument `asker` names, else `account`, the account the session is owned by.
+pub fn skill(
+  here: &Path,
+  data_root: &Path,
+  arguments: &Value,
+  account: Option<i64>,
+) -> Result<String, String> {
   let name = need_text(arguments, "name")?;
-  let asker = arguments["asker"].as_str().filter(|a| !a.trim().is_empty()).unwrap_or(NOBODY);
+  let asker = Asker {
+    name: arguments["asker"].as_str().map(str::to_owned),
+    account,
+  };
   let folder = skills_folder(here).ok_or_else(|| format!("no {SKILLS} stands above {}", here.display()))?;
   let placed = placed_skills(&folder);
   if !placed.contains(&name) {
     return Err(format!("{name} is no research skill: {}", placed.join(", ")));
   }
-  with_own_rule(&folder, data_root, &name, asker)
+  with_own_rule(&folder, data_root, &name, &asker)
+}
+
+/// Whom a person's own rule is looked up for: the name a research names its asker by, and the account it is
+/// owned by.
+#[derive(Debug, Clone, Default)]
+pub struct Asker {
+  pub name: Option<String>,
+  pub account: Option<i64>,
 }
 
 /// The names of the skills placed in `folder`, in order.
@@ -452,7 +446,7 @@ pub fn placed_skills(folder: &Path) -> Vec<String> {
 
 /// The skill `name` under `folder`, its front matter left out, then the asker's own rule for it under
 /// [`OWN_RULE`] where they keep one; a file of the people's rules that does not read is said in its place.
-fn with_own_rule(folder: &Path, data_root: &Path, name: &str, asker: &str) -> Result<String, String> {
+fn with_own_rule(folder: &Path, data_root: &Path, name: &str, asker: &Asker) -> Result<String, String> {
   let path = folder.join(name).join("SKILL.md");
   let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
   let whole = format!("SKILL {name}:\n{}", skill_body(&text));
@@ -481,8 +475,8 @@ pub fn skill_body(text: &str) -> &str {
   text[end..].trim_start_matches(['\n', '\r'])
 }
 
-/// Each person who keeps rules of their own: the names an asker is named by, and their rule for each
-/// skill's kind of research, by the skill's name.
+/// Each person who keeps rules of their own: the names an asker is named by, the accounts that are theirs, and
+/// their rule for each skill's kind of research, by the skill's name.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct People {
@@ -493,26 +487,44 @@ struct People {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Person {
+  #[serde(default)]
   names: Vec<String>,
+  #[serde(default)]
+  accounts: Vec<i64>,
   #[serde(default)]
   rules: BTreeMap<String, String>,
 }
 
-/// The asker's own rule for the skill `name`, read from [`PEOPLE`] under the data root: none where the file
-/// does not stand, names no person by the asker's name, or that person keeps no rule for the skill.
-pub fn own_rule(data_root: &Path, asker: &str, name: &str) -> Result<Option<String>, String> {
+/// The asker's own rule for the skill `name`, read from [`PEOPLE`] under the data root: the person named by
+/// the asker's name, or, for an asker named by no name, the person whose accounts hold the asker's account;
+/// none where the file does not stand, names no such person, or that person keeps no rule for the skill.
+pub fn own_rule(data_root: &Path, asker: &Asker, name: &str) -> Result<Option<String>, String> {
   let path = data_root.join(PEOPLE);
-  let people: People = match std::fs::read_to_string(&path) {
+  let mut people: People = match std::fs::read_to_string(&path) {
     Ok(text) => toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?,
     Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
     Err(e) => return Err(format!("{}: {e}", path.display())),
   };
-  let asker = asker.trim().to_lowercase();
+  let called = asker
+    .name
+    .as_deref()
+    .map(|named| named.trim().to_lowercase())
+    .filter(|named| !named.is_empty());
+  let by_name = |person: &Person| {
+    called
+      .as_ref()
+      .is_some_and(|called| person.names.iter().any(|named| named.trim().to_lowercase() == *called))
+  };
+  let by_account =
+    |person: &Person| asker.account.is_some_and(|account| person.accounts.contains(&account));
+  let found = if called.is_some() {
+    people.person.iter().position(by_name)
+  } else {
+    people.person.iter().position(by_account)
+  };
   Ok(
-    people
-      .person
-      .into_iter()
-      .find(|person| person.names.iter().any(|named| named.trim().to_lowercase() == asker))
+    found
+      .map(|at| people.person.swap_remove(at))
       .and_then(|mut person| person.rules.remove(name))
       .filter(|rule| !rule.trim().is_empty()),
   )
@@ -534,7 +546,7 @@ fn item_line(item: &Item) -> String {
   line
 }
 
-async fn categories(client: &ResearchClient, arguments: &Value, is_owner: bool) -> Result<String, String> {
+async fn categories(client: &ResearchClient, arguments: &Value) -> Result<String, String> {
   match text(arguments, "action").as_deref().unwrap_or("list") {
     "list" => {
       let page = client.categories().await?;
@@ -546,7 +558,6 @@ async fn categories(client: &ResearchClient, arguments: &Value, is_owner: bool) 
       Ok(lines.join("\n"))
     }
     "add" => {
-      owner(is_owner, "Adding a category")?;
       let word = need_text(arguments, "shape")?;
       let shape = CategoryShape::parse(&word).ok_or_else(|| format!("{word} is no category shape"))?;
       let category = client
@@ -565,7 +576,6 @@ async fn categories(client: &ResearchClient, arguments: &Value, is_owner: bool) 
       Ok(format!("Category {} stands, as {}.", category.name, category.shape.as_str()))
     }
     "change" => {
-      owner(is_owner, "Changing a category")?;
       let name = need_text(arguments, "name")?;
       let change = CategoryChange {
         purpose: text(arguments, "purpose"),
@@ -587,7 +597,6 @@ async fn categories(client: &ResearchClient, arguments: &Value, is_owner: bool) 
       ))
     }
     "remove" => {
-      owner(is_owner, "Removing a category")?;
       let name = need_text(arguments, "name")?;
       client.remove_category(&name).await?;
       Ok(format!("Category {name} is taken away."))
@@ -596,7 +605,7 @@ async fn categories(client: &ResearchClient, arguments: &Value, is_owner: bool) 
   }
 }
 
-async fn sources(client: &ResearchClient, arguments: &Value, is_owner: bool) -> Result<String, String> {
+async fn sources(client: &ResearchClient, arguments: &Value) -> Result<String, String> {
   match text(arguments, "action").as_deref().unwrap_or("list") {
     "list" => {
       let page = client.sources(text(arguments, "category").as_deref(), None, 200).await?;
@@ -625,7 +634,6 @@ async fn sources(client: &ResearchClient, arguments: &Value, is_owner: bool) -> 
       Ok(lines.join("\n"))
     }
     "add" => {
-      owner(is_owner, "Adding a source")?;
       let require = words(arguments, "require");
       let exclude = words(arguments, "exclude");
       let filter = (!require.is_empty() || !exclude.is_empty()).then_some(Filter { require, exclude });
@@ -645,7 +653,6 @@ async fn sources(client: &ResearchClient, arguments: &Value, is_owner: bool) -> 
       Ok(format!("Source #{} reads {} for {}.", source.id, source.address, source.category_name))
     }
     "remove" => {
-      owner(is_owner, "Removing a source")?;
       let id = need_number(arguments, "source")?;
       client.remove_source(id).await?;
       Ok(format!("Source #{id} is taken away."))
@@ -655,12 +662,7 @@ async fn sources(client: &ResearchClient, arguments: &Value, is_owner: bool) -> 
 }
 
 /// The recipients of a category, or, for `rooms`, those that are rooms alone.
-async fn recipients(
-  client: &ResearchClient,
-  arguments: &Value,
-  is_owner: bool,
-  rooms: bool,
-) -> Result<String, String> {
+async fn recipients(client: &ResearchClient, arguments: &Value, rooms: bool) -> Result<String, String> {
   let category = need_text(arguments, "category")?;
   let entry = if rooms { "research/rooms" } else { "research/recipients" };
   let room = arguments["room"].as_i64();
@@ -687,7 +689,6 @@ async fn recipients(
       }
     }
     "add" => {
-      owner(is_owner, "Adding a recipient")?;
       let new = match (room, agent) {
         (Some(room_id), None) => NewRecipient {
           kind: RecipientKind::Room,
@@ -705,7 +706,6 @@ async fn recipients(
       Ok(format!("Recipient #{} hears {category}.", added.id))
     }
     "remove" => {
-      owner(is_owner, "Removing a recipient")?;
       let page = client.recipients(&category).await?;
       let found = page.items.iter().find(|r| match (room, &agent) {
         (Some(room_id), _) => r.room_id == Some(room_id),

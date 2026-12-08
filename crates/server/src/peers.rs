@@ -167,14 +167,15 @@ struct JobServer {
   token_file: Option<String>,
 }
 
-/// The calendar unit's own settings file, the parts the daemon reads: where it listens and its token.
+/// A unit's own settings file whose `[server]` table names where it listens and its token, as the calendar's
+/// and the account service's do: the parts the daemon reads.
 #[derive(Deserialize)]
-struct CalendarFile {
-  server: CalendarServer,
+struct ServerFile {
+  server: ServerTable,
 }
 
 #[derive(Deserialize)]
-struct CalendarServer {
+struct ServerTable {
   listen: String,
   token: String,
 }
@@ -397,16 +398,22 @@ impl Peers {
   }
 
   pub fn calendar(&self) -> Result<Peer, String> {
-    let path = self.settings.env_file(&self.settings.calendar.settings);
+    self.served("the calendar", &self.settings.calendar.settings)
+  }
+
+  /// A unit read off its own settings file under `env/`, whose `[server]` table names where it listens and
+  /// its token; a unit listening on every address is reached on this machine's loopback.
+  fn served(&self, name: &'static str, settings: &str) -> Result<Peer, String> {
+    let path = self.settings.env_file(settings);
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let file: CalendarFile = toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let file: ServerFile = toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
     let listen = file.server.listen.trim();
     let address = match listen.rsplit_once(':') {
       Some(("0.0.0.0" | "[::]", port)) => format!("http://127.0.0.1:{port}"),
       _ => format!("http://{listen}"),
     };
     Ok(Peer {
-      name: "the calendar",
+      name,
       address,
       token: Some(file.server.token),
     })
@@ -420,33 +427,44 @@ impl Peers {
     })
   }
 
-  /// The platform administrator's account, which the platform's own work names to the artifact service, as
-  /// the receiver answers it (`GET /acting-account` naming no supervisor); a receiver naming none, or not
-  /// answering, is the failure's sentence.
-  pub async fn administrator(&self) -> Result<Owner, String> {
-    let receiver = self.receiver()?;
-    let request = self.request(&receiver, reqwest::Method::GET, "/acting-account");
-    let answer = self.call(&receiver, request, "GET /acting-account").await.map_err(|why| {
-      format!(
-        "no platform administrator was had for the platform's own work, so nothing is filed for it: {why}"
-      )
-    })?;
-    match answer["account"].as_i64().filter(|account| *account > 0) {
-      Some(account) => Ok(Owner::Account(account)),
-      None => Err(format!(
-        "no platform administrator was had for the platform's own work, so nothing is filed for it: the \
-         receiver's GET /acting-account named no account: {answer}"
-      )),
-    }
+  /// The account service, whose relation store decides who reaches what this unit keeps, at the address and
+  /// with the token its own settings file names.
+  pub fn accounts(&self) -> Result<Peer, String> {
+    self.served("the account service", &self.settings.accounts.settings)
   }
 
-  /// The owner the artifact service is called for: `owner` where the work names one, else, for the
-  /// platform's own work, the platform administrator's account.
-  pub async fn acting(&self, owner: Option<Owner>) -> Result<Owner, String> {
-    match owner {
-      Some(owner) => Ok(owner),
-      None => self.administrator().await,
+  /// Whether each relation holds, in the order asked, as the account service's relation store answers.
+  pub async fn relation_checks(&self, asked: &[Value]) -> Result<Vec<bool>, String> {
+    let accounts = self.accounts()?;
+    let body = json!({ "checks": asked });
+    let request = self.request(&accounts, reqwest::Method::POST, "/relations/checks").json(&body);
+    let answer = self.call(&accounts, request, "POST /relations/checks").await?;
+    let allowed: Vec<bool> = answer["allowed"]
+      .as_array()
+      .map(|all| all.iter().map(|one| one.as_bool().unwrap_or(false)).collect())
+      .unwrap_or_default();
+    if allowed.len() != asked.len() {
+      return Err(format!(
+        "the account service answered {} of {} relation checks: {answer}",
+        allowed.len(),
+        asked.len()
+      ));
     }
+    Ok(allowed)
+  }
+
+  /// A relation written to the account service's relation store; one that stands already changes nothing.
+  pub async fn write_relation(&self, relation: &Value) -> Result<(), String> {
+    let accounts = self.accounts()?;
+    let request = self.request(&accounts, reqwest::Method::PUT, "/relations").json(relation);
+    self.call(&accounts, request, "PUT /relations").await.map(|_| ())
+  }
+
+  /// A relation taken out of the account service's relation store; one that does not stand changes nothing.
+  pub async fn remove_relation(&self, relation: &Value) -> Result<(), String> {
+    let accounts = self.accounts()?;
+    let request = self.request(&accounts, reqwest::Method::DELETE, "/relations").json(relation);
+    self.call(&accounts, request, "DELETE /relations").await.map(|_| ())
   }
 
   /// A call of the artifact service acting for `owner`, named in its header.
@@ -935,13 +953,17 @@ impl Peers {
     Ok(share.url)
   }
 
-  /// The owner's private room, as the receiver answers it.
-  pub async fn owner_room(&self) -> Result<i64, String> {
+  /// An account's own private room, as the receiver answers it.
+  pub async fn private_room(&self, account: i64) -> Result<i64, String> {
     let receiver = self.receiver()?;
+    let path = format!("/accounts/{account}/private-room");
+    let what = format!("GET {path}");
     let answer = self
-      .call(&receiver, self.request(&receiver, reqwest::Method::GET, "/owner"), "GET /owner")
+      .call(&receiver, self.request(&receiver, reqwest::Method::GET, &path), &what)
       .await?;
-    answer["room"].as_i64().ok_or_else(|| "the receiver's owner names no room".to_string())
+    answer["room"]
+      .as_i64()
+      .ok_or_else(|| format!("the receiver named no private room of account {account}"))
   }
 
   /// A notice queued for a room's answerer under its kind: the instruction's id.
@@ -1166,12 +1188,19 @@ impl Peers {
     self.call(&receiver, request, "POST /instructions").await.map(|_| ())
   }
 
-  /// One event written to a calendar of the calendar unit, in the realm named, as this unit acting for the
-  /// owner; the same `id` written again is answered as the event stands (`docs/api.md`, 「Calls this unit
-  /// makes」).
-  pub async fn write_event(&self, realm: &str, event: &Value) -> Result<Value, String> {
+  /// One event written to a calendar of the calendar unit, in the realm named, acting for `owner`: an account
+  /// by `account`, a unit by `company` in the organization realm, a unit having no `mine` realm of its own; the
+  /// same `id` written again is answered as the event stands (`docs/api.md`, 「Calls this unit makes」).
+  pub async fn write_event(&self, realm: &str, owner: Owner, event: &Value) -> Result<Value, String> {
     let calendar = self.calendar()?;
-    let path = format!("/{}/events?holderName=bmo-research", segment(realm));
+    let acting = match (owner, realm) {
+      (Owner::Account(account), _) => format!("account={account}"),
+      (Owner::Unit(unit), "organization") => format!("company={unit}"),
+      (Owner::Unit(unit), _) => {
+        return Err(format!("unit {unit} has no {realm} calendar realm of its own"));
+      }
+    };
+    let path = format!("/{}/events?{acting}", segment(realm));
     let request = self.request(&calendar, reqwest::Method::POST, &path).json(event);
     self.call(&calendar, request, &format!("POST {path}")).await
   }

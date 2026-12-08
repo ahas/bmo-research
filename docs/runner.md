@@ -366,9 +366,8 @@ link, because those are what the runner, and nothing else, gives a run.
   (`docs/api.md`, 「The wire format」), a deep dive's run the one its item was asked for; every call the run
   and its document's later finishing make into the artifact service (the filing, its pictures, its share
   link, its narration's sound, its page drawn again, the read of whether it is gone) names that owner, so the
-  document is filed as theirs and read as they reach it. A run that names none is the platform's own, and its
-  calls name the platform administrator's account the receiver answers; where none is had, the call is not
-  made and fails as any failed call of the archive does (`docs/api.md`, 「Calls this unit makes」).
+  document is filed as theirs and read as they reach it. A run that names none owns nothing: its calls are not
+  made and fail as any failed call of the archive does (`docs/api.md`, 「Calls this unit makes」).
 
 ## The references dossier
 

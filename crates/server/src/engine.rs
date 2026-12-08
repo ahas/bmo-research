@@ -1,14 +1,14 @@
 //! The engine a run needs (`docs/api.md`, 「The engine」): a run going out on a watched road asks the arbiter's
 //! master for one card of its engine's service and waits for the grant with no clock of its own, holds it for
 //! its whole run and gives it back as the run ends; a branch of such a run asks its own within the run's; what
-//! the daemon left behind given back; the holds the state answers; the owner's room told once where a card does
-//! not come; and why a failed try was the arbiter's, where it was.
+//! the daemon left behind given back; the holds the state answers; the waiting run's owner told once where a
+//! card does not come; and why a failed try was the arbiter's, where it was.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use bmo_research_client::{Hold, HoldReason};
+use bmo_research_client::{Hold, HoldReason, Owner};
 use serde_json::{Value, json};
 
 use crate::App;
@@ -28,6 +28,8 @@ const LOOK_AGAIN: Duration = Duration::from_secs(1);
 /// A run waiting for its card.
 #[derive(Debug, Clone)]
 struct Waiting {
+  /// The research run that waits.
+  run: i64,
   road: Road,
   registration: String,
   service: String,
@@ -84,7 +86,7 @@ pub async fn run_card(app: &App, run: i64, road: &Road, model: &Watched) -> Opti
 }
 
 /// One card asked of the master and waited on until it is granted: the demand kept in the store the while, the
-/// wait told to the owner once past `restore_wait_minutes`, and nothing left held where `wanted` answers that
+/// wait told to the run's owner once past `restore_wait_minutes`, and nothing left held where `wanted` answers that
 /// the work it was asked for no longer stands.
 async fn asked(
   app: &App,
@@ -98,6 +100,7 @@ async fn asked(
   app.waits.waiting.lock().unwrap().insert(
     key.to_owned(),
     Waiting {
+      run,
       road: road.clone(),
       registration: model.registration.clone(),
       service: model.service.clone(),
@@ -160,7 +163,7 @@ async fn asked(
   granted
 }
 
-/// A waiting run's hold set from its demand's answer, and the owner's room told once where the card has not
+/// A waiting run's hold set from its demand's answer, and its owner's room told once where the card has not
 /// come past `restore_wait_minutes`.
 async fn waits(app: &App, run: &str, demand: &Demand) {
   let reason = demand.reason.clone().unwrap_or_default();
@@ -181,7 +184,8 @@ async fn waits(app: &App, run: &str, demand: &Demand) {
   }
 }
 
-/// The owner's private room told that a run's engine has not come.
+/// The private room of the account that owns the waiting run told that its engine has not come. A run a unit
+/// owns, or one naming no owner, has no room to tell, and the log says so.
 async fn tell(app: &App, waiting: &Waiting, minutes: i64) {
   let notice = fill(
     &words::report().restore,
@@ -193,14 +197,19 @@ async fn tell(app: &App, waiting: &Waiting, minutes: i64) {
   );
   let kind = format!("research-restore:{}", waiting.registration);
   let summary = format!("research restore: {}", waiting.registration);
-  let said = match app.peers.owner_room().await {
-    Ok(room) => app.peers.instruct(room, &kind, &notice, &summary).await.map(|_| ()),
-    Err(why) => Err(why),
+  let said = match app.store.research_run(waiting.run).map(|row| row.owner) {
+    Ok(Some(Owner::Account(account))) => match app.peers.private_room(account).await {
+      Ok(room) => app.peers.instruct(room, &kind, &notice, &summary).await.map(|_| ()),
+      Err(why) => Err(why),
+    },
+    Ok(Some(Owner::Unit(unit))) => Err(format!("its run is unit {unit}'s, which has no room of its own")),
+    Ok(None) => Err("its run names no owner".to_owned()),
+    Err(refusal) => Err(format!("{refusal:?}")),
   };
   if let Err(why) = said {
     eprintln!(
-      "bmo-research: the owner's room could not be told {} has not come: {why}",
-      waiting.registration
+      "bmo-research: research run {}'s owner was not told {} has not come: {why}",
+      waiting.run, waiting.registration
     );
   }
 }

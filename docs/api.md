@@ -43,18 +43,28 @@ the one to read.
 - A route takes and answers JSON, keys in camelCase, times in epoch milliseconds, ids as signed 64-bit
   integers. A list is a page, `{"items": [...], "more": boolean}`, asked with `after` or `before` and
   `limit` (50 where it names none, at most 200).
-- **The work's owner is named in a header** on the routes that ask for work, `POST /queue` and `POST
-  /research-runs`: `Owner-Key`, the account the work is asked for, or `Owner-Unit`, the organisation unit,
-  each its number written in decimal. A call naming both, or naming one that is no positive whole number, is
-  400 `bad-request`. A call naming neither asks for work nobody asked for, the platform's own. The item or the
-  run keeps its owner, and every call the work makes into the artifact service names it (「Calls this unit
-  makes」). Every other route reads neither header.
+- **The caller is named in a header** on every route but `/health` and `/branches`: `Owner-Key`, the
+  account the call is made for, or `Owner-Unit`, the organisation unit, each its number written in decimal.
+  A call naming both, or naming one that is no positive whole number, is 400 `bad-request`.
+- **Who reaches what is the account service's relation store's** (`docs/design.md`, 「Who reaches what」):
+  every category, item, research run and stack row, and the research settings, is a relation object, and a
+  route asks the store whether the caller holds `viewer` (to read) or `editor` (to change) on it; `owner`
+  includes both. A source and a recipient are reached through their category, a try through its item, a fact
+  and a run's log through their research run. What the caller does not view is answered 404 `not-found`,
+  what it views and may not change 403 `forbidden`, and where the account service cannot be asked the call
+  is 502 `upstream-failed`. A list holds only what the caller views.
+- **What a call makes is its caller's:** `POST /categories`, `POST /queue`, `POST /stack` and
+  `POST /research-runs` write the caller's `owner` relation on what they make, and a call naming no owner is
+  403 `forbidden`, since it owns nothing. A call naming no owner reads nothing either: every list answers
+  empty and every member 404. The item or the run keeps its owner, and every call the work makes into the
+  artifact service names it (「Calls this unit makes」).
 - A failure is a non-2xx status with `code` and `error`:
 
 | Status | `code` | When |
 |---|---|---|
 | 400 | `bad-request` | the body or the query is not the shape the route takes; the sentence names what is wrong |
 | 401 | `unauthorized` | the token is missing or wrong |
+| 403 | `forbidden` | the caller names no owner where the route makes something, or views the member and holds no `editor` relation on it |
 | 404 | `no-route` | no route answers this method and path |
 | 404 | `not-found` | nothing stands at the key the path names |
 | 409 | `conflict` | the member's state does not allow the change, or the key is taken |
@@ -239,9 +249,9 @@ the one to read.
   `conflict`.
   The archive is not asked: the owner's word stands over it.
 - **An ask is kept for its owner,** the account or the unit its `Owner-Key` or `Owner-Unit` names (「The wire
-  format」), and every try of it files its document for that owner; an ask naming neither, like an item the
-  scan took in, is the platform's own. A follow-up follows only work asked for the same owner: an item or a
-  document another owner's work filed is 404 `not-found` to it.
+  format」), who must view its category, and every try of it files its document for that owner; an item the
+  scan took in is its category's owner's. A follow-up follows only what its caller views: an item, or a
+  document whose filing item or research run, the caller does not view is 404 `not-found` to it.
 - **An ask may say why and from what:** `because`, the words it is made with, kept as its origin's; and,
   for a follow-up of an earlier research, `followsItemId`, the item it follows from, or
   `followsDocumentId`, the document. An ask naming either is a `follow-up`, any other an `asked`. The parent
@@ -288,18 +298,18 @@ the one to read.
 
 - **A recipient** (`docs/design.md`, 「The notifier」) is who hears a category's notices: `id`,
   `categoryName`, `kind` (`room` or `agent`), `roomId` (the receiver's room, for a room), `agentName` (an
-  agent that answers no room, a worker, for an agent), `origin` (`owner` for the owner's private room,
-  `added` otherwise) and `addedAt`.
+  agent that answers no room, a worker, for an agent), `origin` (`owner` for the owning account's private
+  room, `added` otherwise) and `addedAt`.
 - **A new recipient** names `kind` and the `roomId` or the `agentName` it takes. A room or an agent the
   category already holds is 409 `conflict`; a kind outside the two, or a recipient naming neither, is 400
   `bad-request`; a category that does not stand is 404 `not-found`.
 - **A room is told** through the receiver's instruction route, which hands the notice to the room's
   answerer; **an agent is told** by a run of agency's `worker` role at its repository's checkout, the
   notice as the turn's prompt (「The notices」). What a recipient does with a notice is its own.
-- **The owner's private room is every category's first.** As the daemon starts, it reads the receiver's
-  `GET /owner` and adds that room to every category holding no recipient, and a category registered later
-  is given it as it is made; a receiver that cannot be reached is said in the log and asked again at the
-  next start.
+- **The owning account's private room is a category's first.** A category registered for an account is
+  given the room the receiver's `GET /accounts/{accountId}/private-room` names as it is made, and
+  `bmo-research own` gives it to each category it settles that holds no recipient; a category a unit owns
+  starts with none, a unit holding no room. A receiver that cannot be reached is said in the log.
 
 ### stack
 
@@ -341,7 +351,7 @@ the one to read.
 - **An ask** (`docs/runner.md`) names `key` (`search:basic`, `search:thorough`, `search:exhaustive` or
   `references`) and `query`, and may name `asker`, `options` (text for a search, an object for a
   `references` run; 「The references dossier」), `roomId` (the room the result is told to; the owner's private
-  room where none is named), `provider` and `model` (the road it goes out on: a `model` alone goes out on
+  room of the account owning the run where none is named), `provider` and `model` (the road it goes out on: a `model` alone goes out on
   the provider an agent of its role holds it under, and where neither is named the run goes out on the road of
   the first of its role's seats; `docs/runner.md`, 「One run, step by step」), and `askedBy`, the supervisor whose
   turn asked it, which the tool `research/run` alone writes (「The tools」). A key that is no research key, an
@@ -351,9 +361,8 @@ the one to read.
   `unavailable`; where agency answers that it holds no such role, it is 502 `upstream-failed`. Either carries
   the sentence, and nothing is left standing.
 - **A run is kept for its owner,** the account or the unit its `Owner-Key` or `Owner-Unit` names (「The wire
-  format」), and its document is filed, read and finished for that owner; a run whose ask names neither, like
-  a deep dive's try of an item the scan took in, is the platform's own. `asker` is a name the run's words
-  are written for and decides no owner.
+  format」), and its document is filed, read and finished for that owner; a deep dive's try is its item's
+  owner's. `asker` is a name the run's words are written for and decides no owner.
 - **A run a supervisor asked** reads its role for that supervisor and names it as `askedBy` on every session it
   starts (agency's `docs/api.md`, 「roles」 and 「sessions」), so the role's and its agents' 「follows the asker」
   holds for it: its seats are only those the supervisor's account may take, and an agent that follows its asker,
@@ -868,7 +877,7 @@ search runner applies it, and the run writes its document in English, the questi
   switch shows them. What a worker does with its part is its own rules'; the notice decides nothing for
   it. The category's recipients are told the whole; a repository no stack row names a worker for is heard
   by them alone.
-- **An engine that does not come** is told to the owner's private room alone, once per run waiting for its
+- **An engine that does not come** is told to the private room of the account owning the run alone, once per run waiting for its
   card, with `restore`, the registration, its service and the minutes waited set in, under the kind
   `research-restore:<registration>`.
 - **A recipient that refuses** is said in the log and kept as a report row in the state `refused`; the
@@ -884,14 +893,14 @@ daemon's settings name, read under the data root the session record's `BMO_DATA_
 |---|---|---|---|
 | `research/ask` | `name`, `address`, `category?`, `shape?`, `because?`, `follows?`, `document?` | `POST /queue` | `research.ask` |
 | `research/queue` | `category?`, `state?` | `GET /queue`, and `GET /state` for its `holds`, said first | `research.ask` |
-| `research/taken` | `item`, `job` | `PATCH /queue/{itemId}` | `research.owner` |
-| `research/dismiss` | `item` | `PATCH /queue/{itemId}` | `research.owner` |
-| `research/categories` | `action` (`list`, `add`, `remove`, `change`) and the category's fields | `GET`, `POST`, `PATCH`, `DELETE /categories` | `research.ask`; `add`, `remove` and `change` also `research.owner` |
-| `research/sources` | `action` (`list`, `add`, `remove`) and the source's fields | `GET`, `POST`, `DELETE /sources` | `research.ask`; `add` and `remove` also `research.owner` |
-| `research/recipients` | `action` (`list`, `add`, `remove`), `category`, `room?` or `agent?` | `GET`, `POST`, `DELETE /categories/{categoryName}/recipients` | `research.ask`; `add` and `remove` also `research.owner` |
-| `research/rooms` | `action` (`list`, `add`, `remove`), `category`, `room?` | the same, for the recipients that are rooms | `research.ask`; `add` and `remove` also `research.owner` |
-| `research/stop` | `category?` | `PATCH /state` | `research.owner` |
-| `research/resume` | `category?` | `PATCH /state` | `research.owner` |
+| `research/taken` | `item`, `job` | `PATCH /queue/{itemId}` | `research.ask` |
+| `research/dismiss` | `item` | `PATCH /queue/{itemId}` | `research.ask` |
+| `research/categories` | `action` (`list`, `add`, `remove`, `change`) and the category's fields | `GET`, `POST`, `PATCH`, `DELETE /categories` | `research.ask` |
+| `research/sources` | `action` (`list`, `add`, `remove`) and the source's fields | `GET`, `POST`, `DELETE /sources` | `research.ask` |
+| `research/recipients` | `action` (`list`, `add`, `remove`), `category`, `room?` or `agent?` | `GET`, `POST`, `DELETE /categories/{categoryName}/recipients` | `research.ask` |
+| `research/rooms` | `action` (`list`, `add`, `remove`), `category`, `room?` | the same, for the recipients that are rooms | `research.ask` |
+| `research/stop` | `category?` | `PATCH /state` | `research.ask` |
+| `research/resume` | `category?` | `PATCH /state` | `research.ask` |
 | `research/run` | `key`, `query`, `options?`, `roomId?`, `provider?`, `model?`, `asker?` | `POST /research-runs` | `research.ask` |
 | `research/rulebook` | `name` | none: it reads the skill from the deploy tree, and the asker's own rule from the data root | `web.rulebooks` |
 | `research/skill` | `name`, `asker?` | none: it reads the skill from the deploy tree, and the asker's own rule from the data root | `research.ask` |
@@ -900,12 +909,11 @@ daemon's settings name, read under the data root the session record's `BMO_DATA_
   record carries no `labels.role`, which is a supervisor's own record, and none on a role's or a job's record,
   whose holder is a seat. Agency writes the holder of every record it issues, and an `askedBy` among the call's
   arguments is never read.
-- **`research/ask` and `research/run` ask for the record's owner:** the account the session record names in
-  `ownerAccount`, sent as `Owner-Key`, else the organisation unit its `labels.unit` names, sent as
-  `Owner-Unit` (「The wire format」); a record naming neither asks for the platform's own work. A record whose
-  `ownerAccount` or `labels.unit` is no positive whole number is refused, saying so.
-- **An entry that both reads and changes** is shown to a session holding `research.ask`, and the tool
-  refuses its changing actions to a session whose record does not also hold `research.owner`.
+- **Every entry calls for the record's owner:** the account the session record names in `ownerAccount`,
+  sent as `Owner-Key`, else the organisation unit its `labels.unit` names, sent as `Owner-Unit` (「The wire
+  format」). What it reads or changes is what that owner holds a relation on, and nothing else; a record
+  naming neither reads nothing and makes nothing. A record whose `ownerAccount` or `labels.unit` is no
+  positive whole number is refused, saying so.
 - **Each answers a short text** for the model to read, and a refusal as a result marked as an error.
 - **Each entry is one short line of what it does; its manual, `tools/research/manual.md`, says how it is
   called:** its arguments and their defaults, what it answers, and each refusal with the next step. Every entry
@@ -937,8 +945,9 @@ daemon's settings name, read under the data root the session record's `BMO_DATA_
 - **Both answer the asker's own rule after the skill,** under a line `THE ASKER'S OWN RULE:`, where the
   asker keeps one for that skill in the people's rules under the data root (`docs/settings.md`, 「A person's
   own rules」): for `research/rulebook` the asker is the record's `owner`, for `research/skill` its `asker`
-  argument, and the owner where either names none. A person matches by any of the names the file gives
-  them, as said, case aside. A file that does not read is said after the skill in its place, with the
+  argument. A person matches by any of the names the file gives them, as said, case aside; where neither
+  names one, the person whose `accounts` hold the account the run or the session is owned by
+  (`labels.research.account`, `ownerAccount`). A file that does not read is said after the skill in its place, with the
   instruction to hold the asker to the default rule and say so.
 
 ## The command
@@ -954,7 +963,11 @@ Under `research` stand `state`, `stop`, `resume`, `categories`, `queue`, `ask`, 
 the member or the page exactly as the API answers it. Each call names the owner its environment names, as a
 program acting for someone holds it: `BMO_OWNER_ACCOUNT` as `Owner-Key`, else `BMO_OWNER_UNIT` as `Owner-Unit`
 (「The wire format」); an environment setting both, or one that is no positive whole number, is refused before
-anything is called, and one setting neither asks for the platform's own work.
+anything is called, and one setting neither owns nothing, so reads nothing and makes nothing. `own` names
+the owner of what the store keeps naming none, `--account <id>` or `--unit <id>`, for the categories named and
+their items, or, naming none, for every category, item, research run and stack row naming none and the
+research settings; it gives each settled category holding no recipient the account's private room, then
+writes every owner relation the account service does not hold yet (`docs/design.md`, 「Who reaches what」).
 
 ## Calls this unit makes
 
@@ -1006,7 +1019,8 @@ of these units, and reads each one's address and token from that unit's own file
   unit's, a turn's send among them: each is waited on until agency answers, however long a card it waits on
   takes and however long the turn writes, and each is asked again, unchanged, while agency does not answer or
   answers 503 `stopping` (`docs/runner.md`, 「Agency away」). The calendar unit, for a topic that names a calendar
-  (`docs/design.md`, 「Categories」): `POST /{realm}/events?holderName=bmo-research` with `id`, `calendarId`,
+  (`docs/design.md`, 「Categories」): `POST /{realm}/events?account=<accountId>` for the account owning the
+  topic, or `?company=<unitId>` for a unit owning it in the `organization` realm alone, with `id`, `calendarId`,
   `title`, `description`, `start`, `end` and `allDay`, one call an event, the `id` a digest of the topic, the
   title and the start, so the same event written again is answered as it stands. `POST /translation-runs` with `purpose`, `language`, `text`, `note`
   and `terms` (each a `source` alone, kept as written), one part of a page's Korean side or its narration;
@@ -1015,14 +1029,11 @@ of these units, and reads each one's address and token from that unit's own file
   to be granted and the part to be translated.
 - **the artifact service:** every call on the service's token names the owner of the work it serves,
   `Owner-Key` the account or `Owner-Unit` the organisation unit, never both: a run's own, the item's whose try
-  asked it, and for a document the run's that filed it. Work nobody asked for (a try of an item the scan
-  took in or of an ask naming no owner, the scan's archive check, and a run, an item or a page that names no
-  owner) is the platform's own, and names the platform administrator's account in `Owner-Key`, which the
-  receiver answers (`GET /acting-account`, below). No call goes naming no owner: where the receiver names no
-  administrator, or cannot be asked, the call is not made and the work fails as a failed call does, its
-  sentence saying no administrator was had. Its routes:
-  `GET /documents?q=<name>&limit=1`, the archive check a candidate passes, which finds what the administrator
-  reaches (`docs/sources.md`); `POST /documents`, a run's document, `html` for a deep dive's page;
+  asked it, an item the scan took in its category's owner's, and for a document the run's that filed it. No
+  call goes naming no owner: work naming none is not done, and fails as a failed call does, its sentence
+  saying it names no owner. Its routes:
+  `GET /documents?q=<name>&limit=1`, the archive check a candidate passes, asked as the category's owner and
+  finding what that owner reaches (`docs/sources.md`); `POST /documents`, a run's document, `html` for a deep dive's page;
   `POST /documents/{documentId}/attachments` with `name`, `mediaType`, `content` (base64) and, for a deep
   dive's Korean narration and a room's document's narration, `role` `head`, a picture of a run's document as
   `picture-<n>.<ext>` or a narration's sound;
@@ -1061,9 +1072,15 @@ of these units, and reads each one's address and token from that unit's own file
   (`docs/settings.md`, 「Peers」): `POST /items` with `title`, `brief`, `queueName`, `assigneeName` and
   `labels` — the settings' and `research-item`, the lead item's number — a stuck item's repair for the
   repair worker (「The repair」), answered 201 with the item's `id`.
-- **the receiver:** `GET /owner`, the owner's private room; `GET /acting-account` naming no supervisor, its
-  `account` the platform administrator's, which the platform's own work files as, 409 `no-administrator`
-  where the account service names none; `POST /instructions`, a report line, the notice
+- **the account service** (bmo-web), at the address and with the token the `[server]` table of its own
+  settings file under `env/` names (`docs/settings.md`, 「Peers」): `POST /relations/checks` with `checks`, each
+  a `subject` (`user:<accountId>` or `unit:<unitId>`), a `relation` and an `object`
+  (`research/<kind>:<id>`), answered with `allowed`, one boolean a check in order; `PUT /relations` with one
+  such tuple, the `owner` relation written on what is made; `DELETE /relations` with one, taken back as a
+  category or a stack row is taken away (`docs/design.md`, 「Who reaches what」).
+- **the receiver:** `GET /accounts/{accountId}/private-room`, the `room` of an account's private room, a new
+  category's first recipient and where a run naming no room, or an engine that does not come, is told;
+  `POST /instructions`, a report line, the notice
   that an engine has not come, or a research run's end (`room`, null where the run named none, `sort` `notice`,
   `kind` `research-ended:<run>`, `said`, `summary` and `events`).
 - **the tool host:** on its control socket, under the issuer token it keeps (`docs/settings.md`,

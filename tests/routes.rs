@@ -10,7 +10,7 @@ use serde_json::json;
 async fn served() -> (support::Ground, String, ResearchClient) {
   let ground = support::ground(|_| {}).await;
   let base = support::serve(research_server::routes::router(ground.app.clone())).await;
-  let client = ResearchClient::new(&base).with_token("test-token");
+  let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(support::account()));
   (ground, base, client)
 }
 
@@ -22,7 +22,8 @@ async fn raw(
 ) -> (StatusCode, serde_json::Value) {
   let mut request = reqwest::Client::new()
     .request(method, format!("{base}{path}"))
-    .bearer_auth("test-token");
+    .bearer_auth("test-token")
+    .header("Owner-Key", support::ACCOUNT.to_string());
   if let Some(body) = body {
     request = request.json(&body);
   }

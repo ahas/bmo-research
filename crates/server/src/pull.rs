@@ -69,7 +69,7 @@ impl Places {
 pub fn categories_on(app: &App, road: &Road) -> Vec<String> {
   app
     .store
-    .categories()
+    .owned_categories()
     .unwrap_or_default()
     .into_iter()
     .filter(|category| category.state == Running::Running && dive::road(app, category) == *road)
@@ -86,7 +86,7 @@ fn due(app: &App) -> Vec<(Road, i64)> {
   }
   let now = now_ms();
   let mut roads: Vec<(Road, i64)> = Vec::new();
-  for category in app.store.categories().unwrap_or_default() {
+  for category in app.store.owned_categories().unwrap_or_default() {
     if category.state == Running::Stopped {
       continue;
     }

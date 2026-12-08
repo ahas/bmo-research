@@ -37,7 +37,9 @@ async fn until(what: &str, seconds: u64, mut holds: impl AsyncFnMut() -> bool) {
 }
 
 fn client(address: std::net::SocketAddr) -> ResearchClient {
-  ResearchClient::new(format!("http://{address}")).with_token("test-token")
+  ResearchClient::new(format!("http://{address}"))
+    .with_token("test-token")
+    .for_owner(Some(support::account()))
 }
 
 /// A research run asked through the routes, once its first turn is sent.

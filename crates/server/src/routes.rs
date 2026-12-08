@@ -14,12 +14,15 @@ use serde::de::DeserializeOwned;
 
 use crate::App;
 use crate::branches::Refusal as Branching;
+use crate::relations::{self, EDITOR, Object, VIEWER};
 use crate::runner::Refused as Launch;
 use crate::sources::{LinkPattern, SourceKind, Strategy, address_key};
 use crate::store::{Asked, Refusal, item_shape};
 
 type Shared = State<Arc<App>>;
 type Queries = Query<BTreeMap<String, String>>;
+/// The answer refusing a call, boxed so the results carrying it stay small.
+type Refused = Box<Response>;
 
 pub fn router(app: Arc<App>) -> Router {
   Router::new()
@@ -85,6 +88,129 @@ fn owner(headers: &HeaderMap) -> Result<Option<Owner>, String> {
   Owner::named(named(OWNER_KEY)?, named(OWNER_UNIT)?)
 }
 
+/// The owner a call names, or the answer refusing a call whose owner headers do not read.
+fn caller(headers: &HeaderMap) -> Result<Option<Owner>, Refused> {
+  owner(headers).map_err(|why| bad(why).into())
+}
+
+/// The owner a call that makes something names, or the answer refusing it: a call naming no owner owns
+/// nothing, so it makes nothing.
+fn maker(headers: &HeaderMap) -> Result<Owner, Refused> {
+  caller(headers)?.ok_or_else(|| {
+    failure(
+      StatusCode::FORBIDDEN,
+      "forbidden",
+      "a call naming no owner owns nothing, so it makes nothing",
+    )
+    .into()
+  })
+}
+
+fn unchecked(why: impl Into<String>) -> Response {
+  failure(StatusCode::BAD_GATEWAY, "upstream-failed", why)
+}
+
+/// Whether the caller may do an act needing `relation` on `object`, as the account service answers it
+/// (`docs/design.md`, 「Who reaches what」): what the caller does not view is answered as one that does not
+/// stand, what it views and may not change as forbidden, and an unanswered check allows nothing.
+async fn reach(
+  app: &App,
+  caller: Option<Owner>,
+  relation: &'static str,
+  object: Object,
+  what: &str,
+) -> Result<(), Refused> {
+  let mut asked = vec![(VIEWER, object.clone())];
+  if relation != VIEWER {
+    asked.push((relation, object));
+  }
+  let held = relations::holds_each(app, caller, &asked).await.map_err(unchecked)?;
+  if !held.first().copied().unwrap_or(false) {
+    return Err(failure(StatusCode::NOT_FOUND, "not-found", format!("no {what}")).into());
+  }
+  if !held.iter().all(|held| *held) {
+    return Err(
+      failure(
+        StatusCode::FORBIDDEN,
+        "forbidden",
+        format!("the caller views {what} and does not hold the {relation} relation changing it asks"),
+      )
+      .into(),
+    );
+  }
+  Ok(())
+}
+
+/// The members of `all` the caller views, each through the object it is reached by; a member reached by none
+/// is nobody's.
+async fn viewed<T>(
+  app: &App,
+  caller: Option<Owner>,
+  all: Vec<T>,
+  object: impl Fn(&T) -> Option<Object>,
+) -> Result<Vec<T>, Refused> {
+  let objects: Vec<Option<Object>> = all.iter().map(&object).collect();
+  let asked: Vec<Object> = objects.iter().flatten().cloned().collect();
+  let held = relations::holds(app, caller, VIEWER, &asked).await.map_err(unchecked)?;
+  let mut held = held.into_iter();
+  Ok(
+    all
+      .into_iter()
+      .zip(objects)
+      .filter_map(|(member, object)| match object {
+        Some(_) => held.next().unwrap_or(false).then_some(member),
+        None => None,
+      })
+      .collect(),
+  )
+}
+
+/// A page of the members the caller views: the store's pages read on from `cursor`, each checked, until
+/// `limit` of them are kept or the store holds no more. The next page goes on from the last member answered.
+async fn viewed_page<T: serde::Serialize>(
+  app: &App,
+  caller: Option<Owner>,
+  limit: i64,
+  mut cursor: Option<i64>,
+  fetch: impl Fn(Option<i64>) -> Result<Page<T>, String>,
+  id: impl Fn(&T) -> i64,
+  object: impl Fn(&T) -> Option<Object>,
+) -> Response {
+  let mut kept = Vec::new();
+  let mut more = false;
+  while caller.is_some() {
+    let read = match fetch(cursor) {
+      Ok(read) => read,
+      Err(why) => return failed(why),
+    };
+    let Some(last) = read.items.last() else {
+      break;
+    };
+    cursor = Some(id(last));
+    match viewed(app, caller, read.items, &object).await {
+      Ok(members) => kept.extend(members),
+      Err(answer) => return *answer,
+    }
+    if kept.len() as i64 >= limit {
+      more = kept.len() as i64 > limit || read.more;
+      kept.truncate(limit as usize);
+      break;
+    }
+    if !read.more {
+      break;
+    }
+  }
+  Json(Page { items: kept, more }).into_response()
+}
+
+/// The names of the categories the caller holds `relation` on.
+async fn categories_held(app: &App, caller: Option<Owner>, relation: &str) -> Result<Vec<String>, Refused> {
+  let names: Vec<String> = app.store.categories().map_err(failed)?.into_iter().map(|c| c.name).collect();
+  let objects: Vec<Object> = names.iter().cloned().map(Object::Category).collect();
+  let held = relations::holds(app, caller, relation, &objects).await.map_err(unchecked)?;
+  Ok(names.into_iter().zip(held).filter_map(|(name, held)| held.then_some(name)).collect())
+}
+
 fn bad(why: impl Into<String>) -> Response {
   failure(StatusCode::BAD_REQUEST, "bad-request", why)
 }
@@ -147,26 +273,59 @@ async fn health() -> Response {
 
 // state
 
-async fn get_state(State(app): Shared) -> Response {
-  match app.store.daemon_state() {
+async fn get_state(State(app): Shared, headers: HeaderMap) -> Response {
+  let caller = match caller(&headers) {
+    Ok(c) => c,
+    Err(answer) => return *answer,
+  };
+  state_of(&app, caller).await
+}
+
+/// The state of the categories the caller views, with the holds on their roads.
+async fn state_of(app: &App, caller: Option<Owner>) -> Response {
+  let named = match categories_held(app, caller, VIEWER).await {
+    Ok(named) => named,
+    Err(answer) => return *answer,
+  };
+  match app.store.daemon_state(&named) {
     Ok(mut state) => {
-      state.holds = crate::engine::holds(&app);
+      state.holds = crate::engine::holds(app)
+        .into_iter()
+        .filter_map(|mut hold| {
+          hold.category_names.retain(|name| named.contains(name));
+          (!hold.category_names.is_empty()).then_some(hold)
+        })
+        .collect();
       Json(state).into_response()
     }
     Err(why) => failed(why),
   }
 }
 
-async fn patch_state(State(app): Shared, bytes: Bytes) -> Response {
-  let change: StateChange = match body(&bytes) {
-    Ok(c) => c,
-    Err(r) => return bad(r),
+async fn patch_state(State(app): Shared, headers: HeaderMap, bytes: Bytes) -> Response {
+  let (change, caller) = match (body::<StateChange>(&bytes), caller(&headers)) {
+    (Ok(c), Ok(o)) => (c, o),
+    (Err(r), _) => return bad(r),
+    (_, Err(answer)) => return *answer,
   };
-  if let Err(refusal) = app.store.set_running(change.category_name.as_deref(), change.state) {
+  let named = match &change.category_name {
+    Some(name) => {
+      let what = format!("category {name}");
+      if let Err(answer) = reach(&app, caller, EDITOR, Object::Category(name.clone()), &what).await {
+        return *answer;
+      }
+      vec![name.clone()]
+    }
+    None => match categories_held(&app, caller, EDITOR).await {
+      Ok(named) => named,
+      Err(answer) => return *answer,
+    },
+  };
+  if let Err(refusal) = app.store.set_running(&named, change.state) {
     return refused(refusal);
   }
   app.places.wake();
-  get_state(State(app)).await
+  state_of(&app, caller).await
 }
 
 // categories
@@ -178,14 +337,23 @@ fn valid_name(name: &str) -> bool {
     && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
-async fn list_categories(State(app): Shared) -> Response {
-  listed(app.store.categories().map(|items| Page { items, more: false }))
+async fn list_categories(State(app): Shared, headers: HeaderMap) -> Response {
+  let (caller, all) = match (caller(&headers), app.store.categories()) {
+    (Ok(c), Ok(all)) => (c, all),
+    (Err(answer), _) => return *answer,
+    (_, Err(why)) => return failed(why),
+  };
+  match viewed(&app, caller, all, |c: &Category| Some(Object::Category(c.name.clone()))).await {
+    Ok(items) => Json(Page { items, more: false }).into_response(),
+    Err(answer) => *answer,
+  }
 }
 
-async fn create_category(State(app): Shared, bytes: Bytes) -> Response {
-  let new: NewCategory = match body(&bytes) {
-    Ok(c) => c,
-    Err(r) => return bad(r),
+async fn create_category(State(app): Shared, headers: HeaderMap, bytes: Bytes) -> Response {
+  let (new, owner) = match (body::<NewCategory>(&bytes), maker(&headers)) {
+    (Ok(c), Ok(o)) => (c, o),
+    (Err(r), _) => return bad(r),
+    (_, Err(answer)) => return *answer,
   };
   if !valid_name(&new.name) {
     return bad(
@@ -211,11 +379,22 @@ async fn create_category(State(app): Shared, bytes: Bytes) -> Response {
   if let Some(why) = new.calendar.as_ref().and_then(calendar_fault) {
     return bad(why);
   }
-  let category = match app.store.add_category(&new) {
+  let category = match app.store.add_category(&new, owner) {
     Ok(c) => c,
     Err(refusal) => return refused(refusal),
   };
-  crate::dive::give_owner_room(&app).await;
+  let object = Object::Category(category.name.clone());
+  if let Err(why) = relations::give(&app, owner, &object).await {
+    // A category its owner cannot reach is not kept.
+    if let Err(refusal) = app.store.remove_category(&category.name) {
+      eprintln!("bmo-research: category {} was not taken back: {refusal:?}", category.name);
+    }
+    return unchecked(format!("the account service did not write the category's owner: {why}"));
+  }
+  if let Err(why) = app.store.mark_related(&object) {
+    eprintln!("bmo-research: the store: {why}");
+  }
+  crate::dive::first_recipient(&app, &category.name, owner).await;
   (StatusCode::CREATED, Json(category)).into_response()
 }
 
@@ -227,15 +406,38 @@ fn calendar_fault(calendar: &CalendarTarget) -> Option<&'static str> {
   calendar.calendar_id.trim().is_empty().then_some("a calendar names its calendarId")
 }
 
-async fn get_category(State(app): Shared, Path(name): Path<String>) -> Response {
+/// The category the caller holds `relation` on, or the answer refusing the call.
+async fn category_reached(
+  app: &App,
+  headers: &HeaderMap,
+  relation: &'static str,
+  name: &str,
+) -> Result<Option<Owner>, Refused> {
+  let caller = caller(headers)?;
+  reach(app, caller, relation, Object::Category(name.to_owned()), &format!("category {name}")).await?;
+  Ok(caller)
+}
+
+async fn get_category(State(app): Shared, headers: HeaderMap, Path(name): Path<String>) -> Response {
+  if let Err(answer) = category_reached(&app, &headers, VIEWER, &name).await {
+    return *answer;
+  }
   answered(app.store.category(&name), StatusCode::OK)
 }
 
-async fn patch_category(State(app): Shared, Path(name): Path<String>, bytes: Bytes) -> Response {
+async fn patch_category(
+  State(app): Shared,
+  headers: HeaderMap,
+  Path(name): Path<String>,
+  bytes: Bytes,
+) -> Response {
   let change: CategoryChange = match body(&bytes) {
     Ok(c) => c,
     Err(r) => return bad(r),
   };
+  if let Err(answer) = category_reached(&app, &headers, EDITOR, &name).await {
+    return *answer;
+  }
   if [change.cadence_minutes, change.gather_minutes].into_iter().flatten().any(|n| n < 1) {
     return bad("a category's numbers are 1 or more");
   }
@@ -261,7 +463,22 @@ async fn patch_category(State(app): Shared, Path(name): Path<String>, bytes: Byt
   answered(changed, StatusCode::OK)
 }
 
-async fn delete_category(State(app): Shared, Path(name): Path<String>) -> Response {
+async fn delete_category(State(app): Shared, headers: HeaderMap, Path(name): Path<String>) -> Response {
+  if let Err(answer) = category_reached(&app, &headers, EDITOR, &name).await {
+    return *answer;
+  }
+  if let Err(refusal) = app.store.removable_category(&name) {
+    return refused(refusal);
+  }
+  match app.store.category_owner(&name) {
+    Ok(Some(owner)) => {
+      if let Err(why) = relations::take_back(&app, owner, &Object::Category(name.clone())).await {
+        return unchecked(format!("the account service did not remove the category's owner: {why}"));
+      }
+    }
+    Ok(None) => {}
+    Err(refusal) => return refused(refusal),
+  }
   match app.store.remove_category(&name) {
     Ok(()) => StatusCode::NO_CONTENT.into_response(),
     Err(refusal) => refused(refusal),
@@ -270,18 +487,26 @@ async fn delete_category(State(app): Shared, Path(name): Path<String>) -> Respon
 
 // recipients
 
-async fn list_recipients(State(app): Shared, Path(name): Path<String>) -> Response {
-  if let Err(refusal) = app.store.category(&name) {
-    return refused(refusal);
+async fn list_recipients(State(app): Shared, headers: HeaderMap, Path(name): Path<String>) -> Response {
+  if let Err(answer) = category_reached(&app, &headers, VIEWER, &name).await {
+    return *answer;
   }
   listed(app.store.recipients(&name).map(|items| Page { items, more: false }))
 }
 
-async fn create_recipient(State(app): Shared, Path(name): Path<String>, bytes: Bytes) -> Response {
+async fn create_recipient(
+  State(app): Shared,
+  headers: HeaderMap,
+  Path(name): Path<String>,
+  bytes: Bytes,
+) -> Response {
   let new: NewRecipient = match body(&bytes) {
     Ok(r) => r,
     Err(r) => return bad(r),
   };
+  if let Err(answer) = category_reached(&app, &headers, EDITOR, &name).await {
+    return *answer;
+  }
   let agent = new.agent_name.as_deref().map(str::trim).filter(|a| !a.is_empty());
   let added = match (new.kind, new.room_id, agent) {
     (RecipientKind::Room, Some(room), None) => {
@@ -295,11 +520,18 @@ async fn create_recipient(State(app): Shared, Path(name): Path<String>, bytes: B
   answered(added, StatusCode::CREATED)
 }
 
-async fn delete_recipient(State(app): Shared, Path((name, id)): Path<(String, String)>) -> Response {
+async fn delete_recipient(
+  State(app): Shared,
+  headers: HeaderMap,
+  Path((name, id)): Path<(String, String)>,
+) -> Response {
   let id = match number(&id, "recipient") {
     Ok(i) => i,
     Err(r) => return bad(r),
   };
+  if let Err(answer) = category_reached(&app, &headers, EDITOR, &name).await {
+    return *answer;
+  }
   match app.store.remove_recipient(&name, id) {
     Ok(()) => StatusCode::NO_CONTENT.into_response(),
     Err(refusal) => refused(refusal),
@@ -308,19 +540,50 @@ async fn delete_recipient(State(app): Shared, Path((name, id)): Path<(String, St
 
 // sources
 
-async fn list_sources(State(app): Shared, Query(q): Queries) -> Response {
+async fn list_sources(State(app): Shared, headers: HeaderMap, Query(q): Queries) -> Response {
   let (after, limit) = match (query_number(&q, "after"), limit(&q)) {
     (Ok(a), Ok(l)) => (a, l),
     (Err(r), _) | (_, Err(r)) => return bad(r),
   };
-  listed(app.store.sources(q.get("categoryName").map(String::as_str), after, limit))
+  let caller = match caller(&headers) {
+    Ok(c) => c,
+    Err(answer) => return *answer,
+  };
+  let named = match q.get("categoryName") {
+    Some(name) => {
+      match reach(&app, caller, VIEWER, Object::Category(name.clone()), &format!("category {name}")).await {
+        Ok(()) => vec![name.clone()],
+        Err(answer) => return *answer,
+      }
+    }
+    None => match categories_held(&app, caller, VIEWER).await {
+      Ok(named) => named,
+      Err(answer) => return *answer,
+    },
+  };
+  listed(app.store.sources_in(&named, after, limit))
 }
 
-async fn create_source(State(app): Shared, bytes: Bytes) -> Response {
+/// The source the caller holds `relation` on, through its category, or the answer refusing the call.
+async fn source_reached(
+  app: &App,
+  headers: &HeaderMap,
+  relation: &'static str,
+  id: i64,
+) -> Result<(), Refused> {
+  let caller = caller(headers)?;
+  let source = app.store.source(id).map_err(refused)?;
+  reach(app, caller, relation, Object::Category(source.category_name), &format!("source {id}")).await
+}
+
+async fn create_source(State(app): Shared, headers: HeaderMap, bytes: Bytes) -> Response {
   let mut new: NewSource = match body(&bytes) {
     Ok(s) => s,
     Err(r) => return bad(r),
   };
+  if let Err(answer) = category_reached(&app, &headers, EDITOR, &new.category_name).await {
+    return *answer;
+  }
   let Some(kind) = SourceKind::parse(&new.kind) else {
     let kinds: Vec<&str> = SourceKind::ALL.iter().map(|k| k.as_str()).collect();
     return bad(format!("{} is no source kind; the kinds are {}", new.kind, kinds.join(", ")));
@@ -351,18 +614,30 @@ async fn create_source(State(app): Shared, bytes: Bytes) -> Response {
   answered(app.store.add_source(&new, &address, new.limit.unwrap_or(30)), StatusCode::CREATED)
 }
 
-async fn get_source(State(app): Shared, Path(id): Path<String>) -> Response {
-  match number(&id, "source") {
-    Ok(id) => answered(app.store.source(id), StatusCode::OK),
-    Err(r) => bad(r),
+async fn get_source(State(app): Shared, headers: HeaderMap, Path(id): Path<String>) -> Response {
+  let id = match number(&id, "source") {
+    Ok(id) => id,
+    Err(r) => return bad(r),
+  };
+  if let Err(answer) = source_reached(&app, &headers, VIEWER, id).await {
+    return *answer;
   }
+  answered(app.store.source(id), StatusCode::OK)
 }
 
-async fn patch_source(State(app): Shared, Path(id): Path<String>, bytes: Bytes) -> Response {
+async fn patch_source(
+  State(app): Shared,
+  headers: HeaderMap,
+  Path(id): Path<String>,
+  bytes: Bytes,
+) -> Response {
   let (id, change) = match (number(&id, "source"), body::<SourceChange>(&bytes)) {
     (Ok(i), Ok(c)) => (i, c),
     (Err(r), _) | (_, Err(r)) => return bad(r),
   };
+  if let Err(answer) = source_reached(&app, &headers, EDITOR, id).await {
+    return *answer;
+  }
   if [change.every_minutes, change.limit].into_iter().flatten().any(|n| n < 1) {
     return bad("a source's numbers are 1 or more");
   }
@@ -410,11 +685,14 @@ fn page_fields(
   Ok((pattern, strategy))
 }
 
-async fn delete_source(State(app): Shared, Path(id): Path<String>) -> Response {
+async fn delete_source(State(app): Shared, headers: HeaderMap, Path(id): Path<String>) -> Response {
   let id = match number(&id, "source") {
     Ok(i) => i,
     Err(r) => return bad(r),
   };
+  if let Err(answer) = source_reached(&app, &headers, EDITOR, id).await {
+    return *answer;
+  }
   match app.store.remove_source(id) {
     Ok(()) => StatusCode::NO_CONTENT.into_response(),
     Err(refusal) => refused(refusal),
@@ -423,7 +701,7 @@ async fn delete_source(State(app): Shared, Path(id): Path<String>) -> Response {
 
 // queue
 
-async fn list_queue(State(app): Shared, Query(q): Queries) -> Response {
+async fn list_queue(State(app): Shared, headers: HeaderMap, Query(q): Queries) -> Response {
   let (after, limit) = match (query_number(&q, "after"), limit(&q)) {
     (Ok(a), Ok(l)) => (a, l),
     (Err(r), _) | (_, Err(r)) => return bad(r),
@@ -441,19 +719,39 @@ async fn list_queue(State(app): Shared, Query(q): Queries) -> Response {
       None => return bad(format!("{word} is no item state")),
     }
   }
-  listed(app.store.queue(q.get("categoryName").map(String::as_str), &states, after, limit))
+  let caller = match caller(&headers) {
+    Ok(c) => c,
+    Err(answer) => return *answer,
+  };
+  let category = q.get("categoryName").map(String::as_str);
+  viewed_page(
+    &app,
+    caller,
+    limit,
+    after,
+    |after| app.store.queue(category, &states, after, limit),
+    |item: &Item| item.id,
+    |item: &Item| Some(Object::Item(item.id)),
+  )
+  .await
 }
 
 async fn create_ask(State(app): Shared, headers: HeaderMap, bytes: Bytes) -> Response {
-  let (ask, owner) = match (body::<Ask>(&bytes), owner(&headers)) {
+  let (ask, owner) = match (body::<Ask>(&bytes), maker(&headers)) {
     (Ok(a), Ok(o)) => (a, o),
-    (Err(r), _) | (_, Err(r)) => return bad(r),
+    (Err(r), _) => return bad(r),
+    (_, Err(answer)) => return *answer,
   };
   let (name, address) = (ask.name.trim(), ask.address.trim());
   if name.is_empty() || address.is_empty() {
     return bad("an ask names the thing and its maker's address");
   }
-  let category = match app.store.category(ask.category_name.as_deref().unwrap_or("it")) {
+  let named = ask.category_name.as_deref().unwrap_or("it");
+  let what = format!("category {named}");
+  if let Err(answer) = reach(&app, Some(owner), VIEWER, Object::Category(named.to_owned()), &what).await {
+    return *answer;
+  }
+  let category = match app.store.category(named) {
     Ok(c) => c,
     Err(refusal) => return refused(refusal),
   };
@@ -466,40 +764,79 @@ async fn create_ask(State(app): Shared, headers: HeaderMap, bytes: Bytes) -> Res
   };
   let parent = match (ask.follows_item_id, ask.follows_document_id) {
     (None, None) => None,
-    (item, document) => match app.store.parent(item, document, owner) {
-      Ok(parent) if document.is_some() && item.is_some() && parent.document_id != document => {
-        return bad(format!(
-          "item {} filed no document {}",
-          item.unwrap_or_default(),
-          document.unwrap_or_default()
-        ));
-      }
+    (item, document) => match follows(&app, owner, item, document).await {
       Ok(parent) => Some(parent),
-      Err(refusal) => return refused(refusal),
+      Err(answer) => return *answer,
     },
   };
   let asked = Asked {
     because: ask.because.as_deref().map(str::trim).filter(|b| !b.is_empty()).map(str::to_owned),
     parent,
-    owner,
+    owner: Some(owner),
   };
   let made = app.store.ask_from(&category.name, &address_key(address), name, address, shape, &asked);
+  if let Ok(item) = &made {
+    relations::own(&app, Some(owner), &Object::Item(item.id)).await;
+  }
   app.places.wake();
   answered(made, StatusCode::CREATED)
 }
 
-async fn get_item(State(app): Shared, Path(id): Path<String>) -> Response {
-  match number(&id, "item") {
-    Ok(id) => answered(app.store.item(id), StatusCode::OK),
-    Err(r) => bad(r),
+/// The earlier work a follow-up names, where its asker views it: the item named, else the item or research
+/// run that filed the document named; a document neither filed is carried by its number alone.
+async fn follows(
+  app: &App,
+  owner: Owner,
+  item: Option<i64>,
+  document: Option<i64>,
+) -> Result<crate::store::Parent, Refused> {
+  if let Some(item) = item {
+    reach(app, Some(owner), VIEWER, Object::Item(item), &format!("item {item}")).await?;
   }
+  let (parent, filer) = app.store.parent(item, document).map_err(refused)?;
+  if let (Some(item), Some(document)) = (item, document)
+    && parent.document_id != Some(document)
+  {
+    return Err(bad(format!("item {item} filed no document {document}")).into());
+  }
+  if let (None, Some(filer), Some(document)) = (item, filer, document) {
+    reach(app, Some(owner), VIEWER, filer, &format!("document {document}")).await?;
+  }
+  Ok(parent)
 }
 
-async fn patch_item(State(app): Shared, Path(id): Path<String>, bytes: Bytes) -> Response {
+async fn get_item(State(app): Shared, headers: HeaderMap, Path(id): Path<String>) -> Response {
+  let id = match number(&id, "item") {
+    Ok(id) => id,
+    Err(r) => return bad(r),
+  };
+  let caller = match caller(&headers) {
+    Ok(c) => c,
+    Err(answer) => return *answer,
+  };
+  if let Err(answer) = reach(&app, caller, VIEWER, Object::Item(id), &format!("item {id}")).await {
+    return *answer;
+  }
+  answered(app.store.item(id), StatusCode::OK)
+}
+
+async fn patch_item(
+  State(app): Shared,
+  headers: HeaderMap,
+  Path(id): Path<String>,
+  bytes: Bytes,
+) -> Response {
   let (id, change) = match (number(&id, "item"), body::<ItemChange>(&bytes)) {
     (Ok(i), Ok(c)) => (i, c),
     (Err(r), _) | (_, Err(r)) => return bad(r),
   };
+  let caller = match caller(&headers) {
+    Ok(c) => c,
+    Err(answer) => return *answer,
+  };
+  if let Err(answer) = reach(&app, caller, EDITOR, Object::Item(id), &format!("item {id}")).await {
+    return *answer;
+  }
   let answer = match (change.state, change.front) {
     (Some(ItemState::Dismissed), None) => answered(app.store.dismiss(id), StatusCode::OK),
     (Some(ItemState::Taken), None) => match change.job_item_id {
@@ -522,44 +859,107 @@ async fn patch_item(State(app): Shared, Path(id): Path<String>, bytes: Bytes) ->
 
 // runs
 
-async fn list_runs(State(app): Shared, Query(q): Queries) -> Response {
+async fn list_runs(State(app): Shared, headers: HeaderMap, Query(q): Queries) -> Response {
   let (item, before, limit) = match (query_number(&q, "itemId"), query_number(&q, "before"), limit(&q)) {
     (Ok(i), Ok(b), Ok(l)) => (i, b, l),
     (Err(r), _, _) | (_, Err(r), _) | (_, _, Err(r)) => return bad(r),
   };
-  listed(app.store.runs(item, q.get("categoryName").map(String::as_str), before, limit))
+  let caller = match caller(&headers) {
+    Ok(c) => c,
+    Err(answer) => return *answer,
+  };
+  let category = q.get("categoryName").map(String::as_str);
+  viewed_page(
+    &app,
+    caller,
+    limit,
+    before,
+    |before| app.store.runs(item, category, before, limit),
+    |run: &Run| run.id,
+    |run: &Run| Some(Object::Item(run.item_id)),
+  )
+  .await
 }
 
-async fn get_run(State(app): Shared, Path(id): Path<String>) -> Response {
-  match number(&id, "run") {
-    Ok(id) => answered(app.store.run(id), StatusCode::OK),
-    Err(r) => bad(r),
+async fn get_run(State(app): Shared, headers: HeaderMap, Path(id): Path<String>) -> Response {
+  let id = match number(&id, "run") {
+    Ok(id) => id,
+    Err(r) => return bad(r),
+  };
+  let (caller, run) = match (caller(&headers), app.store.run(id)) {
+    (Ok(c), Ok(run)) => (c, run),
+    (Err(answer), _) => return *answer,
+    (_, Err(refusal)) => return refused(refusal),
+  };
+  if let Err(answer) = reach(&app, caller, VIEWER, Object::Item(run.item_id), &format!("run {id}")).await {
+    return *answer;
   }
+  Json(run).into_response()
 }
 
 // stack
 
-async fn list_stack(State(app): Shared) -> Response {
-  listed(app.store.stack().map(|items| Page { items, more: false }))
+async fn list_stack(State(app): Shared, headers: HeaderMap) -> Response {
+  let (caller, all) = match (caller(&headers), app.store.stack()) {
+    (Ok(c), Ok(all)) => (c, all),
+    (Err(answer), _) => return *answer,
+    (_, Err(why)) => return failed(why),
+  };
+  match viewed(&app, caller, all, |row: &StackRow| Some(Object::Stack(row.id))).await {
+    Ok(items) => Json(Page { items, more: false }).into_response(),
+    Err(answer) => *answer,
+  }
 }
 
-async fn create_stack_row(State(app): Shared, bytes: Bytes) -> Response {
-  let row: NewStackRow = match body(&bytes) {
-    Ok(r) => r,
-    Err(r) => return bad(r),
+async fn create_stack_row(State(app): Shared, headers: HeaderMap, bytes: Bytes) -> Response {
+  let (row, owner) = match (body::<NewStackRow>(&bytes), maker(&headers)) {
+    (Ok(r), Ok(o)) => (r, o),
+    (Err(r), _) => return bad(r),
+    (_, Err(answer)) => return *answer,
   };
   let named = |v: &Option<String>| v.as_deref().is_some_and(|v| !v.trim().is_empty());
   if row.component.trim().is_empty() || !(named(&row.place) || named(&row.repository)) {
     return bad("a stack row names its component and a place or a repository");
   }
-  answered(app.store.add_stack_row(&row), StatusCode::CREATED)
+  let added = match app.store.add_stack_row(&row, owner) {
+    Ok(added) => added,
+    Err(refusal) => return refused(refusal),
+  };
+  let object = Object::Stack(added.id);
+  if let Err(why) = relations::give(&app, owner, &object).await {
+    // A row its owner cannot reach is not kept.
+    if let Err(refusal) = app.store.remove_stack_row(added.id) {
+      eprintln!("bmo-research: stack row {} was not taken back: {refusal:?}", added.id);
+    }
+    return unchecked(format!("the account service did not write the stack row's owner: {why}"));
+  }
+  if let Err(why) = app.store.mark_related(&object) {
+    eprintln!("bmo-research: the store: {why}");
+  }
+  (StatusCode::CREATED, Json(added)).into_response()
 }
 
-async fn delete_stack_row(State(app): Shared, Path(id): Path<String>) -> Response {
+async fn delete_stack_row(State(app): Shared, headers: HeaderMap, Path(id): Path<String>) -> Response {
   let id = match number(&id, "stack row") {
     Ok(i) => i,
     Err(r) => return bad(r),
   };
+  let caller = match caller(&headers) {
+    Ok(c) => c,
+    Err(answer) => return *answer,
+  };
+  if let Err(answer) = reach(&app, caller, EDITOR, Object::Stack(id), &format!("stack row {id}")).await {
+    return *answer;
+  }
+  match app.store.stack_owner(id) {
+    Ok(Some(owner)) => {
+      if let Err(why) = relations::take_back(&app, owner, &Object::Stack(id)).await {
+        return unchecked(format!("the account service did not remove the stack row's owner: {why}"));
+      }
+    }
+    Ok(None) => {}
+    Err(refusal) => return refused(refusal),
+  }
   match app.store.remove_stack_row(id) {
     Ok(()) => StatusCode::NO_CONTENT.into_response(),
     Err(refusal) => refused(refusal),
@@ -568,27 +968,42 @@ async fn delete_stack_row(State(app): Shared, Path(id): Path<String>) -> Respons
 
 // facts
 
-async fn list_facts(State(app): Shared, Query(q): Queries) -> Response {
+async fn list_facts(State(app): Shared, headers: HeaderMap, Query(q): Queries) -> Response {
   let (before, limit) = match (query_number(&q, "before"), limit(&q)) {
     (Ok(b), Ok(l)) => (b, l),
     (Err(r), _) | (_, Err(r)) => return bad(r),
   };
-  listed(app.store.facts(q.get("name").map(String::as_str), before, limit))
+  let caller = match caller(&headers) {
+    Ok(c) => c,
+    Err(answer) => return *answer,
+  };
+  let name = q.get("name").map(String::as_str);
+  viewed_page(
+    &app,
+    caller,
+    limit,
+    before,
+    |before| app.store.facts(name, before, limit),
+    |fact: &Fact| fact.id,
+    |fact: &Fact| fact.run_id.map(Object::Run),
+  )
+  .await
 }
 
 // research runs
 
 async fn create_research_run(State(app): Shared, headers: HeaderMap, bytes: Bytes) -> Response {
-  let (ask, owner) = match (body::<ResearchRunAsk>(&bytes), owner(&headers)) {
+  let (ask, owner) = match (body::<ResearchRunAsk>(&bytes), maker(&headers)) {
     (Ok(a), Ok(o)) => (a, o),
-    (Err(r), _) | (_, Err(r)) => return bad(r),
+    (Err(r), _) => return bad(r),
+    (_, Err(answer)) => return *answer,
   };
   let filing = if ask.key == crate::references::KEY {
     crate::runner::Filing::References
   } else {
     crate::runner::Filing::Room
   };
-  match crate::runner::launch(app, ask, filing, owner).await {
+  match crate::runner::launch(app, ask, filing, Some(owner)).await {
     Ok(run) => (StatusCode::ACCEPTED, Json(run)).into_response(),
     Err(Launch::Ask(why)) => bad(why),
     Err(Launch::Unavailable(why)) => failure(StatusCode::SERVICE_UNAVAILABLE, "unavailable", why),
@@ -597,17 +1012,25 @@ async fn create_research_run(State(app): Shared, headers: HeaderMap, bytes: Byte
   }
 }
 
-async fn get_research_run(State(app): Shared, Path(id): Path<String>) -> Response {
-  match number(&id, "research run") {
+/// The research run the caller views, or the answer refusing the call.
+async fn research_run_reached(app: &App, headers: &HeaderMap, id: &str) -> Result<i64, Refused> {
+  let id = number(id, "research run").map_err(bad)?;
+  let caller = caller(headers)?;
+  reach(app, caller, VIEWER, Object::Run(id), &format!("research run {id}")).await?;
+  Ok(id)
+}
+
+async fn get_research_run(State(app): Shared, headers: HeaderMap, Path(id): Path<String>) -> Response {
+  match research_run_reached(&app, &headers, &id).await {
     Ok(id) => answered(app.store.research_run(id).map(|row| row.view()), StatusCode::OK),
-    Err(r) => bad(r),
+    Err(answer) => *answer,
   }
 }
 
-async fn get_research_log(State(app): Shared, Path(id): Path<String>) -> Response {
-  let id = match number(&id, "research run") {
-    Ok(i) => i,
-    Err(r) => return bad(r),
+async fn get_research_log(State(app): Shared, headers: HeaderMap, Path(id): Path<String>) -> Response {
+  let id = match research_run_reached(&app, &headers, &id).await {
+    Ok(id) => id,
+    Err(answer) => return *answer,
   };
   if let Err(refusal) = app.store.research_run(id) {
     return refused(refusal);
@@ -633,18 +1056,30 @@ async fn create_branch(State(app): Shared, bytes: Bytes) -> Response {
 
 // research settings
 
-async fn get_research_settings(State(app): Shared) -> Response {
+/// Whether the caller holds `relation` on the research settings, or the answer refusing the call.
+async fn settings_reached(app: &App, headers: &HeaderMap, relation: &'static str) -> Result<(), Refused> {
+  let caller = caller(headers)?;
+  reach(app, caller, relation, Object::Settings, "research settings this caller views").await
+}
+
+async fn get_research_settings(State(app): Shared, headers: HeaderMap) -> Response {
+  if let Err(answer) = settings_reached(&app, &headers, VIEWER).await {
+    return *answer;
+  }
   match crate::runner::held(&app) {
     Ok((held, set)) => Json(crate::runner::view(&app, &held, set).await).into_response(),
     Err(why) => failed(why),
   }
 }
 
-async fn put_research_settings(State(app): Shared, bytes: Bytes) -> Response {
+async fn put_research_settings(State(app): Shared, headers: HeaderMap, bytes: Bytes) -> Response {
   let change: ResearchSettingsChange = match body(&bytes) {
     Ok(c) => c,
     Err(r) => return bad(r),
   };
+  if let Err(answer) = settings_reached(&app, &headers, EDITOR).await {
+    return *answer;
+  }
   let held = match crate::runner::held(&app) {
     Ok((held, _)) => held,
     Err(why) => return failed(why),

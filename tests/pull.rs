@@ -126,6 +126,7 @@ async fn two_tries_run_two_items_the_third_waits_until_one_of_them_ends() {
   let state: Value = reqwest::Client::new()
     .get(format!("{base}/state"))
     .bearer_auth("test-token")
+    .header("Owner-Key", support::ACCOUNT.to_string())
     .send()
     .await
     .unwrap()
@@ -204,7 +205,7 @@ async fn a_stopped_category_s_items_are_taken_by_no_try_until_it_runs_again() {
   file_all(&ground, 1..=2);
   let stopped = ask(&ground, "security", "a", Shape::Advisory);
   let running = ask(&ground, "it", "b", Shape::Investigation);
-  ground.app.store.set_running(Some("security"), Running::Stopped).unwrap();
+  ground.app.store.set_running(&["security".into()], Running::Stopped).unwrap();
 
   let started = tick(&ground.app).await;
   assert_eq!(started.len(), 1, "a try for the running category's item alone");
@@ -215,7 +216,7 @@ async fn a_stopped_category_s_items_are_taken_by_no_try_until_it_runs_again() {
   let waiting = ground.app.store.item(stopped).unwrap();
   assert_eq!((waiting.state, waiting.tries), (ItemState::Waiting, 0), "no try took it");
 
-  ground.app.store.set_running(Some("security"), Running::Running).unwrap();
+  ground.app.store.set_running(&["security".into()], Running::Running).unwrap();
   for handle in tick(&ground.app).await {
     handle.await.unwrap();
   }
@@ -231,6 +232,7 @@ async fn no_cap_is_answered_or_described_anywhere() {
     let body: String = client
       .get(format!("{base}{path}"))
       .bearer_auth("test-token")
+      .header("Owner-Key", support::ACCOUNT.to_string())
       .send()
       .await
       .unwrap()

@@ -1,7 +1,7 @@
 //! What the tests share: a scratch data root, the daemon's app over it, and stand-ins for agency (its role
 //! slots, its role sessions and their turns), the artifact service, the receiver, the voice unit, the
-//! arbiter's master and its demands, the job service's items, the tool host on its Unix socket and the
-//! sources, each keeping every request it was asked.
+//! arbiter's master and its demands, the job service's items, the account service's relation store, the
+//! tool host on its Unix socket and the sources, each keeping every request it was asked.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
@@ -54,8 +54,14 @@ impl Named {
   }
 }
 
-/// The account the stand-in receiver names the platform administrator.
-pub const ADMINISTRATOR: i64 = 41;
+/// The account the ground's seed categories and research settings are settled to, which the tests' clients
+/// call as.
+pub const ACCOUNT: i64 = 41;
+
+/// The account the ground's owner is, as the clients and the daemon name it.
+pub fn account() -> bmo_research_client::Owner {
+  bmo_research_client::Owner::Account(ACCOUNT)
+}
 
 /// A run's result as the stand-in agency's turns write it, and the document the archive files it as: its id,
 /// its head and the text the archive answers for it.
@@ -171,9 +177,12 @@ pub struct World {
   pub shares: Vec<(i64, String)>,
   /// The names the archive already holds.
   pub archived: Vec<String>,
-  pub owner_room: i64,
-  /// The account the receiver names the platform administrator; none answers 409 `no-administrator`.
-  pub administrator: Option<i64>,
+  /// The room the receiver names as every account's private room.
+  pub private_room: i64,
+  /// The relations the stand-in account service holds: subject, relation and object.
+  pub relations: BTreeSet<(String, String, String)>,
+  /// While set, the account service answers every call 503.
+  pub accounts_down: bool,
   pub shares_made: i64,
   /// The statuses the next translation asks are answered with; 200 once these run out.
   pub translation_answers: VecDeque<u16>,
@@ -306,8 +315,7 @@ pub type Shared = Arc<Mutex<World>>;
 
 pub fn world() -> Shared {
   Arc::new(Mutex::new(World {
-    owner_room: 7,
-    administrator: Some(ADMINISTRATOR),
+    private_room: 7,
     role_cap: 1,
     next_document: 900,
     next_demand: 4000,
@@ -1465,10 +1473,10 @@ pub fn artifact(world: Shared) -> Router {
     .with_state(world)
 }
 
-async fn receiver_owner(State(w): State<Shared>, method: Method, uri: Uri, body: Bytes) -> Response {
+async fn receiver_private_room(State(w): State<Shared>, method: Method, uri: Uri, body: Bytes) -> Response {
   keep(&w, "receiver", &method, &uri, &body);
-  let room = w.lock().unwrap().owner_room;
-  axum::Json(json!({"senderId": 1, "room": room})).into_response()
+  let room = w.lock().unwrap().private_room;
+  axum::Json(json!({"room": room})).into_response()
 }
 
 async fn receiver_instruction(State(w): State<Shared>, method: Method, uri: Uri, body: Bytes) -> Response {
@@ -1480,24 +1488,9 @@ async fn receiver_instruction(State(w): State<Shared>, method: Method, uri: Uri,
   (StatusCode::CREATED, axum::Json(json!({"id": n}))).into_response()
 }
 
-async fn receiver_acting(State(w): State<Shared>, method: Method, uri: Uri, body: Bytes) -> Response {
-  keep(&w, "receiver", &method, &uri, &body);
-  match w.lock().unwrap().administrator {
-    Some(account) => {
-      axum::Json(json!({"supervisor": null, "account": account, "administrator": true})).into_response()
-    }
-    None => (
-      StatusCode::CONFLICT,
-      axum::Json(json!({"code": "no-administrator", "error": "the web unit names no administrator"})),
-    )
-      .into_response(),
-  }
-}
-
 pub fn receiver(world: Shared) -> Router {
   Router::new()
-    .route("/owner", get(receiver_owner))
-    .route("/acting-account", get(receiver_acting))
+    .route("/accounts/{account}/private-room", get(receiver_private_room))
     .route("/instructions", post(receiver_instruction))
     .with_state(world)
 }
@@ -1732,6 +1725,81 @@ async fn calendar_events(State(w): State<Shared>, method: Method, uri: Uri, body
       .into_response();
   }
   (StatusCode::CREATED, axum::Json(event)).into_response()
+}
+
+/// Whether a held relation grants the one asked, as the account service's store reads them: owning is
+/// editing, and editing is viewing.
+fn grants(held: &str, asked: &str) -> bool {
+  let rank = |relation: &str| match relation {
+    "owner" => 3,
+    "editor" => 2,
+    "viewer" => 1,
+    _ => 0,
+  };
+  held == asked || (rank(asked) > 0 && rank(held) >= rank(asked))
+}
+
+fn relation_of(tuple: &Value) -> (String, String, String) {
+  let field = |name: &str| tuple[name].as_str().unwrap_or_default().to_owned();
+  (field("subject"), field("relation"), field("object"))
+}
+
+impl World {
+  /// Whether `subject` holds `relation` on `object`.
+  pub fn holds(&self, subject: &str, relation: &str, object: &str) -> bool {
+    self
+      .relations
+      .iter()
+      .any(|(s, held, o)| s == subject && o == object && grants(held, relation))
+  }
+
+  /// The relation written, as the account service writes one.
+  pub fn relate(&mut self, subject: &str, relation: &str, object: &str) {
+    self.relations.insert((subject.to_owned(), relation.to_owned(), object.to_owned()));
+  }
+}
+
+async fn accounts_relations(State(w): State<Shared>, method: Method, uri: Uri, body: Bytes) -> Response {
+  keep(&w, "accounts", &method, &uri, &body);
+  let mut world = w.lock().unwrap();
+  if world.accounts_down {
+    return (
+      StatusCode::SERVICE_UNAVAILABLE,
+      axum::Json(json!({"code": "unavailable", "error": "down"})),
+    )
+      .into_response();
+  }
+  let asked: Value = serde_json::from_slice(&body).unwrap_or_default();
+  if uri.path() == "/relations/checks" {
+    let allowed: Vec<bool> = asked["checks"]
+      .as_array()
+      .map(|all| {
+        all
+          .iter()
+          .map(|tuple| {
+            let (subject, relation, object) = relation_of(tuple);
+            world.holds(&subject, &relation, &object)
+          })
+          .collect()
+      })
+      .unwrap_or_default();
+    return axum::Json(json!({ "allowed": allowed })).into_response();
+  }
+  let tuple = relation_of(&asked);
+  if method == Method::PUT {
+    world.relations.insert(tuple);
+  } else {
+    world.relations.remove(&tuple);
+  }
+  axum::Json(json!({})).into_response()
+}
+
+/// A stand-in for the account service's relation store.
+pub fn accounts(world: Shared) -> Router {
+  Router::new()
+    .route("/relations", axum::routing::put(accounts_relations).delete(accounts_relations))
+    .route("/relations/checks", post(accounts_relations))
+    .with_state(world)
 }
 
 /// A stand-in for the calendar unit: the events written to a realm.
@@ -1998,12 +2066,24 @@ impl Ground {
   }
 }
 
+/// Each seed category holding no recipient given its owner's private room, as `bmo-research own` gives it.
+pub async fn first_recipients(app: &App) {
+  for category in app.store.bare_categories_of(account()).unwrap() {
+    research_server::dive::first_recipient(app, &category, account()).await;
+  }
+}
+
+/// The names of every category the store keeps.
+pub fn category_names(store: &Store) -> Vec<String> {
+  store.categories().unwrap().into_iter().map(|category| category.name).collect()
+}
+
 /// A running run allowed `branches`.
 pub fn running(ground: &Ground, branches: i64) -> i64 {
   let store = &ground.app.store;
   let run = store
     .open_research_run(&research_server::store::NewResearchRun {
-      owner: None,
+      owner: Some(account()),
       key: "search:thorough",
       line: "search",
       query: "Q",
@@ -2020,12 +2100,33 @@ pub fn running(ground: &Ground, branches: i64) -> i64 {
   let record = json!({"run": run, "source": "search", "role": "voyager", "branches": branches, "pages": 8, "branchPages": 4, "branchesAt": "http://x", "branchesToken": "t"});
   store.keep_research_road(run, "registered", "flash-next", &record).unwrap();
   store.research_running(run).unwrap();
+  ground
+    .world
+    .lock()
+    .unwrap()
+    .relate(&format!("user:{ACCOUNT}"), "owner", &format!("research/run:{run}"));
   run
 }
 
 /// The stand-ins served, their addresses and tokens written into the data root's `env/` files the way each
 /// unit keeps them, and the daemon's app over a fresh store.
 pub async fn ground(change: impl FnOnce(&mut Settings)) -> Ground {
+  let ground = unowned(change).await;
+  // The seed categories and the research settings settled to the ground's account, as `bmo-research own`
+  // settles a deployment's.
+  ground.app.store.settle(account(), &[]).unwrap();
+  ground
+    .world
+    .lock()
+    .unwrap()
+    .relate(&format!("user:{ACCOUNT}"), "owner", "research/settings:research");
+  research_server::relations::write_owed(&ground.app).await;
+  ground
+}
+
+/// The ground with nothing settled: the seed categories name no owner, as a store made before owners were
+/// kept does.
+pub async fn unowned(change: impl FnOnce(&mut Settings)) -> Ground {
   let world = world();
   let agency = serve_agency(world.clone()).await;
   let artifact = serve(artifact(world.clone())).await;
@@ -2034,6 +2135,7 @@ pub async fn ground(change: impl FnOnce(&mut Settings)) -> Ground {
   let voice = serve(voice(world.clone())).await;
   let job = serve(job(world.clone())).await;
   let calendar = serve(calendar(world.clone())).await;
+  let accounts = serve(accounts(world.clone())).await;
   let sources = serve(sources(world.clone())).await;
   let root = scratch();
   let port = agency.rsplit(':').next().unwrap();
@@ -2068,6 +2170,14 @@ pub async fn ground(change: impl FnOnce(&mut Settings)) -> Ground {
     format!(
       "[server]\nlisten = \"{}\"\ntoken = \"calendar-test\"\ndata_root = \"unused\"\n\n[console]\ntoken = \"console-test\"\n",
       calendar.trim_start_matches("http://")
+    ),
+  )
+  .unwrap();
+  std::fs::write(
+    root.join("env/web.toml"),
+    format!(
+      "[server]\nlisten = \"{}\"\ntoken = \"web-test\"\n",
+      accounts.trim_start_matches("http://")
     ),
   )
   .unwrap();

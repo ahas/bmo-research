@@ -35,6 +35,7 @@ pub struct Settings {
   pub artifact: Artifact,
   pub voice: Voice,
   pub calendar: Calendar,
+  pub accounts: Accounts,
   pub job: Job,
   pub gate: Gate,
   pub stack: Stack,
@@ -67,6 +68,7 @@ impl Default for Settings {
       artifact: Artifact::default(),
       voice: Voice::default(),
       calendar: Calendar::default(),
+      accounts: Accounts::default(),
       job: Job::default(),
       gate: Gate::default(),
       stack: Stack::default(),
@@ -371,6 +373,22 @@ impl Default for Calendar {
   fn default() -> Self {
     Calendar {
       settings: "calendar.toml".into(),
+    }
+  }
+}
+
+/// The account service, whose relation store decides who reaches what this unit keeps: its own settings
+/// file, which names where it listens and its token.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Accounts {
+  pub settings: String,
+}
+
+impl Default for Accounts {
+  fn default() -> Self {
+    Accounts {
+      settings: "web.toml".into(),
     }
   }
 }

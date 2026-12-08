@@ -82,7 +82,8 @@ the owner, never a file of this repository. A file that does not stand holds no 
 | Key | Meaning |
 |---|---|
 | `person` | A list of tables, one a person who keeps rules of their own |
-| `person.names` | The names an asker is matched by, as said and case aside: the words a room knows the person by, and `the owner` for the owner, whom an ask naming nobody stands for |
+| `person.names` | The names an asker who is named is matched by, as said and case aside: the words a room knows the person by |
+| `person.accounts` | The account ids an asker naming no name is matched by: the account the session record's `account` names |
 | `person.rules` | A table: each key a skill's name, such as `bmo-research-restaurants`, each value the person's own rule for that skill's kind, opening with the name the result's `RULE:` line gives it |
 
 ## The research settings' defaults: `[research_settings]`
@@ -141,6 +142,7 @@ Every peer's address and token are read from the files that peer already keeps u
 | `[artifact] token` | `artifact.token` | The file whose text is the artifact service's token |
 | `[voice] settings` | `voice.toml` | The voice unit's own settings file, whose `address` is where it answers and whose `token_file` names the file under `env/` holding its token |
 | `[gate] settings` | `gate.toml` | The gate's own settings file, whose `address` is where it answers and whose `token_file` names the file under `env/` holding its token; its translator puts a text a model is handed into English (`docs/api.md`, 「Calls this unit makes」) |
+| `[accounts] settings` | `web.toml` | The account service's own settings file, whose `[server] listen` is where it answers and whose `[server] token` is its token; it keeps the relation tuples every route's reach is judged by (`docs/design.md`, 「Who reaches what」) |
 | `[calendar] settings` | `calendar.toml` | The calendar unit's own settings file, whose `[server] listen` is where it answers and whose `[server] token` is its token |
 | `[job] settings` | `bmo-job.toml` | The job service's own settings file, whose `[server] listen` is where it answers (on the loopback where it listens on every address) and whose `[server] token_file` names the file holding its token, under `env/` where the name is not absolute |
 | `[job] queue` | `todo` | The job queue a stuck item's repair is filed in (`docs/api.md`, 「The repair」) |
