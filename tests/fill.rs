@@ -1,6 +1,7 @@
 //! What a search's result left unfilled, and what a fill's answer changed on it (docs/runner.md, 「The fill」):
-//! the cells read `unchecked`, the product rows naming no page and the products with no picture of their own,
-//! read off product results alone, and the answer read against the list it was asked.
+//! the sections showing no picture and saying nowhere where one was looked for, and in a product result the
+//! cells read `unchecked`, the product rows naming no page and the products with no picture of their own; and
+//! the answer read against the list it was asked.
 
 use research_server::fill::{Gap, Pictures, Reading, Short};
 
@@ -17,7 +18,7 @@ fn unchecked(head: &str, product: &str) -> Gap {
     _ => panic!("{} is no column of the table under test", head),
   };
   Gap {
-    product: product.to_owned(),
+    subject: product.to_owned(),
     short: Short::Unchecked {
       head: head.to_owned(),
       at,
@@ -27,22 +28,29 @@ fn unchecked(head: &str, product: &str) -> Gap {
 
 fn no_page(product: &str) -> Gap {
   Gap {
-    product: product.to_owned(),
+    subject: product.to_owned(),
     short: Short::NoPage,
   }
 }
 
 fn no_picture(product: &str) -> Gap {
   Gap {
-    product: product.to_owned(),
+    subject: product.to_owned(),
     short: Short::NoPicture { reasoned: false },
   }
 }
 
 fn reason_only(product: &str) -> Gap {
   Gap {
-    product: product.to_owned(),
+    subject: product.to_owned(),
     short: Short::NoPicture { reasoned: true },
+  }
+}
+
+fn unshown(section: &str) -> Gap {
+  Gap {
+    subject: section.to_owned(),
+    short: Short::Unshown,
   }
 }
 
@@ -58,6 +66,7 @@ fn a_product_result_names_each_unchecked_cell_each_row_without_its_page_and_each
   assert_eq!(
     said(&result),
     [
+      "the section \"Compared\" shows no picture and says nowhere where one was looked for".to_owned(),
       "Latency of \"Speaker A\" is unchecked".to_owned(),
       "the row \"Receiver B\" names no page it is sold on".to_owned(),
       "Price of \"Receiver B\" is unchecked".to_owned(),
@@ -249,7 +258,7 @@ fn an_answer_that_links_the_row_it_was_asked_about_stands_though_it_bring_in_a_f
     judged.added
   );
   assert!(
-    !judged.added.iter().any(|gap| gap.is_picture() && gap.product == "Speaker A"),
+    !judged.added.iter().any(|gap| gap.is_picture() && gap.subject == "Speaker A"),
     "the picture it wrote for Speaker A is kept, so nothing stands against it: {:?}",
     judged.added
   );
@@ -289,4 +298,57 @@ fn an_answer_that_lost_every_product_entry_is_no_result() {
 
   assert!(!reading.holds_entries());
   assert!(reading.gaps().is_empty());
+}
+
+#[test]
+fn a_section_is_shown_by_a_kept_picture_or_a_reason_inside_it_and_by_nothing_else() {
+  let result = "TITLE: Codecs\n\nVERDICT:\nOpus wins.\n\nSECTION: Pictured\nThe encoder.\nIMAGE: \
+                https://codec.example/chart.png :: the bitrate chart\nSOURCE [1]: https://codec.example/a :: the \
+                chart page\n\nSECTION: Reasoned\nThe licence.\nPICTURES: none :: the licence page and the \
+                maker's page carry text alone\n\nSECTION: Unsourced\nIMAGE: https://codec.example/b.png :: a \
+                screen\n\nSECTION: Bare\nPICTURES: none\n\nSECTION: Plain\nThe history.\n\nUNCONFIRMED:\n1. \
+                Nothing.\nIMAGE: https://codec.example/c.png :: after the sections\nSOURCE [2]: \
+                https://codec.example/c :: a page\n";
+  let read = Reading::read(result);
+
+  assert!(read.holds_sections() && !read.holds_entries());
+  assert_eq!(read.section_count(), 5);
+  assert_eq!(
+    read.gaps().to_vec(),
+    [unshown("Unsourced"), unshown("Bare"), unshown("Plain")],
+    "a picture the document leaves out, a PICTURES line naming no place and a picture after the section's \
+     close show nothing"
+  );
+  assert_eq!(read.unshown_sections(), ["Unsourced", "Bare", "Plain"]);
+}
+
+#[test]
+fn a_section_holding_product_entries_is_shown_by_a_picture_in_them() {
+  let result = "SECTION: Candidates\nTwo speakers.\n===ITEM===\nNAME: Speaker A\nIMAGE: \
+                https://shop.example/a.jpg :: the front\nSOURCE [1]: https://shop.example/a :: the listing\n\
+                ===ITEM===\nNAME: Amp B\nAn amp.\n";
+
+  assert_eq!(Reading::read(result).gaps().to_vec(), [no_picture("Amp B")]);
+}
+
+#[test]
+fn a_section_the_fill_showed_is_filled_and_one_it_dropped_is_left_out() {
+  let asked =
+    Reading::read("SECTION: History\nOld.\n\nSECTION: Licence\nFree.\n\nSECTION: Market\nSmall.\n")
+      .gaps()
+      .to_vec();
+  assert_eq!(asked, [unshown("History"), unshown("Licence"), unshown("Market")]);
+
+  let answer = "SECTION: History\nOld.\nIMAGE: https://codec.example/h.jpg :: the first release\nSOURCE [1]: \
+                https://codec.example/h :: the history page\n\nSECTION: Licence\nFree.\n";
+  let judged = Reading::read(answer).judged(&asked);
+
+  assert_eq!(judged.filled, [unshown("History")]);
+  assert_eq!(judged.unfilled, [unshown("Licence")]);
+  assert_eq!(judged.left_out, [unshown("Market")]);
+  assert!(judged.improved());
+  assert_eq!(
+    unshown("History").says(),
+    "the section \"History\" shows no picture and says nowhere where one was looked for"
+  );
 }

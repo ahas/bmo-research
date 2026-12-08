@@ -252,8 +252,12 @@ link, because those are what the runner, and nothing else, gives a run.
 ## The fill
 
 - **A search's result is checked by the runner, not only asked for,** once its rounds are done and before it
-  is held to its shape (「What a result holds」): a result that carries product entries (`===ITEM===`) is read
-  for what it left unfilled —
+  is held to its shape (「What a result holds」): every result is read for its sections, and one that carries
+  product entries (`===ITEM===`) for its products as well, for what it left unfilled —
+  - every section, from its `SECTION:` line to the next section, the verdict, the unconfirmed part or the
+    narration, entries within it included, that shows no picture the document keeps and holds no
+    `PICTURES: none :: <where it was looked for>` line. For a section that reason fills the gap, since what a
+    section is about may have nothing worth showing; a `PICTURES:` line naming no reason fills nothing;
   - every cell of its tables that reads `unchecked`, named by its row's first cell and its column's head;
   - every row of its tables whose first cell names no page, a markdown link to the product's own page;
   - every product it carries, by its table row or the `NAME:` of its entry, that has no picture of its own,
@@ -275,19 +279,22 @@ link, because those are what the runner, and nothing else, gives a run.
   is held to the result's shape at the same time and may change the products it carries. The turn's text is
   read again the same way, and a gap of the list still stands where the answer carries the same product row
   (one whose name the other's name contains) with that cell reading `unchecked` again, or naming no page
-  still, or where a product it was asked to show keeps no picture the document keeps, whatever reason it states. Of
+  still, or where a product it was asked to show keeps no picture the document keeps, whatever reason it states,
+  or a section of the same name still shows nothing and gives no reason. Of
   what it was asked: what no longer stands is *filled*; what stands is *unfilled*; a gap whose product the
-  answer carries no more, neither the row of its table nor, for a picture, the entry of it, is *left out*,
+  answer carries no more, neither the row of its table nor, for a picture, the entry of it, nor the section of
+  that name, is *left out*,
   which counts for nothing filled, as leaving a product out is not filling what was asked of it. What the
   answer leaves that it was never asked about is said beside it and bars nothing, so a fill that brings in a
   further candidate and marks its unconfirmed cells
   honestly is not thrown away for it. The answer stands while it fills at least one of what it was asked, and
   the fill is asked again, of what that answer itself leaves, at most `rounds` times. A fill that fills
-  nothing of what it was asked, that leaves no product entries at all, or that does not answer stands down,
+  nothing of what it was asked, that loses every product entry or every section the result carried, or that
+  does not answer stands down,
   and the answer before it is the result.
 - **The run's log names what was found unfilled and what stayed** under `fill`, each round saying how many of
-  what it was asked the answer filled, how many of the product pictures it was asked for it filled and how
-  many products it left without one, what stays unfilled, what products it left out and what it leaves that it
+  what it was asked the answer filled, how many of the sections and of the product pictures it was asked for it
+  filled and how many products it left without one, what stays unfilled, what products it left out and what it leaves that it
   was not asked about, so a result filed with a cell still `unchecked` says it was asked for and why it could
   not be had. What the last note lists is what the result that was filed itself leaves.
 - **The fill's last word counts the products of the result that stands as to being seen:** how many carry a
@@ -348,14 +355,14 @@ link, because those are what the runner, and nothing else, gives a run.
     in closes with a `SOURCE` line — the source entry it belongs to — and left out entirely where no source
     entry names it. Each is fetched through the tool host's `explorer/fetch_raster` under the run's pacing
     name, which checks the address and every redirect and answers the picture in its own type; at most
-    twelve, each fetch waited on until explorer answers or its connection breaks. A picture answered is
+    thirty-two, each fetch waited on until explorer answers or its connection breaks. A picture answered is
     attached beside the document as `picture-<n>.<ext>` (`POST /documents/{id}/attachments`, its type
     explorer's), and a room's document's body names it as it is filed; a picture the archive refuses is
     drawn from its address and the body set again with `PATCH /documents/{id}`. A picture not answered is
     drawn from its address. Its caption is the result's caption and the source entry's title,
     so a reader sees what the picture shows and where it came from.
-  - **its word on a picture that could not be had:** an entry's `PICTURES:` line stands as a line of the
-    entry itself, the state it gives and the reason after it written in the question's language, under the
+  - **its word on a picture that could not be had:** an entry's or a section's `PICTURES:` line stands as a
+    line of that entry or section itself, the state it gives and the reason after it written in the question's language, under the
     pictures label of `prompts/search/document.toml` (「The fill」 reads it as the entry's answer to the
     demand for a picture of its own).
   - **the narration:** a `LISTEN:` script is lifted out of the body and given to the document as sound: a
@@ -585,7 +592,8 @@ daemon finishes, held first to the shape the deep dive asked for.
   belongs in the document's unconfirmed part; a verdict the document's own sections do not deliver; and a
   candidate the reader is asked to pick between (a product, a place) whose own part of the document shows it in
   no picture and says nowhere that none was to be found, which a part stating it looked for a picture and found
-  none to show is not. It judges the document a reader is shown and not the lines behind it, so it reads a
+  none to show is not; and a section that carries no picture fitting what it says and no `PICTURES: none`
+  line saying where its pictures were looked for. It judges the document a reader is shown and not the lines behind it, so it reads a
   picture's absence where the reader would, once the fill has already been asked what it could fill
   (「The fill」). Taste is
   never a fault: a sentence that could be shorter, an order another writer would have chosen and a section
@@ -597,6 +605,10 @@ daemon finishes, held first to the shape the deep dive asked for.
   that could be taken out or marked unconfirmed never does. A reviewer names faults and rewrites nothing: it holds no part of the
   document's text, and every change goes back to the session that wrote it. An answer holding neither is taken
   as naming no fault, the run's log saying so.
+- **The runner adds a finding of its own** for each section the fill's reading still finds showing no picture
+  and giving no reason (「The fill」), worded by `[review]` `unshown` and `unshown_why`, so such a section is sent
+  back even where the reviewer passed the document. Once the sends are spent these findings hold the document
+  back no further: the log names the sections, and the document goes on as the reviewer's own findings decide.
 - **Each finding sends the whole document back,** to a session of the run's own standing — its instructions, its
   record whole and every capability it was given — asked with the rewrite question (`prompts/runner.toml`,
   `[review]`) with the findings set in, the task and the document, and named `research-<run>-rewrite-<n>`. That

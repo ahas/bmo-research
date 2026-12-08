@@ -1717,7 +1717,7 @@ async fn rounds(
 }
 
 /// A search's result checked for what it left unfilled (`docs/runner.md`, 「The fill」) and, once the rounds
-/// are done, said for the run's log how its products stand as to being seen.
+/// are done, said for the run's log how its sections and its products stand as to being seen.
 async fn filled(
   app: &App,
   going: &Going,
@@ -1728,14 +1728,41 @@ async fn filled(
   let run = going.run;
   let best = fill_rounds(app, going, rounds, sitting, result).await;
   let reading = crate::fill::Reading::read(&best);
+  if reading.holds_sections() {
+    note(app, run, "fill", &sections_said(&reading));
+  }
   if reading.holds_entries() {
     note(app, run, "fill", &pictures_said(&reading.pictures()));
   }
   best
 }
 
-/// The fill's rounds: where the result carries product entries and leaves cells `unchecked`, rows without
-/// their product's page or products with no picture of their own, a session of its own started as the run's
+/// How the sections of the result that stands are shown, said for the run's log: how many carry a picture
+/// or say where one was looked for, and which carry neither (`docs/runner.md`, 「The fill」).
+fn sections_said(reading: &crate::fill::Reading) -> String {
+  let unshown = reading.unshown_sections();
+  let count = reading.section_count();
+  let mut said = format!(
+    "{} of the result's {} {} a picture or say where one was looked for",
+    count - unshown.len(),
+    count,
+    if count == 1 { "section shows" } else { "sections show" }
+  );
+  match unshown.is_empty() {
+    true => said.push('.'),
+    false => said.push_str(&format!(
+      "; {} {} neither: {}.",
+      unshown.len(),
+      if unshown.len() == 1 { "carries" } else { "carry" },
+      unshown.iter().map(|name| format!("{name:?}")).collect::<Vec<_>>().join(", ")
+    )),
+  }
+  said
+}
+
+/// The fill's rounds: where the result leaves a section with no picture and no word of where one was looked
+/// for, or carries product entries and leaves cells `unchecked`, rows without their product's page or
+/// products with no picture of their own, a session of its own started as the run's
 /// seat, with the fill's page budget and the rulebook reader, is asked to fill them. What its answer filled is
 /// read off the list it was asked, and the answer stands while it fills at least one of them; it is then
 /// asked again, of what that answer itself leaves, at most the fill's rounds.
@@ -1749,7 +1776,8 @@ async fn fill_rounds(
   let run = going.run;
   let ask = &words::runner().fill;
   let mut best = result;
-  let mut asked = crate::fill::Reading::read(&best).gaps().to_vec();
+  let mut before = crate::fill::Reading::read(&best);
+  let mut asked = before.gaps().to_vec();
   if asked.is_empty() {
     return best;
   }
@@ -1793,12 +1821,20 @@ async fn fill_rounds(
       }
     };
     let reading = crate::fill::Reading::read(&answer);
-    if !reading.holds_entries() {
+    let lost = match (
+      before.holds_entries() && !reading.holds_entries(),
+      before.holds_sections() && !reading.holds_sections(),
+    ) {
+      (true, _) => Some("no product entries"),
+      (false, true) => Some("no sections"),
+      (false, false) => None,
+    };
+    if let Some(lost) = lost {
       note(
         app,
         run,
         "fill",
-        "The fill's answer carries no product entries, so it is no result and the one before it stands.",
+        &format!("The fill's answer carries {lost}, so it is no result and the one before it stands."),
       );
       break;
     }
@@ -1812,6 +1848,7 @@ async fn fill_rounds(
       eprintln!("bmo-research: research {run}'s filled result was not kept: {why}");
     }
     asked = reading.gaps().to_vec();
+    before = reading;
     if asked.is_empty() {
       note(app, run, "fill", "The fill left nothing unfilled.");
       return best;
@@ -1861,17 +1898,28 @@ fn fill_said(judged: &crate::fill::Judged, asked: usize) -> String {
     }
   }
 
+  let sections = |gaps: &[crate::fill::Gap]| gaps.iter().filter(|gap| gap.is_section()).count();
+  let asked_sections = sections(&judged.filled) + sections(&judged.unfilled) + sections(&judged.left_out);
+  if asked_sections > 0 {
+    said.push_str(&format!(
+      " Its answer showed {} of the {} {} it was asked to show.",
+      sections(&judged.filled),
+      asked_sections,
+      if asked_sections == 1 { "section" } else { "sections" },
+    ));
+  }
+
   if !judged.left_out.is_empty() {
-    let mut products: Vec<&str> = Vec::new();
+    let mut subjects: Vec<&str> = Vec::new();
     for gap in &judged.left_out {
-      if !products.contains(&gap.product.as_str()) {
-        products.push(&gap.product);
+      if !subjects.contains(&gap.subject.as_str()) {
+        subjects.push(&gap.subject);
       }
     }
     said.push_str(&format!(
-      " Its answer carries no row of the {} it was asked about: {}.",
-      products.len(),
-      products.iter().map(|product| format!("{product:?}")).collect::<Vec<_>>().join(", ")
+      " Its answer carries none of the {} it was asked about: {}.",
+      subjects.len(),
+      subjects.iter().map(|subject| format!("{subject:?}")).collect::<Vec<_>>().join(", ")
     ));
   }
 
@@ -2073,17 +2121,35 @@ async fn reviewed(
     let name = format!("research-{run}-review-{ask}");
     let answer =
       turn(app, going, sitting, &name, &review_prompt(&going.prompt, &document), Kept::Named).await?;
-    let found = match review::read(&answer) {
+    let mut found = match review::read(&answer) {
       review::Answer::Pass => {
         note(app, run, "review", &format!("The review passed the document, on its ask {ask}."));
-        return Ok(document);
+        Vec::new()
       }
       review::Answer::Unread => {
         note(app, run, "review", "The review wrote neither PASS nor a finding, so it names no fault.");
-        return Ok(document);
+        Vec::new()
       }
       review::Answer::Findings(found) => found,
     };
+    let unshown = crate::fill::Reading::read(&document).unshown_sections();
+    if ask > sends && !unshown.is_empty() {
+      note(
+        app,
+        run,
+        "review",
+        &format!(
+          "After {sends} rewrites these sections still show no picture and say nowhere where one was looked \
+           for, which holds the document back no further: {}.",
+          unshown.iter().map(|name| format!("{name:?}")).collect::<Vec<_>>().join(", ")
+        ),
+      );
+    } else {
+      found.extend(unshown_findings(&unshown));
+    }
+    if found.is_empty() {
+      return Ok(document);
+    }
     let said = review::list(&found);
     if ask > sends {
       let left: String = said.chars().take(1500).collect();
@@ -2109,6 +2175,20 @@ async fn reviewed(
       eprintln!("bmo-research: research {run}'s rewritten result was not kept: {why}");
     }
   }
+}
+
+/// The faults the runner names of its own beside the review's (`docs/runner.md`, 「The review」): each section
+/// of the document that shows no picture and says nowhere where one was looked for.
+fn unshown_findings(sections: &[String]) -> Vec<review::Finding> {
+  let ask = &words::runner().review;
+  sections
+    .iter()
+    .map(|name| review::Finding {
+      fault: fill(&ask.unshown, &[("section", &format!("{name:?}"))]),
+      detail: format!("WHY: {}", ask.unshown_why),
+      fatal: false,
+    })
+    .collect()
 }
 
 /// A document whose last allowed review still names faults of single statements alone, and none that leaves

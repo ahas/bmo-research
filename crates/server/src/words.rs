@@ -567,6 +567,10 @@ pub struct ReviewAsk {
   /// What the writer is asked with once the last rewrite is spent and the review still names only faults of
   /// single statements: take them out or move them to the unconfirmed part, `{findings}` set to the list.
   pub settle: String,
+  /// The fault the runner adds of its own for a section that shows no picture and says nowhere where one was
+  /// looked for, `{section}` set to its name, and what makes it one.
+  pub unshown: String,
+  pub unshown_why: String,
   pub rulebook: String,
   pub section: String,
   pub sends: usize,

@@ -1304,7 +1304,11 @@ fn a_result_without_its_opening_is_short_and_one_holding_it_in_either_language_i
 /// The tail of a manual: its plan's continuation alone, with no head and no answer.
 fn tail_only() -> String {
   let w = &words::document().manual[0];
-  format!("SECTION: {} (continued)\nStage 2, the quality path.\n", w.plan_heading)
+  format!(
+    "SECTION: {} (continued)\nStage 2, the quality path.\n{}\n",
+    w.plan_heading,
+    support::OPENING_PICTURES
+  )
 }
 
 #[tokio::test]

@@ -1,7 +1,8 @@
 //! What a search's result left unfilled, and what a fill's answer changed on it
-//! (`docs/runner.md`, 「The fill」): read off a result that carries product entries, its tables read by the
-//! markdown reader the document is drawn with, and its pictures by the rule the document keeps them by, so
-//! that what counts as a product's own picture is what its reader is actually shown.
+//! (`docs/runner.md`, 「The fill」): its sections read for a picture of their own, and where it carries
+//! product entries, its tables read by the markdown reader the document is drawn with and its products'
+//! pictures by the rule the document keeps them by, so that what counts as a section's or a product's own
+//! picture is what its reader is actually shown.
 
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
@@ -16,19 +17,28 @@ const ITEM: &str = "===ITEM===";
 /// The line an entry names itself on.
 const NAME: &str = "NAME:";
 
+/// The line a section of the body opens with.
+const SECTION: &str = "SECTION:";
+
+/// The lines that close the section standing before them: another section, the answer, the unconfirmed part
+/// and the narration. An entry stands inside the section it follows.
+const SECTION_ENDS: [&str; 4] = [SECTION, "VERDICT:", "UNCONFIRMED:", "LISTEN:"];
+
 /// How short of each other two product rows' names must be to be read as the same product's: a name this short
 /// says nothing on its own, so only an identical one matches it.
 const SHARED: usize = 3;
 
-/// What one product of a result is short of, named by the product itself: the cell of the table row it
-/// stands in, or the name of the entry that carries it where no row names it.
+/// What one product or one section of a result is short of, named by what it is about: a product by the cell
+/// of the table row it stands in, or by the name of the entry that carries it where no row names it; a
+/// section by its `SECTION:` line's name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gap {
-  pub product: String,
+  pub subject: String,
   pub short: Short,
 }
 
-/// Which thing of a product the gap is: one of its table's cells, the page its row names, or a picture.
+/// Which thing the gap is: one of a product's table cells, the page its row names or its picture, or a
+/// section's pictures.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Short {
   /// The cell at this place in the table, whose column's head reads as this.
@@ -38,12 +48,21 @@ pub enum Short {
   /// No picture the document keeps stands for the product. A reason its entry gives for standing without one
   /// (`reasoned`) is said with it, and the picture is asked for all the same: a reason alone fills nothing.
   NoPicture { reasoned: bool },
+  /// No picture the document keeps stands in the section, and no `PICTURES: none` line in it says where its
+  /// pictures were looked for. A reason stated there fills it, since a section's subject may have nothing
+  /// worth showing.
+  Unshown,
 }
 
 impl Gap {
   /// Whether this is the gap a product's picture leaves, which the run's log counts beside the rest.
   pub fn is_picture(&self) -> bool {
     matches!(self.short, Short::NoPicture { .. })
+  }
+
+  /// Whether this is a section standing with no picture and no word of where one was looked for.
+  pub fn is_section(&self) -> bool {
+    matches!(self.short, Short::Unshown)
   }
 
   /// Whether this is a product's missing picture whose entry states only why none could be found.
@@ -54,12 +73,16 @@ impl Gap {
   /// What the gap is called in the fill's question and in the run's log.
   pub fn says(&self) -> String {
     match &self.short {
-      Short::Unchecked { head, .. } => format!("{} of {:?} is unchecked", head, self.product),
-      Short::NoPage => format!("the row {:?} names no page it is sold on", self.product),
-      Short::NoPicture { reasoned: false } => format!("{:?} has no picture", self.product),
+      Short::Unchecked { head, .. } => format!("{} of {:?} is unchecked", head, self.subject),
+      Short::NoPage => format!("the row {:?} names no page it is sold on", self.subject),
+      Short::NoPicture { reasoned: false } => format!("{:?} has no picture", self.subject),
       Short::NoPicture { reasoned: true } => {
-        format!("{:?} has no picture, only a reason it has none", self.product)
+        format!("{:?} has no picture, only a reason it has none", self.subject)
       }
+      Short::Unshown => format!(
+        "the section {:?} shows no picture and says nowhere where one was looked for",
+        self.subject
+      ),
     }
   }
 
@@ -67,7 +90,10 @@ impl Gap {
   /// same thing short of it. A row whose name the fill made more complete is the same product, and a column
   /// whose head it shortened is the same column only where it stands in the same place.
   pub fn asked_as(&self, asked: &Gap) -> bool {
-    if !same_product(&self.product, &asked.product) {
+    if self.is_section() || asked.is_section() {
+      return self.is_section() && asked.is_section() && same_name(&self.subject, &asked.subject);
+    }
+    if !same_product(&self.subject, &asked.subject) {
       return false;
     }
 
@@ -95,8 +121,8 @@ pub struct Judged {
   pub filled: Vec<Gap>,
   /// What it was asked that still stands.
   pub unfilled: Vec<Gap>,
-  /// What it was asked of a product whose row the answer carries no more: leaving a product out is not
-  /// filling what was asked of it, so these count for nothing filled.
+  /// What it was asked of a product or a section the answer carries no more: leaving one out is not filling
+  /// what was asked of it, so these count for nothing filled.
   pub left_out: Vec<Gap>,
   /// What the answer leaves that it was never asked about: the cells of a product it brought in, or a
   /// picture it lost. Said beside the answer, never held against it.
@@ -148,27 +174,50 @@ impl Pictures {
   }
 }
 
-/// A result as the fill reads it: whether it carries product entries at all, the product rows its tables
-/// carry, the products those rows and its entries name with what each can be seen by, and what all of that
-/// leaves unfilled. A result that carries none is read as nothing: no rows, no products, no gaps.
+/// A result as the fill reads it: the sections it carries with whether each is shown, whether it carries
+/// product entries at all, the product rows its tables carry, the products those rows and its entries name
+/// with what each can be seen by, and what all of that leaves unfilled. A result with no product entries has
+/// no rows and no products, its sections alone read.
 #[derive(Debug, Clone, Default)]
 pub struct Reading {
+  sections: Vec<Section>,
   entries: bool,
   rows: Vec<String>,
   products: Vec<Product>,
   gaps: Vec<Gap>,
 }
 
+/// One `SECTION:` block of a result: its name, and whether a picture the document keeps stands in it or a
+/// `PICTURES: none` line in it says where one was looked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Section {
+  name: String,
+  shown: bool,
+}
+
 impl Reading {
-  /// The result, read for what it left unfilled: nothing, and no product rows, for a result that carries no
-  /// product entries, which the fill does not read.
+  /// The result, read for what it left unfilled: each section that shows no picture and says nowhere where
+  /// one was looked for, and where it carries product entries, what its products leave unfilled.
   pub fn read(result: &str) -> Reading {
+    let sections = sections(result);
+    let mut gaps: Vec<Gap> = sections
+      .iter()
+      .filter(|section| !section.shown)
+      .map(|section| Gap {
+        subject: section.name.clone(),
+        short: Short::Unshown,
+      })
+      .collect();
+
     if !result.lines().any(|line| line.trim() == ITEM) {
-      return Reading::default();
+      return Reading {
+        sections,
+        gaps,
+        ..Reading::default()
+      };
     }
 
     let mut rows: Vec<String> = Vec::new();
-    let mut gaps: Vec<Gap> = Vec::new();
 
     for table in tables(result) {
       for row in table.rows {
@@ -180,7 +229,7 @@ impl Reading {
 
         if !first.linked {
           gaps.push(Gap {
-            product: first.text.clone(),
+            subject: first.text.clone(),
             short: Short::NoPage,
           });
         }
@@ -189,7 +238,7 @@ impl Reading {
           if cell.text.trim().eq_ignore_ascii_case(UNCHECKED) || cell.text.contains(UNCHECKED) {
             let head = table.head.get(at).cloned().unwrap_or_else(|| "?".to_owned());
             gaps.push(Gap {
-              product: first.text.clone(),
+              subject: first.text.clone(),
               short: Short::Unchecked { head, at },
             });
           }
@@ -200,7 +249,7 @@ impl Reading {
     let products = seen(result, &rows);
     for product in products.iter().filter(|product| product.seen != Seen::Picture) {
       gaps.push(Gap {
-        product: product.name.clone(),
+        subject: product.name.clone(),
         short: Short::NoPicture {
           reasoned: product.seen == Seen::Reason,
         },
@@ -208,6 +257,7 @@ impl Reading {
     }
 
     Reading {
+      sections,
       entries: true,
       rows,
       products,
@@ -215,9 +265,29 @@ impl Reading {
     }
   }
 
-  /// Whether the result carries product entries at all, which is all the fill reads a result for.
+  /// Whether the result carries product entries at all.
   pub fn holds_entries(&self) -> bool {
     self.entries
+  }
+
+  /// Whether the result carries any section of the body.
+  pub fn holds_sections(&self) -> bool {
+    !self.sections.is_empty()
+  }
+
+  /// The sections that show no picture and say nowhere where one was looked for, by name.
+  pub fn unshown_sections(&self) -> Vec<String> {
+    self
+      .sections
+      .iter()
+      .filter(|section| !section.shown)
+      .map(|section| section.name.clone())
+      .collect()
+  }
+
+  /// How many sections the result carries.
+  pub fn section_count(&self) -> usize {
+    self.sections.len()
   }
 
   /// What the result leaves unfilled, in the order they stand.
@@ -272,14 +342,15 @@ impl Reading {
     judged
   }
 
-  // Whether the answer still carries the product a gap is about: the row of one its table names, the entry of
-  // one only its entries carry.
+  // Whether the answer still carries the product or the section a gap is about: the row of one its table
+  // names, the entry of one only its entries carry, the section of that name.
   fn carries(&self, gap: &Gap) -> bool {
     match &gap.short {
+      Short::Unshown => self.sections.iter().any(|section| same_name(&section.name, &gap.subject)),
       Short::NoPicture { .. } => {
-        self.products.iter().any(|product| same_product(&product.name, &gap.product))
+        self.products.iter().any(|product| same_product(&product.name, &gap.subject))
       }
-      _ => self.rows.iter().any(|row| same_product(row, &gap.product)),
+      _ => self.rows.iter().any(|row| same_product(row, &gap.subject)),
     }
   }
 }
@@ -351,6 +422,43 @@ fn seen(result: &str, rows: &[String]) -> Vec<Product> {
   }
 
   names.into_iter().zip(states).map(|(name, seen)| Product { name, seen }).collect()
+}
+
+/// The sections a result carries, in order, each read for whether it is shown: a picture the document keeps
+/// stands between its `SECTION:` line and the line that closes it, entries within it included, or a line
+/// there says why none is shown and where one was looked for.
+fn sections(result: &str) -> Vec<Section> {
+  let lines: Vec<&str> = result.lines().collect();
+  let mut spans: Vec<(String, usize, usize)> = Vec::new();
+  for (at, line) in lines.iter().enumerate() {
+    let trimmed = line.trim();
+    if SECTION_ENDS.iter().any(|end| trimmed.starts_with(end))
+      && let Some(open) = spans.last_mut().filter(|span| span.2 == usize::MAX)
+    {
+      open.2 = at;
+    }
+    if let Some(name) = document::after(trimmed, SECTION) {
+      spans.push((name.to_owned(), at, usize::MAX));
+    }
+  }
+
+  let kept: Vec<usize> = document::picture_lines(result)
+    .into_iter()
+    .filter(|line| line.kept())
+    .map(|line| line.at)
+    .collect();
+  spans
+    .into_iter()
+    .map(|(name, from, to)| {
+      let within = |at: usize| at > from && at < to;
+      let shown = kept.iter().any(|at| within(*at))
+        || lines
+          .iter()
+          .enumerate()
+          .any(|(at, line)| within(at) && document::reasons_no_picture(line));
+      Section { name, shown }
+    })
+    .collect()
 }
 
 // Two products the same: named alike, or one named by a name the other's holds.

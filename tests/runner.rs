@@ -52,6 +52,11 @@ async fn closed(ground: &support::Ground, run: i64) -> ResearchRunView {
   panic!("research run {run} did not close");
 }
 
+/// The line a comparison's section says where its pictures were looked for, so a test of the products in it
+/// is not asked about the section.
+const TABLE_REASON: &str =
+  "PICTURES: none :: the comparison is a table of prices; each product is shown in its entry";
+
 fn sessions(ground: &support::Ground) -> Vec<Value> {
   ground
     .asked_path("agency", "POST", "/sessions")
@@ -1719,7 +1724,7 @@ async fn agency_restarting_between_turns_sends_the_turn_again_on_a_new_session()
 async fn a_product_result_left_unfilled_is_asked_to_fill_it_and_a_fill_no_better_stands_down() {
   let (ground, _base, client) = served().await;
   let result = format!(
-    "{}\nSECTION: Compared\n| Product | Price |\n|---|---|\n| Speaker A | unchecked |\n\n===ITEM===\nNAME: Speaker A\n",
+    "{}\nSECTION: Compared\n| Product | Price |\n|---|---|\n| Speaker A | unchecked |\n\n{TABLE_REASON}\n===ITEM===\nNAME: Speaker A\n",
     narrated_result(1, "")
   );
   ground.world.lock().unwrap().raw.insert(1, result);
@@ -1772,7 +1777,7 @@ async fn a_product_result_left_unfilled_is_asked_to_fill_it_and_a_fill_no_better
 async fn a_fill_that_fills_something_of_what_it_was_asked_becomes_the_result_and_is_asked_again() {
   let (ground, _base, client) = served().await;
   let result = format!(
-    "{}\nSECTION: Compared\n| Product | Price |\n|---|---|\n| Speaker A | unchecked |\n\n===ITEM===\nNAME: Speaker A\n",
+    "{}\nSECTION: Compared\n| Product | Price |\n|---|---|\n| Speaker A | unchecked |\n\n{TABLE_REASON}\n===ITEM===\nNAME: Speaker A\n",
     narrated_result(1, "")
   );
   ground.world.lock().unwrap().raw.insert(1, result);
@@ -1781,7 +1786,7 @@ async fn a_fill_that_fills_something_of_what_it_was_asked_becomes_the_result_and
   ground.world.lock().unwrap().fill.push_back(format!(
     "{}\nSECTION: Compared\n| Product | Price |\n|---|---|\n| [Speaker \
      A](https://shop.example/filled) | unchecked |\n| [Amp \
-     B](https://shop.example/b) | unchecked |\n\n===ITEM===\nNAME: Speaker A\n",
+     B](https://shop.example/b) | unchecked |\n\n{TABLE_REASON}\n===ITEM===\nNAME: Speaker A\n",
     narrated_result(1, "")
   ));
   client
@@ -1811,7 +1816,7 @@ async fn a_fill_that_fills_something_of_what_it_was_asked_becomes_the_result_and
     .collect::<Vec<_>>()
     .join("\n");
   assert!(
-    said.contains("carries no row of"),
+    said.contains("Its answer carries none of the"),
     "the second round's answer left out the product it was asked about: {said}"
   );
   let filed = ground.run_documents();
@@ -1945,6 +1950,117 @@ fn the_review_is_told_a_candidate_shown_in_no_picture_is_a_fault_and_a_stated_ab
     ask.rewrite.contains("in its own pictures or say in its part that none was to be found"),
     "and the rewrite is given the way to settle it: {}",
     ask.rewrite
+  );
+}
+
+#[test]
+fn the_review_is_told_a_section_with_no_picture_and_no_reason_is_a_fault() {
+  let ask = &words::runner().review;
+
+  assert!(
+    ask
+      .question
+      .contains("A section of the body (a SECTION block) that carries no picture fitting what it says"),
+    "{}",
+    ask.question
+  );
+  assert!(ask.rewrite.contains("give a section named its own pictures"), "{}", ask.rewrite);
+  assert!(
+    words::runner()
+      .fill
+      .question
+      .contains("Give every section it names one to three pictures")
+  );
+}
+
+/// A room's result with one section that shows nothing and says nowhere where it looked.
+fn unshown_result(run: i64) -> String {
+  format!(
+    "ANSWERED: yes :: the run\nTITLE: Research {run}\nTOPIC: What run {run} found\n\nVERDICT:\nRun {run} \
+     answered.\n\nSECTION: History\nIt began in 2019 [1].\nSOURCE [1]: https://example.org/{run} :: the \
+     answer\n\nUNCONFIRMED:\n1. Nothing.\n"
+  )
+}
+
+#[tokio::test]
+async fn a_section_with_no_picture_and_no_reason_is_sent_back_though_the_reviewer_passed_it() {
+  let ground = support::ground(|_| {}).await;
+  let base = support::serve(research_server::routes::router(ground.app.clone())).await;
+  let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(support::account()));
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.raw.insert(1, unshown_result(1));
+    world.rewrite = Some(unshown_result(1).replace(
+      "It began in 2019 [1].\n",
+      "It began in 2019 [1].\nPICTURES: none :: the maker's history page and two news pages carry text alone\n",
+    ));
+  }
+  let asked = client
+    .ask_research(&ResearchRunAsk {
+      key: "search:basic".into(),
+      query: "When did it begin?".into(),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+  let run = closed(&ground, asked.run_id).await;
+
+  assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
+  assert_eq!(
+    ground.turns_named("research-1-fill-1").len(),
+    1,
+    "the fill is asked for the section first"
+  );
+  let rewrite = &ground.turns_named("research-1-rewrite-1")[0];
+  let said = rewrite["prompt"].as_str().unwrap();
+  assert!(
+    said.contains("The section \"History\" shows no picture and says nowhere where one was looked for."),
+    "the runner's own finding is handed to the writer: {said}"
+  );
+  assert!(said.contains("WHY: Every section carries one to three pictures"), "{said}");
+  assert!(ground.turns_named("research-1-review-3").is_empty(), "the rewrite says where it looked");
+  assert!(
+    ground.run_documents()[0]["body"]
+      .as_str()
+      .unwrap()
+      .contains("two news pages carry text alone"),
+    "the document filed is the rewrite"
+  );
+}
+
+#[tokio::test]
+async fn a_section_still_unshown_once_the_sends_are_spent_is_logged_and_the_document_filed() {
+  let ground = support::ground(|_| {}).await;
+  let base = support::serve(research_server::routes::router(ground.app.clone())).await;
+  let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(support::account()));
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.raw.insert(1, unshown_result(1));
+    world.rewrite = Some(unshown_result(1));
+  }
+  let asked = client
+    .ask_research(&ResearchRunAsk {
+      key: "search:basic".into(),
+      query: "When did it begin?".into(),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+  let run = closed(&ground, asked.run_id).await;
+
+  let sends = words::runner().review.sends;
+  assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
+  assert_eq!(ground.turns_named(&format!("research-1-rewrite-{sends}")).len(), 1);
+  assert!(
+    ground.turns_named("research-1-settle").is_empty(),
+    "no statement is settled for a picture"
+  );
+  let log = ground.app.store.research_log(1).unwrap();
+  assert!(
+    log
+      .iter()
+      .any(|l| l.kind == "review" && l.text.contains("holds the document back no further: \"History\"")),
+    "{log:?}"
   );
 }
 

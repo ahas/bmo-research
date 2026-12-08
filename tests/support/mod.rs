@@ -972,15 +972,20 @@ pub fn run_of(name: &str) -> Option<i64> {
 /// then the document's text.
 pub fn result_text(doc: &Filed) -> String {
   format!(
-    "ANSWERED: yes :: the document\nTITLE: {}\nTOPIC: {}\n\nVERDICT:\n{}\n\nSECTION: {}\n{}\n\n{}",
+    "ANSWERED: yes :: the document\nTITLE: {}\nTOPIC: {}\n\nVERDICT:\n{}\n\nSECTION: {}\n{}\n{}\n\n{}",
     doc.title,
     doc.description,
     VERDICT,
     research_server::words::document().opening.manual[0],
     OPENING,
+    OPENING_PICTURES,
     doc.content
   )
 }
+
+/// The line a filed result's opening says where its pictures were looked for, so its section is shown.
+pub const OPENING_PICTURES: &str =
+  "PICTURES: none :: the maker's page and its repository carry text and code alone";
 
 /// The verdict a filed result writes.
 pub const VERDICT: &str = "It does what its maker says.";

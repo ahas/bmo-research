@@ -506,7 +506,7 @@ pub fn filing(drawn: &Drawn, run: i64, key: &str, query: &str, room: Option<i64>
 }
 
 // How many pictures one document keeps.
-const MOST_PICTURES: usize = 12;
+const MOST_PICTURES: usize = 32;
 
 /// The pictures a result names, fetched through the tool host's `explorer/fetch_raster` under the run's
 /// pacing name, at most the bound: the name each is kept under beside its document, the type explorer
