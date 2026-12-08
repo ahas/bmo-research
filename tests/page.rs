@@ -446,3 +446,23 @@ fn an_entry_whose_link_the_translation_broke_is_still_a_target() {
     "{html}"
   );
 }
+
+#[test]
+fn a_section_s_reason_for_showing_no_picture_reaches_the_reader_as_words_and_never_as_its_line() {
+  use research_server::document::draw;
+  use research_server::words;
+
+  let result = "ANSWERED: yes :: the thing\nTITLE: Thing-7B\nVERDICT:\nIt runs.\n\nSECTION: The licence\nIt is \
+                free [1].\nPICTURES: none :: the licence page and the maker's page carry text alone\n\nSOURCE [1]: \
+                https://example.org/licence :: the licence\n";
+  let drawn = draw(result, words::search_document("en"));
+
+  assert!(
+    drawn
+      .body
+      .contains("- Pictures: None · the licence page and the maker's page carry text alone"),
+    "{}",
+    drawn.body
+  );
+  assert!(!drawn.body.contains("PICTURES:"), "{}", drawn.body);
+}

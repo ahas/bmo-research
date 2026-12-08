@@ -496,7 +496,8 @@ fn headed_spans(lines: &[&str], headings: &[(usize, usize, String)]) -> Vec<(Str
     .collect()
 }
 
-/// Where a result's markdown places its headings, each with its level, its line and its text, and the lines
+/// Where a result's markdown places its headings, each with its level, its line and its text, a heading being
+/// a `#` line as the study material rulebook writes its levels and never a line underlined, and the lines
 /// its diagrams and charts open on, read by the markdown reader the document is drawn with.
 #[derive(Default)]
 struct Marks {
@@ -510,7 +511,7 @@ fn marks(result: &str) -> Marks {
   let mut heading: Option<(usize, usize, String)> = None;
   for (event, range) in Parser::new_ext(result, Options::ENABLE_TABLES).into_offset_iter() {
     match event {
-      Event::Start(Tag::Heading { level, .. }) => {
+      Event::Start(Tag::Heading { level, .. }) if result[range.start..].starts_with('#') => {
         heading = Some((level as usize, line_of(range.start), String::new()))
       }
       Event::End(TagEnd::Heading(_)) => {

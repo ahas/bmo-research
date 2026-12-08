@@ -345,7 +345,8 @@ fn study_material_is_read_by_its_headings_leaving_out_a_heading_with_no_text_and
                 IMAGE: https://codec.example/wave.png :: a sampled wave\nSOURCE [1]: https://codec.example/w :: \
                 the primer\n\n## Frames\nSamples are grouped.\n\n```mermaid\nflowchart LR\n  S --> F\n```\n\n\
                 ## Licences\nMostly free.\nPICTURES: none :: the licence pages carry text alone\n\n# Practice\n\
-                \n## Encoding\nRun the encoder.\n\n# Not confirmed\n1. The patent dates.\n";
+                \n## Encoding\nRun the encoder.\nA line underlined\n---\nis no heading of its own.\n\n# Not confirmed\n\
+                1. The patent dates.\n";
   let read = Reading::read(result);
 
   assert_eq!(read.section_count(), 4, "Basics and Practice only open the chapters under them");
