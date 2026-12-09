@@ -1,5 +1,5 @@
 # The words of a stuck item's repair, the job item filed for the helper (docs/api.md, "The repair").
-# In `title`, {id} and {name} are the lead item's number and name. In `brief`, {items} is an `item` line for
+# In `title`, {id} and {name} are the lead item's number and name. In `goal`, {items} is an `item` line for
 # each stuck item, {tries} the lead's tries, {runs} a `try` line for each of the lead's tries newest first,
 # {run} the latest research run's number, {log} a `line` for each of that run's last log lines (`no_log`
 # where none was kept), {id} the lead's number and {address} where the research unit answers. In `item`,
@@ -8,7 +8,7 @@
 # {text} are a log line's.
 
 title = "Fix what keeps research item #{id} ({name}) from finishing"
-brief = """The research unit (bmo-research) could not finish the research below. Each try failed on what it asked or wrote, not on a unit being away: {tries} tries so far. The item stands `stuck`: it is still tried again on every retry wait, but the same cause will keep failing it. Find that cause and fix it where it lies.
+goal = """The research unit (bmo-research) could not finish the research below. Each try failed on what it asked or wrote, not on a unit being away: {tries} tries so far. The item stands `stuck`: it is still tried again on every retry wait, but the same cause will keep failing it. Find that cause and fix it where it lies.
 
 The stuck items:
 {items}

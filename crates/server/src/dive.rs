@@ -1833,8 +1833,8 @@ fn repair_item(app: &App, group: &[Item]) -> Result<Value, String> {
   let id = lead.id.to_string();
   let run = latest.map_or("none".to_string(), |run| run.to_string());
   let address = format!("http://{}", app.settings.listen);
-  let brief = fill(
-    &words.brief,
+  let goal = fill(
+    &words.goal,
     &[
       ("items", &items.join("\n")),
       ("tries", &lead.tries.to_string()),
@@ -1847,7 +1847,7 @@ fn repair_item(app: &App, group: &[Item]) -> Result<Value, String> {
   );
   Ok(json!({
     "title": fill(&words.title, &[("id", &id), ("name", &lead.name)]),
-    "brief": brief,
+    "goal": goal,
     "queueName": app.settings.job.queue,
     "assigneeName": app.settings.job.assignee,
     "labels": labels,

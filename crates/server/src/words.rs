@@ -221,7 +221,8 @@ pub fn report() -> &'static ReportWords {
 #[serde(deny_unknown_fields)]
 pub struct RepairWords {
   pub title: String,
-  pub brief: String,
+  /// The job service's `goal`: what the repair worker is to reach, the evidence and the steps set in.
+  pub goal: String,
   pub item: String,
   #[serde(rename = "try")]
   pub attempt: String,

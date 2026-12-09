@@ -1733,9 +1733,10 @@ async fn an_item_failing_past_its_retries_is_stuck_told_once_handed_to_the_repai
   assert_eq!(repair["labels"]["lane"], "repair");
   assert_eq!(repair["labels"]["research-item"], item.id.to_string().as_str());
   assert!(repair["title"].as_str().unwrap().contains("B"));
-  let brief = repair["brief"].as_str().unwrap();
-  assert!(brief.contains("https://example.org/b") && brief.contains("research run 4"), "{brief}");
-  assert!(brief.contains("wrote nothing") && brief.contains(&format!("PATCH /queue/{}", item.id)));
+  assert!(repair.get("brief").is_none(), "the job service refuses a raise naming brief");
+  let goal = repair["goal"].as_str().unwrap();
+  assert!(goal.contains("https://example.org/b") && goal.contains("research run 4"), "{goal}");
+  assert!(goal.contains("wrote nothing") && goal.contains(&format!("PATCH /queue/{}", item.id)));
   assert_eq!(run_ids(&ground).len(), 5, "a stuck item is asked again on its retry wait");
   let still = ground.app.store.item(item.id).unwrap();
   assert_eq!((still.state, still.tries, still.repair_item_id), (ItemState::Stuck, 5, Some(601)));

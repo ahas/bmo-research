@@ -529,10 +529,10 @@ the one to read.
   items a stuck brief gathered, one for each item stuck with no run — and keeps the job item's number on
   each as `repairItemId`. The item is `POST /items` with the settings' `[job]` `queue`, `assignee` and
   `labels` (`docs/settings.md`, 「Peers」): the settings' assignee as its worker, the research unit's own by default, under a label the deployment's job
-  service opens unattended, so it needs no approval. Its title and brief are `prompts/repair.toml`'s, with
+  service opens unattended, so it needs no approval. Its title and goal are `prompts/repair.toml`'s, with
   the evidence set in: each item's number, name, address, category, shape, tries and last error; the
   research runs of its tries, each with its outcome and its error; and the last lines of its latest run's
-  log. The brief tells the worker to find the cause — the question template, a rulebook, the runner, the
+  log. The goal tells the worker to find the cause — the question template, a rulebook, the runner, the
   page's shape or the engine's road — fix it where it lies, then ask the item again with `PATCH
   /queue/{itemId}` naming `state` `waiting`, or `front` true, and to check first with `GET /queue/{itemId}`
   that it is still stuck, since its next retry may have filed it.
@@ -1071,7 +1071,7 @@ of these units, and reads each one's address and token from that unit's own file
   the text goes on as written; the journal says once which it was. The text as written is what the run keeps and
   what decides the language its result is written in.
 - **the job service:** at the address and with the token its own settings file under `env/` names
-  (`docs/settings.md`, 「Peers」): `POST /items` with `title`, `brief`, `queueName`, `assigneeName` and
+  (`docs/settings.md`, 「Peers」): `POST /items` with `title`, `goal`, `queueName`, `assigneeName` and
   `labels` — the settings' and `research-item`, the lead item's number — a stuck item's repair for the
   repair worker (「The repair」), answered 201 with the item's `id`.
 - **the account service** (bmo-web), at the address and with the token the `[server]` table of its own

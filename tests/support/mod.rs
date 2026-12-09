@@ -1707,6 +1707,16 @@ pub fn arbiter(world: Shared) -> Router {
 async fn job_items(State(w): State<Shared>, method: Method, uri: Uri, body: Bytes) -> Response {
   keep(&w, "job", &method, &uri, &body);
   let mut item: Value = serde_json::from_slice(&body).unwrap_or_default();
+  // The real service requires `title`, `goal` and `queueName`, and refuses a raise naming `brief` with
+  // 400 `bad-request`, its `next` saying to name those words as `goal`.
+  let blank = |field: &str| item[field].as_str().map(str::trim).unwrap_or("").is_empty();
+  if item.get("brief").is_some() || blank("title") || blank("goal") || blank("queueName") {
+    return (
+      StatusCode::BAD_REQUEST,
+      axum::Json(json!({"error": "bad-request", "next": "name those words as goal"})),
+    )
+      .into_response();
+  }
   let mut world = w.lock().unwrap();
   if world.job_failing {
     return (
