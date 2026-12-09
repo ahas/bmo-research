@@ -170,6 +170,7 @@ fn every_template_reads_and_fills_what_it_names() {
     &report.restore,
     &report.worker,
     &report.stuck,
+    &report.stuck_failed,
   ] {
     assert!(!template.is_empty());
   }

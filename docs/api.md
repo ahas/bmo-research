@@ -536,8 +536,10 @@ the one to read.
   page's shape or the engine's road — fix it where it lies, then ask the item again with `PATCH
   /queue/{itemId}` naming `state` `waiting`, or `front` true, and to check first with `GET /queue/{itemId}`
   that it is still stuck, since its next retry may have filed it.
-- **A filing that fails is asked again on the next pass,** said in the log once while the failure stays
-  the same.
+- **The recipients are told the filing's outcome, once.** A repair that reaches the queue tells them it was
+  handed off to the helper (`stuck`); one that does not tells them the repair failed (`stuck_failed`), never
+  that it was handed off. A filing that fails is asked again on the next pass, said in the log once while
+  the failure stays the same.
 - **One repair for each stuck stretch:** an item asked again holds no repair item, and is stuck anew only
   after `retries` more failed tries; one whose try files its document keeps its repair item's number.
 
@@ -830,8 +832,8 @@ search runner applies it, and the run writes its document in English, the questi
   the first sentence of the Korean description and the document's one share link set in, and, for a
   follow-up, `follows` with the
   title of the document it follows from set in (its Korean title where its page has one, else the title
-  the item keeps), or `follows_document` with its number where no title is known; or, as an item first
-  becomes stuck, `stuck`, with the name and the tries set in. The narration is never named, and the parent's link stands
+  the item keeps), or `follows_document` with its number where no title is known; or, once a stuck item's
+  repair is filed or fails to file, `stuck` or `stuck_failed`, with the name and the tries set in. The narration is never named, and the parent's link stands
   on the page, not in the notice.
 - **A report is told once, whole.** While its page lacks a part, its recipients hear nothing of the item:
   it stands `finishing`, its `pending` naming what it waits on, and its run's log says the same under

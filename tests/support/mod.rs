@@ -150,6 +150,8 @@ pub struct World {
   /// The job items raised, with the next one's number.
   pub job_items: Vec<Value>,
   pub next_job_item: i64,
+  /// Whether the job service refuses every item raised in it, so a repair does not reach the queue.
+  pub job_failing: bool,
   /// While set, every research turn waits.
   pub holding: bool,
   /// The research runs whose turns wait while they are named here.
@@ -1706,6 +1708,13 @@ async fn job_items(State(w): State<Shared>, method: Method, uri: Uri, body: Byte
   keep(&w, "job", &method, &uri, &body);
   let mut item: Value = serde_json::from_slice(&body).unwrap_or_default();
   let mut world = w.lock().unwrap();
+  if world.job_failing {
+    return (
+      StatusCode::SERVICE_UNAVAILABLE,
+      axum::Json(json!({"error": "the job service is not taking items"})),
+    )
+      .into_response();
+  }
   world.next_job_item += 1;
   item["id"] = json!(world.next_job_item);
   item["state"] = json!("open");

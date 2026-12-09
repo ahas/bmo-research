@@ -53,6 +53,7 @@ pub struct ReportWords {
   pub plan: String,
   pub worker: String,
   pub stuck: String,
+  pub stuck_failed: String,
   pub restore: String,
   pub sources: SourceColumns,
 }

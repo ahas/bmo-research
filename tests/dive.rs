@@ -1719,12 +1719,9 @@ async fn an_item_failing_past_its_retries_is_stuck_told_once_handed_to_the_repai
   }
   let stuck = ground.app.store.item(item.id).unwrap();
   assert_eq!((stuck.state, stuck.tries, stuck.repair_item_id), (ItemState::Stuck, 4, None));
-  let told = orders(&ground);
-  assert_eq!(told.len(), 1);
-  let expected = words::fill(&words::report().stuck, &[("name", "B"), ("tries", "4")]);
-  assert_eq!(told[0]["said"]["order"], expected.as_str());
+  assert!(orders(&ground).is_empty(), "not told until the repair's filing outcome is known");
 
-  // The next pass files the repair before it asks the item again, and asks it all the same.
+  // The next pass files the repair, and tells the recipients once the filing is known.
   settle(&ground).await;
   let items = ground.world.lock().unwrap().job_items.clone();
   assert_eq!(items.len(), 1);
@@ -1742,7 +1739,10 @@ async fn an_item_failing_past_its_retries_is_stuck_told_once_handed_to_the_repai
   assert_eq!(run_ids(&ground).len(), 5, "a stuck item is asked again on its retry wait");
   let still = ground.app.store.item(item.id).unwrap();
   assert_eq!((still.state, still.tries, still.repair_item_id), (ItemState::Stuck, 5, Some(601)));
-  assert_eq!(orders(&ground).len(), 1, "it is told once");
+  let told = orders(&ground);
+  assert_eq!(told.len(), 1, "it is told once");
+  let expected = words::fill(&words::report().stuck, &[("name", "B"), ("tries", "4")]);
+  assert_eq!(told[0]["said"]["order"], expected.as_str());
 
   // The fix lands without a word: the next try files its document and the item is reported.
   file(&ground, 6, 9, format!("# An investigation\n\n## {}\n\nIt is.\n", answer_heading()));
@@ -1750,6 +1750,38 @@ async fn an_item_failing_past_its_retries_is_stuck_told_once_handed_to_the_repai
   assert_eq!(ground.world.lock().unwrap().job_items.len(), 1, "one repair for the stretch");
   let reported = ground.app.store.item(item.id).unwrap();
   assert_eq!((reported.state, reported.repair_item_id), (ItemState::Reported, Some(601)));
+}
+
+#[tokio::test]
+async fn a_stuck_item_whose_repair_cannot_reach_the_queue_is_told_the_repair_failed() {
+  let ground = support::ground(|s| {
+    s.retry_minutes = 0;
+    s.retries = 3;
+  })
+  .await;
+  support::first_recipients(&ground.app).await;
+  let item = ground
+    .app
+    .store
+    .ask("it", "example.org/b", "B", "https://example.org/b", Shape::Investigation)
+    .unwrap();
+  ground.world.lock().unwrap().job_failing = true;
+  ground.world.lock().unwrap().failing.extend(1..=5);
+  for _ in 0..4 {
+    settle(&ground).await;
+  }
+  let stuck = ground.app.store.item(item.id).unwrap();
+  assert_eq!((stuck.state, stuck.tries, stuck.repair_item_id), (ItemState::Stuck, 4, None));
+  assert!(orders(&ground).is_empty(), "not told until the repair's filing outcome is known");
+
+  // The next pass tries to file the repair; the job service refuses it, so the recipients are told the
+  // repair failed, not that it was handed off.
+  settle(&ground).await;
+  assert!(ground.world.lock().unwrap().job_items.is_empty(), "the repair did not reach the queue");
+  let told = orders(&ground);
+  assert_eq!(told.len(), 1, "it is told once");
+  let expected = words::fill(&words::report().stuck_failed, &[("name", "B"), ("tries", "4")]);
+  assert_eq!(told[0]["said"]["order"], expected.as_str());
 }
 
 #[tokio::test]

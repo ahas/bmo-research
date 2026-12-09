@@ -53,17 +53,21 @@ const KOREAN_WORDS: &str = "narration-ko";
 /// How many of the latest research run's log lines a repair carries.
 const REPAIR_LOG_LINES: usize = 20;
 
-/// The last failure to file a repair, said in the log once while it stays the same.
+/// The last failure to file a repair, said in the log once while it stays the same. `failed` answers whether
+/// the failure is a new one, so the 「the repair failed」 telling is made once per distinct failure and not
+/// repeated every pass while the same cause stands.
 #[derive(Debug, Default)]
 pub struct Repairs(Mutex<Option<String>>);
 
 impl Repairs {
-  fn failed(&self, why: String) {
+  fn failed(&self, why: String) -> bool {
     let mut failure = self.0.lock().unwrap_or_else(|e| e.into_inner());
-    if failure.as_deref() != Some(why.as_str()) {
-      eprintln!("bmo-research: a repair was not filed: {why}");
-      *failure = Some(why);
+    if failure.as_deref() == Some(why.as_str()) {
+      return false;
     }
+    eprintln!("bmo-research: a repair was not filed: {why}");
+    *failure = Some(why);
+    true
   }
 
   fn filed(&self) {
@@ -1692,8 +1696,9 @@ fn interrupt(app: &App, run: i64, lead: &Item, state: &str, outcome: Option<&str
 }
 
 /// A failed try: the arbiter's is interrupted instead; any other is counted and its items wait again after
-/// `retry_minutes`, `stuck` once the lead's tries pass `retries`, every recipient told once as it first
-/// becomes so.
+/// `retry_minutes`, `stuck` once the lead's tries pass `retries`. The stuck telling is not made here: it is
+/// made by `repair`, once the repair's filing outcome is known, so the recipients are told the truth about
+/// whether the repair reached the queue.
 async fn fail(
   app: &App,
   run: i64,
@@ -1713,16 +1718,15 @@ async fn fail(
   let moved = app.store.fail_try(run, why, retry_at, stuck).unwrap_or_default();
   if tries == app.settings.retries + 1 && moved.contains(&lead.id) {
     eprintln!("bmo-research: item {} is stuck after {tries} tries: {why}", lead.id);
-    if let Ok(category) = app.store.category(&lead.category_name) {
-      let words = words::report();
-      let notice = fill(&words.stuck, &[("name", &lead.name), ("tries", &tries.to_string())]);
-      notify(app, &category, lead, &notice, "stuck").await;
-    }
   }
 }
 
 /// A repair filed in the job service for the stuck items of each research run that hold none, and for each
-/// stuck item with no run, the job item's number kept on each (`docs/api.md`, 「The repair」).
+/// stuck item with no run, the job item's number kept on each (`docs/api.md`, 「The repair」). The category's
+/// recipients are told the outcome here, once the filing is known: 「handed off to the helper」 when the repair
+/// reached the queue, and 「the repair failed」 when it did not. The telling is made once per stuck stretch —
+/// a repair that is filed leaves the unrepaired set, so it is not told again; a filing that fails is told
+/// once and then kept quiet while the same failure stands (`Repairs`).
 pub async fn repair(app: &App) {
   let mut groups: Vec<Vec<Item>> = Vec::new();
   for item in app.store.unrepaired().unwrap_or_default() {
@@ -1732,6 +1736,7 @@ pub async fn repair(app: &App) {
     }
   }
   for group in groups {
+    let lead = group[0].clone();
     let filed = match repair_item(app, &group) {
       Ok(item) => app.peers.file_item(&item).await,
       Err(why) => Err(why),
@@ -1745,9 +1750,23 @@ pub async fn repair(app: &App) {
           ids[0]
         );
         let _ = app.store.keep_repair(&ids, job_item);
+        tell_stuck(app, &lead, &words::report().stuck).await;
       }
-      Err(why) => app.repairs.failed(why),
+      Err(why) => {
+        let told = app.repairs.failed(why);
+        if told {
+          tell_stuck(app, &lead, &words::report().stuck_failed).await;
+        }
+      }
     }
+  }
+}
+
+/// Tell the stuck item's category's recipients the notice, with the item's name and tries set in.
+async fn tell_stuck(app: &App, lead: &Item, notice_words: &str) {
+  if let Ok(category) = app.store.category(&lead.category_name) {
+    let notice = fill(notice_words, &[("name", &lead.name), ("tries", &lead.tries.to_string())]);
+    notify(app, &category, lead, &notice, "stuck").await;
   }
 }
 
