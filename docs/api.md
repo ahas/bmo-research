@@ -521,9 +521,10 @@ the one to read.
 
 ### The repair
 
-- **A stuck item is still asked:** on every retry wait, as a waiting item is, its tries counted on. It
-  leaves `stuck` once a try files its document, once it is asked again (「queue」, `state` `waiting`), or
-  once the owner dismisses it.
+- **A stuck item is still asked:** on every retry wait, as a waiting item is, its tries counted on — in a
+  running category. A stopped category asks no try, so its stuck items are left as they stand: no repair is
+  filed for them and its recipients are told nothing until the category runs again. It leaves `stuck` once a
+  try files its document, once it is asked again (「queue」, `state` `waiting`), or once the owner dismisses it.
 - **The repair worker is asked to fix the cause.** Each pass of the loop files, before it starts its tries, one
   repair item in the job service for the stuck items of each research run that hold none — one for the
   items a stuck brief gathered, one for each item stuck with no run — and keeps the job item's number on

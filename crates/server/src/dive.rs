@@ -1726,10 +1726,15 @@ async fn fail(
 /// recipients are told the outcome here, once the filing is known: 「handed off to the helper」 when the repair
 /// reached the queue, and 「the repair failed」 when it did not. The telling is made once per stuck stretch —
 /// a repair that is filed leaves the unrepaired set, so it is not told again; a filing that fails is told
-/// once and then kept quiet while the same failure stands (`Repairs`).
+/// once and then kept quiet while the same failure stands (`Repairs`). A stopped category's stuck items are
+/// left as they stand: no repair is filed for them and its recipients are told nothing, since no try asks
+/// them again until the category runs again.
 pub async fn repair(app: &App) {
   let mut groups: Vec<Vec<Item>> = Vec::new();
   for item in app.store.unrepaired().unwrap_or_default() {
+    if stopped(app, &item.category_name) {
+      continue;
+    }
     match groups.iter_mut().find(|group| item.run_id.is_some() && group[0].run_id == item.run_id) {
       Some(group) => group.push(item),
       None => groups.push(vec![item]),

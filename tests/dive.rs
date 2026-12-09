@@ -1786,6 +1786,50 @@ async fn a_stuck_item_whose_repair_cannot_reach_the_queue_is_told_the_repair_fai
 }
 
 #[tokio::test]
+async fn a_stopped_categorys_stuck_item_is_left_unrepaired_and_untold_until_the_category_runs_again() {
+  let ground = support::ground(|s| {
+    s.retry_minutes = 0;
+    s.retries = 3;
+  })
+  .await;
+  support::first_recipients(&ground.app).await;
+  let item = ground
+    .app
+    .store
+    .ask("it", "example.org/b", "B", "https://example.org/b", Shape::Investigation)
+    .unwrap();
+  ground.world.lock().unwrap().failing.extend(1..=5);
+  for _ in 0..4 {
+    settle(&ground).await;
+  }
+  let stuck = ground.app.store.item(item.id).unwrap();
+  assert_eq!((stuck.state, stuck.tries, stuck.repair_item_id), (ItemState::Stuck, 4, None));
+
+  // The category is stopped: its stuck item is left as it stands — no repair filed, nobody told.
+  ground.app.store.set_running(&["it".into()], Running::Stopped).unwrap();
+  settle(&ground).await;
+  settle(&ground).await;
+  assert!(
+    ground.world.lock().unwrap().job_items.is_empty(),
+    "a stopped category's stuck item is repaired no more"
+  );
+  assert!(orders(&ground).is_empty(), "a stopped category's stuck item is told no more");
+  let still = ground.app.store.item(item.id).unwrap();
+  assert_eq!(
+    (still.state, still.repair_item_id),
+    (ItemState::Stuck, None),
+    "it stands stuck and unrepaired"
+  );
+
+  // Resumed, the repair is filed and the recipients told, as for any running category.
+  ground.app.store.set_running(&["it".into()], Running::Running).unwrap();
+  settle(&ground).await;
+  let filed = ground.world.lock().unwrap().job_items.len();
+  assert_eq!(filed, 1, "the repair is filed once the category runs again");
+  assert_eq!(orders(&ground).len(), 1, "the recipients are told once");
+}
+
+#[tokio::test]
 async fn a_stuck_item_leaves_only_by_dismissal_and_is_asked_again_afresh() {
   let ground = support::ground(|s| {
     s.retry_minutes = 0;
