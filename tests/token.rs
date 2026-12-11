@@ -39,7 +39,7 @@ async fn a_bare_token_written_before_is_kept_and_let_in() {
   let read = token(&settings).unwrap();
   assert_eq!(read, bare);
   let store = Store::open(&settings.store_dir()).unwrap();
-  let app = App::new(settings, store, read);
+  let app = App::new(settings, store, read).unwrap();
   let base = support::serve(research_server::routes::router(app)).await;
   let health = format!("{base}/health");
   let let_in = reqwest::Client::new().get(&health).bearer_auth(&bare).send().await.unwrap();

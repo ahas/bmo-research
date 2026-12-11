@@ -19,7 +19,8 @@ the daemon does not know is refused, naming it. A path may open with `~/`, the h
 | `restore_wait_minutes` | 20 | How long a run's demand for its engine waits before the owner's private room is told, once, that the engine has not come back; the demand goes on waiting |
 | `poll_seconds` | 30 | How long the daemon waits between two readings of a run under way |
 | `stop_seconds` | 20 | How long a stop waits for the calls being answered and the runs under way to end before it hands back what is left (`docs/runner.md`, 「A stop」); a bound on the stop alone, never on a run while the daemon runs |
-| `user_agent` | `bmo-research` | The `User-Agent` the daemon reads the sources with |
+| `user_agent` | `bmo-research` | The `User-Agent` the daemon reads the sources with; one that builds no HTTP client stops the start, naming it |
+| `source_limit` | 30 | How many items one reading of a source asks for, where the source is added naming no `limit` (`docs/api.md`, 「sources」) |
 
 What differs by category — its shape, its cadence, its road and its recipients — is no setting but
 the category's registration (`docs/api.md`, 「categories」), kept in the store.

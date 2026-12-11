@@ -606,8 +606,12 @@ pub fn seats(held: &Value, named: Option<(&str, &str)>) -> Vec<Seat> {
 }
 
 /// Whether a run still stands running: a branch of it waits for its road and its card only while it does.
-pub fn runs(app: &App, run: i64) -> bool {
-  app.store.research_run(run).is_ok_and(|row| row.state == ResearchRunState::Running)
+pub fn runs(app: &App, run: i64) -> Result<bool, String> {
+  app
+    .store
+    .research_run(run)
+    .map(|row| row.state == ResearchRunState::Running)
+    .map_err(|why| format!("research run {run} was not read: {why:?}"))
 }
 
 /// A session ended once its turn is over: an end answered busy asked again until it goes through, however
@@ -764,13 +768,13 @@ pub fn ask_fault(ask: &ResearchRunAsk) -> Option<String> {
 /// gives them. Where the ask named both a provider and a model, only those standing on that road; where it
 /// named a model alone, those standing on it under the provider an agent of the role holds it
 /// (`provider_holding`), refused where no switched-on agent of the role holds the model.
-pub async fn run_seats(app: &App, role: &str, ask: &ResearchRunAsk) -> Result<Vec<Seat>, Fault> {
-  let held = app.peers.role(role, said(&ask.asked_by)).await?;
+pub async fn run_seats(app: &App, role: &str, ask: &ResearchRunAsk) -> Result<Vec<Seat>, Unseated> {
+  let held = app.peers.role(role, said(&ask.asked_by)).await.map_err(Unseated::Unread)?;
   let named = match (said(&ask.provider), said(&ask.model)) {
     (Some(provider), Some(model)) => Some((provider.to_owned(), model.to_owned())),
     (None, Some(model)) => {
       let provider = provider_holding(&held, model).ok_or_else(|| {
-        Fault::kept(format!("no switched-on agent of the role {role} holds the model {model}"))
+        Unseated::Holds(format!("no switched-on agent of the role {role} holds the model {model}"))
       })?;
       Some((provider, model.to_owned()))
     }
@@ -780,6 +784,13 @@ pub async fn run_seats(app: &App, role: &str, ask: &ResearchRunAsk) -> Result<Ve
     &held,
     named.as_ref().map(|(provider, model)| (provider.as_str(), model.as_str())),
   ))
+}
+
+/// Why a role gave a run no seats to read: the role was not read, or it holds no agent of the model asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unseated {
+  Unread(Fault),
+  Holds(String),
 }
 
 /// The provider a role holds a model under: that of the first of its agents that is switched on and names
@@ -856,21 +867,29 @@ pub fn rounds_left(app: &App, run: i64, rounds: &[String]) -> usize {
 }
 
 /// What a deep dive's run continues from, where the run it names wrote a result to the same question.
-fn continued(app: &App, ask: &ResearchRunAsk, filing: &Filing) -> Option<Continued> {
+fn continued(app: &App, ask: &ResearchRunAsk, filing: &Filing) -> Result<Option<Continued>, String> {
   let Filing::Page(page) = filing else {
-    return None;
+    return Ok(None);
   };
-  let row = app.store.research_run(page.continues?).ok()?;
-  let written = row.written.clone().filter(|w| !w.trim().is_empty())?;
+  let Some(earlier) = page.continues else {
+    return Ok(None);
+  };
+  let row = app
+    .store
+    .research_run(earlier)
+    .map_err(|why| format!("research run {earlier}, which the try continues, was not read: {why:?}"))?;
+  let Some(written) = row.written.clone().filter(|w| !w.trim().is_empty()) else {
+    return Ok(None);
+  };
   if row.state != ResearchRunState::Closed || row.query.trim() != ask.query.trim() {
-    return None;
+    return Ok(None);
   }
   let rounds = words::runner().rounds.get(&ask.key).map(|p| p.rounds.as_slice()).unwrap_or_default();
-  Some(Continued {
+  Ok(Some(Continued {
     from: row.id,
     written,
     round: rounds_left(app, row.id, rounds),
-  })
+  }))
 }
 
 /// A run under way: what it was composed of and what it holds.
@@ -1045,7 +1064,15 @@ pub async fn launch(
     .map_err(Refused::Failed)?;
   crate::relations::own(&app, owner, &crate::relations::Object::Run(run)).await;
   note(&app, run, "asked", &format!("Research on {}: {}", ask.key, ask.query.trim()));
-  let continued = continued(&app, &ask, &filing);
+  let refuse = |why: String, lost: bool| {
+    note(&app, run, "ended", &format!("The research was refused: {why}"));
+    let _ = app.store.close_research_run(run, "failed", Some(&why), None);
+    if lost { Refused::Unavailable(why) } else { Refused::Upstream(why) }
+  };
+  let continued = match continued(&app, &ask, &filing) {
+    Ok(continued) => continued,
+    Err(why) => return Err(refuse(why, false)),
+  };
   if let Some(earlier) = &continued {
     let _ = app.store.keep_continues(run, earlier.from);
     let rounds = words::runner().rounds.get(&ask.key).map(|p| p.rounds.as_slice()).unwrap_or_default();
@@ -1060,17 +1087,13 @@ pub async fn launch(
       &format!("The research continues from what run {} wrote, {from}.", earlier.from),
     );
   }
-  let refuse = |why: String, lost: bool| {
-    note(&app, run, "ended", &format!("The research was refused: {why}"));
-    let _ = app.store.close_research_run(run, "failed", Some(&why), None);
-    if lost { Refused::Unavailable(why) } else { Refused::Upstream(why) }
-  };
   let role = app.settings.runner.role().to_owned();
   let seats = match run_seats(&app, &role, &ask).await {
     Ok(seats) => seats,
-    Err(fault) => {
+    Err(Unseated::Unread(fault)) => {
       return Err(refuse(format!("agency's role {role} was not read: {fault}"), fault.lost));
     }
+    Err(Unseated::Holds(why)) => return Err(refuse(why, false)),
   };
   if seats.is_empty() {
     return Err(refuse(format!("the role {role} names no seat for the run"), false));
@@ -1153,9 +1176,16 @@ async fn settled(app: &App, going: &Going, sitting: &mut Sitting) -> Result<Road
     // Each seat this walk passed over, with why, which the log says beside the road the run went out on.
     let mut passed: Vec<String> = Vec::new();
     for seat in seats_of(app, going).await? {
-      if !standing(app, run) {
-        pay_back(app, asked.take()).await;
-        return Err("the run was closed before it went out".to_string());
+      match standing(app, run) {
+        Ok(true) => {}
+        Ok(false) => {
+          pay_back(app, asked.take()).await;
+          return Err("the run was closed before it went out".to_string());
+        }
+        Err(why) => {
+          pay_back(app, asked.take()).await;
+          return Err(why);
+        }
       }
       let road = road_of(app, going, &seat).await?;
       let first = going.first(&road);
@@ -1233,8 +1263,12 @@ async fn pay_back(app: &App, demand: Option<i64>) {
 }
 
 /// Whether a run still stands open: `waiting` while no road of its role carries it, `running` once it went out.
-pub fn standing(app: &App, run: i64) -> bool {
-  app.store.research_run(run).is_ok_and(|row| row.state != ResearchRunState::Closed)
+pub fn standing(app: &App, run: i64) -> Result<bool, String> {
+  app
+    .store
+    .research_run(run)
+    .map(|row| row.state != ResearchRunState::Closed)
+    .map_err(|why| format!("research run {run} was not read: {why:?}"))
 }
 
 /// How long a run waits before its role's configuration is read again once no road of it can carry it: the
@@ -1251,7 +1285,8 @@ async fn seats_of(app: &App, going: &Going) -> Result<Vec<Seat>, String> {
   match run_seats(app, &going.role, &going.ask).await {
     Ok(seats) if !seats.is_empty() => Ok(seats),
     Ok(_) => Err(format!("the role {} names no seat for the run", going.role)),
-    Err(fault) => Err(format!("the role {} was not read again: {fault}", going.role)),
+    Err(Unseated::Unread(fault)) => Err(format!("the role {} was not read again: {fault}", going.role)),
+    Err(Unseated::Holds(why)) => Err(why),
   }
 }
 
@@ -2610,7 +2645,10 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
       return;
     }
   };
-  let written = row.written.clone().unwrap_or_default();
+  let Some(written) = row.written.clone() else {
+    eprintln!("bmo-research: research {run}'s document {document_id} is not told: the run kept no result");
+    return;
+  };
   let ask = ResearchRunAsk {
     key: row.key.clone(),
     query: row.query.clone(),
@@ -2640,10 +2678,11 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
   }
   let mut narrations = state.narrations.clone();
   // The room told already, at a sound's earlier failure, is not told again.
-  let told_before = app
-    .store
-    .research_log(run)
-    .is_ok_and(|lines| lines.iter().any(|line| line.kind == "told"));
+  let Some(log) = crate::unread(&format!("research {run}'s log was not read"), app.store.research_log(run))
+  else {
+    return;
+  };
+  let told_before = log.iter().any(|line| line.kind == "told");
   let mut failed_first = false;
   let mut told_early = false;
   if let (true, Some(script)) = (lacking, script.as_deref()) {

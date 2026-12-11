@@ -833,7 +833,7 @@ async fn a_page_a_stopped_daemon_left_finishing_is_finished_and_told_by_the_next
 
   let settings = (*ground.app.settings).clone();
   let store = Store::open(&settings.store_dir()).unwrap();
-  let next = App::new(settings, store, "test-token".into());
+  let next = App::new(settings, store, "test-token".into()).unwrap();
   take_up(&next);
   for handle in tick(&next).await {
     handle.await.unwrap();
@@ -952,7 +952,7 @@ fn readings(ground: &Ground, id: usize) -> usize {
 fn restarted(ground: &Ground) -> std::sync::Arc<App> {
   let settings = (*ground.app.settings).clone();
   let store = Store::open(&settings.store_dir()).unwrap();
-  App::new(settings, store, "test-token".into())
+  App::new(settings, store, "test-token".into()).unwrap()
 }
 
 #[tokio::test]

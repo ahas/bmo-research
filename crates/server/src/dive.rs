@@ -256,10 +256,13 @@ fn same_owner(app: &App, items: Vec<Item>) -> Option<Vec<Item>> {
   let Some(lead) = items.first() else {
     return Some(items);
   };
-  let owner = app.store.item_owner(lead.id).ok()?;
+  let owner =
+    crate::unread(&format!("item {}'s owner was not read", lead.id), app.store.item_owner(lead.id))?;
   let mut kept = Vec::with_capacity(items.len());
   for item in items {
-    if app.store.item_owner(item.id).ok()? == owner {
+    if crate::unread(&format!("item {}'s owner was not read", item.id), app.store.item_owner(item.id))?
+      == owner
+    {
       kept.push(item);
     }
   }
@@ -277,11 +280,14 @@ pub fn next(app: &App, road: &Road) -> Option<(Category, Vec<Item>)> {
   }
   let now = now_ms();
   let mut best: Option<(Option<i64>, Category, Vec<Item>)> = None;
-  for category in app.store.owned_categories().ok()? {
+  for category in crate::unread("the categories were not read", app.store.owned_categories())? {
     if category.state == Running::Stopped || self::road(app, &category) != *road {
       continue;
     }
-    let last = app.store.last_try_at(&category.name).ok()?;
+    let last = crate::unread(
+      &format!("category {}'s last try was not read", category.name),
+      app.store.last_try_at(&category.name),
+    )?;
     let items = if category.shape.gathers() {
       if !gathering_due(app, &category, now)? {
         continue;
@@ -289,9 +295,12 @@ pub fn next(app: &App, road: &Road) -> Option<(Category, Vec<Item>)> {
       if category.shape == CategoryShape::Topic {
         stand_topic(app, &category, now);
       }
-      same_owner(app, app.store.waiting(&category.name, now, -1).ok()?)?
+      same_owner(
+        app,
+        crate::unread(&waiting_unread(&category.name), app.store.waiting(&category.name, now, -1))?,
+      )?
     } else {
-      app.store.waiting(&category.name, now, 1).ok()?
+      crate::unread(&waiting_unread(&category.name), app.store.waiting(&category.name, now, 1))?
     };
     if items.is_empty() {
       continue;
@@ -307,6 +316,10 @@ pub fn next(app: &App, road: &Road) -> Option<(Category, Vec<Item>)> {
   best.map(|(_, category, items)| (category, items))
 }
 
+fn waiting_unread(category: &str) -> String {
+  format!("category {category}'s waiting items were not read")
+}
+
 // The key a topic's standing items are queued under.
 fn standing_key(category: &str) -> String {
   format!("topic:{category}:")
@@ -318,11 +331,12 @@ fn standing_key(category: &str) -> String {
 /// name. One whose try failed waits on and leads the next try, so no second one joins it.
 fn stand_topic(app: &App, category: &Category, now: i64) {
   let prefix = standing_key(&category.name);
-  let waits = app
-    .store
-    .waiting(&category.name, i64::MAX, -1)
-    .is_ok_and(|items| items.iter().any(|item| item.key.starts_with(&prefix)));
-  if waits {
+  let Some(waiting) =
+    crate::unread(&waiting_unread(&category.name), app.store.waiting(&category.name, i64::MAX, -1))
+  else {
+    return;
+  };
+  if waiting.iter().any(|item| item.key.starts_with(&prefix)) {
     return;
   }
   if let Err(why) =
@@ -339,8 +353,14 @@ fn stand_topic(app: &App, category: &Category, now: i64) {
 /// waiting on a retry still to come, so a failed try's items are gathered whole.
 pub fn gathering_due(app: &App, category: &Category, now: i64) -> Option<bool> {
   let gather = category.gather_minutes.unwrap_or(1440).max(1) * 60_000;
-  let filed = app.store.last_filed_at(&category.name).ok()?;
-  let ahead = app.store.retry_ahead(&category.name, now).ok()?;
+  let filed = crate::unread(
+    &format!("category {}'s last filed try was not read", category.name),
+    app.store.last_filed_at(&category.name),
+  )?;
+  let ahead = crate::unread(
+    &format!("category {}'s retries ahead were not read", category.name),
+    app.store.retry_ahead(&category.name, now),
+  )?;
   Some(filed.is_none_or(|at| now - at >= gather) && !ahead)
 }
 
@@ -353,19 +373,27 @@ pub fn road(app: &App, category: &Category) -> (String, String) {
 }
 
 /// The Korean title of the document a follow-up follows from, where its page has a Korean side.
-fn parent_korean_title(app: &App, item: &Item) -> Option<String> {
-  let document = item.origin.document_id?;
-  app.store.rendering(document).ok().flatten().map(|rendering| rendering.title)
+fn parent_korean_title(app: &App, item: &Item) -> Result<Option<String>, String> {
+  let Some(document) = item.origin.document_id else {
+    return Ok(None);
+  };
+  let rendering = app.store.rendering(document).map_err(|why| {
+    format!(
+      "the Korean side of document {document}, which item {} follows, was not read: {why}",
+      item.id
+    )
+  })?;
+  Ok(rendering.map(|rendering| rendering.title))
 }
 
 /// The line under an item's page's title saying where its research came from, in one language, the parent's
 /// Korean title named on the Korean side; none for a brief, which its category's sources gather.
-fn origin_of(app: &App, item: &Item, code: &str) -> Option<String> {
+fn origin_of(app: &App, item: &Item, code: &str) -> Result<Option<String>, String> {
   if item.shape == Shape::Brief {
-    return None;
+    return Ok(None);
   }
-  let title = if code == LANGUAGES[0] { parent_korean_title(app, item) } else { None };
-  page::origin_line(item, code, title.as_deref())
+  let title = if code == LANGUAGES[0] { parent_korean_title(app, item)? } else { None };
+  Ok(page::origin_line(item, code, title.as_deref()))
 }
 
 /// The question a try is asked: one item's shape with its name, address and origin, an advisory's with the
@@ -378,7 +406,7 @@ fn question(
 ) -> Result<String, String> {
   let lead = &items[0];
   let address = lead.address.clone().unwrap_or_default();
-  let origin = origin_of(app, lead, LANGUAGES[1]).unwrap_or_default();
+  let origin = origin_of(app, lead, LANGUAGES[1])?.unwrap_or_default();
   match lead.shape {
     Shape::Brief => {
       let lines: Vec<String> = items
@@ -574,10 +602,11 @@ pub async fn carry(app: Arc<App>, run: i64, asked: Option<i64>) {
   app.places.wake();
 }
 
-/// Whether a category stands stopped now: its items are taken by no try, and a run of its own that has not
+/// Whether a category stands stopped now, none where it was not read: its items are taken by no try, and a run of its own that has not
 /// gone out yet is stood down (`docs/api.md`, 「The state」).
-fn stopped(app: &App, category: &str) -> bool {
-  app.store.category(category).is_ok_and(|c| c.state == Running::Stopped)
+fn stopped(app: &App, category: &str) -> Option<bool> {
+  let read = app.store.category(category);
+  crate::unread(&format!("category {category} was not read"), read).map(|c| c.state == Running::Stopped)
 }
 
 /// One try carried to its end: asked of the runner as a research of the road its category goes out on, where
@@ -585,17 +614,35 @@ fn stopped(app: &App, category: &str) -> bool {
 /// uncounted; one that fails on its content is counted. A category stopped while its run still waits for a
 /// road and a card starts no run at all, so the wait is ended and its try put back uncounted.
 async fn carried(app: Arc<App>, run: i64, asked: Option<i64>) {
-  let Ok(row) = app.store.run(run) else {
-    return;
+  let row = match app.store.run(run) {
+    Ok(row) => row,
+    Err(why) => {
+      return eprintln!("bmo-research: try {run} was not read, so it is carried no further: {why:?}");
+    }
   };
-  let items: Vec<Item> = row.item_ids.iter().filter_map(|id| app.store.item(*id).ok()).collect();
+  let mut items: Vec<Item> = Vec::with_capacity(row.item_ids.len());
+  for id in &row.item_ids {
+    match app.store.item(*id) {
+      Ok(item) => items.push(item),
+      Err(why) => {
+        let error = format!("item {id} of the try was not read: {why:?}, so the try is not counted");
+        eprintln!("bmo-research: try {run}: {error}");
+        let _ = app.store.requeue(run, "refused", None, &error, app.settings.retries);
+        return;
+      }
+    }
+  }
   let Some(lead) = items.first().cloned() else {
     let _ = app.store.end_run(run, "failed", None, Some("the try carries no item"));
     return;
   };
-  let Ok(category) = app.store.category(&row.category_name) else {
-    let _ = app.store.end_run(run, "failed", None, Some("the try's category no longer stands"));
-    return;
+  let category = match app.store.category(&row.category_name) {
+    Ok(category) => category,
+    Err(why) => {
+      let error = format!("the try's category {} was not read: {why:?}", row.category_name);
+      let _ = app.store.end_run(run, "failed", None, Some(&error));
+      return;
+    }
   };
   let owner = match app.store.item_owner(lead.id) {
     Ok(owner) => owner,
@@ -608,15 +655,28 @@ async fn carried(app: Arc<App>, run: i64, asked: Option<i64>) {
     },
     _ => Vec::new(),
   };
-  let earlier = app.store.earlier_research_run(lead.id, run).ok().flatten();
+  let earlier = match app.store.earlier_research_run(lead.id, run) {
+    Ok(earlier) => earlier,
+    Err(why) => {
+      let why = format!("the research before item {}'s try was not read: {why}", lead.id);
+      return interrupt(&app, run, &lead, "refused", None, &why);
+    }
+  };
   // A run before this try that filed its document for the same question is taken up rather than asked again.
-  let filed_before = earlier.filter(|id| {
-    app.store.research_run(*id).is_ok_and(|row| {
-      row.state == ResearchRunState::Closed
+  let filed_before = match earlier {
+    Some(id) => match app.store.research_run(id) {
+      Ok(row) => (row.state == ResearchRunState::Closed
         && row.document_id.is_some()
-        && question(&app, &category, &items, &inventory).is_ok_and(|asked| row.query.trim() == asked.trim())
-    })
-  });
+        && question(&app, &category, &items, &inventory)
+          .is_ok_and(|asked| row.query.trim() == asked.trim()))
+      .then_some(id),
+      Err(why) => {
+        let why = format!("research run {id}, before item {}'s try, was not read: {why:?}", lead.id);
+        return interrupt(&app, run, &lead, "refused", None, &why);
+      }
+    },
+    None => None,
+  };
   let run_id = match asked.or(filed_before) {
     Some(id) => {
       if asked.is_none() {
@@ -641,11 +701,15 @@ async fn carried(app: Arc<App>, run: i64, asked: Option<i64>) {
         Shape::Advisory => crate::stack::age_floor(&inventory).map(|floor| floor.line()),
         _ => None,
       };
+      let origin = match origin_of(&app, &lead, LANGUAGES[1]) {
+        Ok(origin) => origin,
+        Err(why) => return fail(&app, run, &lead, None, "refused", None, &why).await,
+      };
       let filing = Filing::Page(PageAsk {
         category: lead.shape.as_str().to_owned(),
         sections: words::document().sections.of(lead.shape).to_vec(),
         opening: words::document().opening.of(lead.shape).to_vec(),
-        origin: origin_of(&app, &lead, LANGUAGES[1]),
+        origin,
         continues: earlier,
         floor,
       });
@@ -674,7 +738,7 @@ async fn carried(app: Arc<App>, run: i64, asked: Option<i64>) {
     };
     // A run that has not gone out yet is one a stopped category never started: it is cut, the wait on its
     // card gives the card back when the run closes, and its items go back as they stood.
-    if waits_for_a_road && stopped(&app, &category.name) {
+    if waits_for_a_road && stopped(&app, &category.name) == Some(true) {
       let why = format!("its category {} was stopped while the research waited for a road", category.name);
       if app.store.close_research_run(run_id, "cut", Some(&why), None).unwrap_or(false) {
         let _ = app.store.log_research(run_id, "ended", &format!("The research was cut: {why}."));
@@ -760,8 +824,12 @@ async fn carried(app: Arc<App>, run: i64, asked: Option<i64>) {
   let _ = app.store.open_page(document_id, Some(lead.id), &english, &[], Some(retry_at));
   let mut finishing = false;
   for item in &items {
-    if app.store.file(item.id, &filed).unwrap_or(false) && item.id == lead.id {
-      finishing = true;
+    match app.store.file(item.id, &filed) {
+      Ok(released) => finishing |= released && item.id == lead.id,
+      Err(why) => {
+        let why = format!("item {}'s filing was not kept: {why}", item.id);
+        return fail(&app, run, &lead, Some(run_id), "failed", outcome.as_deref(), &why).await;
+      }
     }
   }
   if !finishing {
@@ -937,16 +1005,14 @@ pub async fn narration(
     None => {
       let text = match speech {
         Speech::Written(script) => script.to_string(),
-        Speech::Translated { name, script } => {
-          match app.store.page_text(document_id, KOREAN_WORDS).ok().flatten() {
-            Some(words) => words,
-            None => {
-              let words = translation::narration(app, name, script).await?;
-              let _ = app.store.keep_page_text(document_id, KOREAN_WORDS, &words);
-              words
-            }
+        Speech::Translated { name, script } => match app.store.page_text(document_id, KOREAN_WORDS)? {
+          Some(words) => words,
+          None => {
+            let words = translation::narration(app, name, script).await?;
+            let _ = app.store.keep_page_text(document_id, KOREAN_WORDS, &words);
+            words
           }
-        }
+        },
       };
       let spoken = speakable(&text, VOICE_MOST_CHARACTERS);
       let (whole, kept) = (text.trim().chars().count(), spoken.chars().count());
@@ -983,18 +1049,20 @@ pub async fn narration(
 
 /// The page's English body: the check's rewrite where it rewrote one, else the run's result drawn as the
 /// page holds it.
-fn english_body(app: &App, lead: &Item, document_id: i64, source: &Source) -> String {
-  match app.store.page_text(document_id, ENGLISH_BODY).ok().flatten() {
+fn english_body(app: &App, lead: &Item, document_id: i64, source: &Source) -> Result<String, String> {
+  Ok(match app.store.page_text(document_id, ENGLISH_BODY)? {
     Some(body) => body,
     None => document::page_body(&source.drawn, &source.title, words::document().opening.of(lead.shape)),
-  }
+  })
 }
 
 /// The page's English script: the check's rewrite where it rewrote it, else the run's result's, or none
 /// where the result has none.
-fn english_script(app: &App, document_id: i64, source: &Source) -> Option<String> {
-  let script = source.drawn.narration.clone().filter(|script| !script.trim().is_empty())?;
-  Some(app.store.page_text(document_id, ENGLISH_SCRIPT).ok().flatten().unwrap_or(script))
+fn english_script(app: &App, document_id: i64, source: &Source) -> Result<Option<String>, String> {
+  let Some(script) = source.drawn.narration.clone().filter(|script| !script.trim().is_empty()) else {
+    return Ok(None);
+  };
+  Ok(Some(app.store.page_text(document_id, ENGLISH_SCRIPT)?.unwrap_or(script)))
 }
 
 /// A page as it is drawn now: its HTML, the title it is set under and its document's labels.
@@ -1013,8 +1081,8 @@ fn drawing(
   rendering: Option<&Rendering>,
   narrations: &[(&str, String)],
   figures: &[Figure],
-) -> Drawing {
-  let origins = LANGUAGES.map(|code| origin_of(app, lead, code));
+) -> Result<Drawing, String> {
+  let origins = [origin_of(app, lead, LANGUAGES[0])?, origin_of(app, lead, LANGUAGES[1])?];
   let mut sides = Vec::new();
   if let Some(korean) = rendering {
     sides.push(Side {
@@ -1039,11 +1107,11 @@ fn drawing(
     .collect();
   let languages: Vec<&str> = sides.iter().map(|side| side.code).collect();
   let labels = page_labels(source, lead, &languages, &lead.pending);
-  Drawing {
+  Ok(Drawing {
     html: page::compose_with(&sides, &sounds, figures),
     title: sides[0].title.to_owned(),
     labels,
-  }
+  })
 }
 
 /// A page's document's labels: its run's, with the languages the page holds, its lead item's shape as its
@@ -1103,7 +1171,7 @@ async fn redraw(
     app,
     owner,
     document_id,
-    &drawing(app, lead, drawn_from, rendering, narrations, &figures),
+    &drawing(app, lead, drawn_from, rendering, narrations, &figures)?,
   )
   .await
 }
@@ -1227,7 +1295,7 @@ async fn drawn_again(
     true => app.store.rendering(document_id)?,
     false => None,
   };
-  let english = english_body(app, item, document_id, &source);
+  let english = english_body(app, item, document_id, &source)?;
   let mut item = item.clone();
   let mut set_aside = false;
   if let Some(korean) = rendering.as_ref() {
@@ -1254,7 +1322,7 @@ async fn drawn_again(
   let narrations = played(&item.narrations, check.as_ref());
   let kept = document::kept_pictures(app, owner, document_id, &source.drawn).await;
   let figures = document::figures(&source.drawn, &kept);
-  let drawn = drawing(app, &item, (&source, &english), rendering.as_ref(), &narrations, &figures);
+  let drawn = drawing(app, &item, (&source, &english), rendering.as_ref(), &narrations, &figures)?;
   if app.peers.kept_page(owner, document_id).await? == drawn.html
     && app.peers.kept_labels(owner, document_id).await? == drawn.labels
   {
@@ -1328,7 +1396,10 @@ async fn ask_check(
   korean: &Rendering,
   script: Option<&str>,
 ) -> Option<PageCheck> {
-  let words = app.store.page_text(document_id, KOREAN_WORDS).ok().flatten();
+  let words = crate::unread(
+    &format!("item {}'s Korean narration words were not read", lead.id),
+    app.store.page_text(document_id, KOREAN_WORDS),
+  )?;
   let page = pagecheck::page(
     &Shown {
       title: &source.title,
@@ -1360,7 +1431,8 @@ async fn ask_check(
     eprintln!("bmo-research: item {}'s page check was not kept: {why}", lead.id);
     return None;
   }
-  app.store.check(document_id).ok().flatten()
+  crate::unread(&format!("item {}'s page check was not read", lead.id), app.store.check(document_id))
+    .flatten()
 }
 
 /// How many of a check's fixes are neither applied nor left out.
@@ -1494,12 +1566,26 @@ async fn finish(
   let unread = |why: String| eprintln!("bmo-research: item {}'s page could not be read: {why}", lead.id);
   let state = app.store.page_state(document_id).map_err(unread).ok()?;
   let mut check = app.store.check(document_id).map_err(unread).ok()?;
-  let checking = app.store.item(lead.id).is_ok_and(|item| item.state == ItemState::Finishing);
+  let checking = crate::unread(&format!("item {} was not read", lead.id), app.store.item(lead.id))?.state
+    == ItemState::Finishing;
   let had = state.languages.iter().any(|code| code == LANGUAGES[0]);
-  let mut rendering = if had { app.store.rendering(document_id).ok().flatten() } else { None };
+  let mut rendering = if had {
+    crate::unread(
+      &format!("item {}'s Korean side was not read", lead.id),
+      app.store.rendering(document_id),
+    )?
+  } else {
+    None
+  };
   let ask_korean = rendering.is_none();
-  let mut english = english_body(app, lead, document_id, source);
-  let script = english_script(app, document_id, source);
+  let mut english = crate::unread(
+    &format!("item {}'s English body was not read", lead.id),
+    english_body(app, lead, document_id, source),
+  )?;
+  let script = crate::unread(
+    &format!("item {}'s English script was not read", lead.id),
+    english_script(app, document_id, source),
+  )?;
   let lacking = LANGUAGES
     .into_iter()
     .any(|code| script.is_some() && !state.narrations.iter().any(|had| had == code));
@@ -1548,7 +1634,10 @@ async fn finish(
     .into_iter()
     .filter(|code| fixing.iter().any(|had| had == code) && !sounds.iter().any(|had| had == code))
     .collect();
-  let script = english_script(app, document_id, source);
+  let script = crate::unread(
+    &format!("item {}'s English script was not read", lead.id),
+    english_script(app, document_id, source),
+  )?;
   heard |= make_sounds(app, owner, page, (script.as_deref(), check.as_ref()), &dropped, &mut sounds).await;
   if fresh || heard || !fixed.is_empty() {
     let names = played(&sounds, check.as_ref());
@@ -1560,8 +1649,13 @@ async fn finish(
         if heard {
           let _ = app.store.keep_narrations(document_id, &sounds);
         }
-        if let Some(had) = check.as_mut().filter(|_| !fixed.is_empty()) {
-          if english != english_body(app, lead, document_id, source) {
+        if let Some(had) = check.as_mut().filter(|_| !fixed.is_empty())
+          && let Some(kept) = crate::unread(
+            &format!("item {}'s English body was not read, so its fixes stay unapplied", lead.id),
+            english_body(app, lead, document_id, source),
+          )
+        {
+          if english != kept {
             let _ = app.store.keep_page_text(document_id, ENGLISH_BODY, &english);
           }
           had.applied.extend(fixed.iter().copied());
@@ -1716,12 +1810,16 @@ async fn report(
     }
     None => {}
     Some(korean) if finishing => {
+      let parent = match parent_korean_title(app, lead) {
+        Ok(parent) => parent,
+        Err(why) => return eprintln!("bmo-research: item {} is not told yet: {why}", lead.id),
+      };
       if crate::unread(
         &format!("item {}'s finishing was not kept", lead.id),
         app.store.finished(lead.id, filed.document_id),
       ) == Some(true)
       {
-        tell(app, category, lead, filed, korean, exposure).await;
+        tell(app, category, lead, filed, (korean, parent.as_deref()), exposure).await;
         let _ = app.store.log_research(run, "told", "The page is whole, and its report was told.");
       }
     }
@@ -1790,7 +1888,7 @@ pub async fn repair(app: &App) {
   };
   app.repairs.keep_only(&unrepaired.iter().map(|item| item.id).collect());
   for item in unrepaired {
-    if stopped(app, &item.category_name) {
+    if stopped(app, &item.category_name) != Some(false) {
       continue;
     }
     match groups.iter_mut().find(|group| item.run_id.is_some() && group[0].run_id == item.run_id) {
@@ -1980,11 +2078,10 @@ async fn tell(
   category: &Category,
   lead: &Item,
   filed: &Filed,
-  korean: &Rendering,
+  (korean, parent): (&Rendering, Option<&str>),
   exposure: &Exposure,
 ) {
-  let parent = parent_korean_title(app, lead);
-  notify(app, category, lead, &notice(lead, filed, korean, parent.as_deref()), "report").await;
+  notify(app, category, lead, &notice(lead, filed, korean, parent), "report").await;
   if lead.shape != Shape::Advisory {
     return;
   }
@@ -2201,7 +2298,10 @@ pub async fn tell_by_run(
       .send_turn(started, &body)
       .await
       .map_err(|fault| format!("the notice's turn did not come back: {fault}"))?;
-    Ok(turned["outcome"].as_str().unwrap_or("answered").to_string())
+    turned["outcome"]
+      .as_str()
+      .map(str::to_string)
+      .ok_or_else(|| "the notice's turn came back with no outcome".to_string())
   }
   .await;
   if let Some(session) = &session {

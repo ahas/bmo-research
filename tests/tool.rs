@@ -359,11 +359,14 @@ fn a_rulebook_the_record_hands_is_its_skill_whole_with_the_asker_s_own_rule_afte
   );
 
   std::fs::write(root.join(research_tool::PEOPLE), "[[person]]\nname = 1\n").unwrap();
-  let unread = read(handed(json!("Sam")), "bmo-research-restaurants");
-  assert!(
-    unread.contains("could not be read") && unread.contains("apply the default rule"),
-    "{unread}"
-  );
+  let refused = research_tool::rulebook(
+    &inside,
+    &root,
+    &handed(json!("Sam")),
+    &json!({"name": "bmo-research-restaurants"}),
+  )
+  .unwrap_err();
+  assert!(refused.starts_with("the asker's own rule was not read"), "{refused}");
 }
 
 #[test]

@@ -561,7 +561,15 @@ pub fn keep_agreeing(app: &App, document_id: i64, english: &English<'_>, korean:
   }
   let mut kept = 0;
   for (part, korean) in pairs {
-    let held = app.store.translated_part(document_id, part).ok().flatten();
+    let held = match app.store.translated_part(document_id, part) {
+      Ok(held) => held,
+      Err(why) => {
+        eprintln!(
+          "bmo-research: a part of document {document_id}'s Korean side was not read, so it is not kept: {why}"
+        );
+        continue;
+      }
+    };
     if held.is_some_and(|held| structure::agrees(part, &held)) || !structure::agrees(part, &korean) {
       continue;
     }

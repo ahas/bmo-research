@@ -459,14 +459,13 @@ pub struct SearchDocumentWords {
   pub pictures_none: String,
 }
 
-/// The words a run's document is written in, by language: `ko`, and `en` for every other.
+/// The words a run's document is written in, by language (`ko` or `en`, the two `document::language_of` gives).
 pub fn search_document(language: &str) -> &'static SearchDocumentWords {
   static WORDS: LazyLock<BTreeMap<String, SearchDocumentWords>> =
     LazyLock::new(|| toml::from_str(SEARCH_DOCUMENT).expect("prompts/search/document.toml reads"));
   WORDS
     .get(language)
-    .or_else(|| WORDS.get("en"))
-    .expect("prompts/search/document.toml holds en")
+    .unwrap_or_else(|| panic!("prompts/search/document.toml holds no words in {language}"))
 }
 
 /// One research key's rounds, asked in turn to the last.

@@ -62,7 +62,7 @@ pub struct App {
 }
 
 impl App {
-  pub fn new(settings: config::Settings, store: store::Store, token: String) -> Arc<App> {
+  pub fn new(settings: config::Settings, store: store::Store, token: String) -> Result<Arc<App>, String> {
     if !settings.runner.skills.trim().is_empty() {
       words::hold_skills(config::expand(settings.runner.skills.trim()));
     }
@@ -70,9 +70,11 @@ impl App {
     let http = reqwest::Client::builder()
       .user_agent(format!("{}/{}", settings.user_agent, VERSION))
       .build()
-      .unwrap_or_default();
+      .map_err(|why| {
+        format!("the settings' user_agent \"{}\" builds no HTTP client: {why}", settings.user_agent)
+      })?;
     let stop = stop::Stop::default();
-    Arc::new(App {
+    Ok(Arc::new(App {
       peers: peers::Peers::new(settings.clone(), stop.watch()),
       settings,
       store,
@@ -83,7 +85,7 @@ impl App {
       pages: dive::Pages::default(),
       repairs: dive::Repairs::default(),
       stop,
-    })
+    }))
   }
 }
 

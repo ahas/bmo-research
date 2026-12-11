@@ -115,7 +115,12 @@ pub async fn open(app: Arc<App>, ask: BranchAsk) -> Result<BranchEnd, Refusal> {
       return Ok(failed(index, &format!("the arbiter granted this branch no card: {why}")));
     }
   }
-  let role = row.record["role"].as_str().unwrap_or_default().to_string();
+  let Some(role) = row.record["role"].as_str().map(str::to_owned) else {
+    return Ok(failed(
+      index,
+      &format!("research run {}'s record names no role for its branches", row.id),
+    ));
+  };
   // A branch goes out on its run's road, which is the road its role's seats are looked for on.
   let named = (!row.provider.is_empty() && !row.model.is_empty())
     .then_some((row.provider.as_str(), row.model.as_str()));
@@ -170,7 +175,9 @@ async fn carried(
   let record = runner::branch_record(&row.record, row.id);
   let capabilities = runner::capabilities(app, false, false);
   let name = format!("research-{}-branch-{index}", row.id);
-  let source = row.record["source"].as_str().unwrap_or(LINE);
+  let source = row.record["source"]
+    .as_str()
+    .ok_or_else(|| format!("research run {}'s record names no source", row.id))?;
   let body = runner::turn_body(
     &branch_prompt(angle),
     &Turn {
@@ -187,7 +194,7 @@ async fn carried(
       .map(|held| runner::seats(&held, named))
       .map_err(|fault| format!("agency's role {role} was not read for the branch: {fault}"))?;
     for seat in seats {
-      if !runner::runs(app, row.id) {
+      if !runner::runs(app, row.id)? {
         return Err(NO_LONGER_RUNNING.to_string());
       }
       let session = match runner::start_session(

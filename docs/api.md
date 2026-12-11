@@ -168,7 +168,8 @@ the one to read.
 - **A new source** names `categoryName` and `kind` and, where the kind takes them, `address`, `query`,
   `pattern`, `strategy`, `filter`, `everyMinutes` and `limit`. A category that does not stand is 404
   `not-found`; a kind outside `docs/sources.md`, a kind that needs a query given none, an `everyMinutes` or
-  a `limit` below 1 is 400 `bad-request`. An address left out is the kind's own.
+  a `limit` below 1 is 400 `bad-request`. An address left out is the kind's own, a `limit` left out the settings'
+  `source_limit`.
 - **A `page` source** names its `address` and a `pattern` (`docs/sources.md`, 「A page」), and may name its
   `strategy`, `direct` where it names none. A `page` source with no pattern, a pattern that is no path
   prefix and does not read as a regular expression, a strategy other than `direct` or `browser`, or a

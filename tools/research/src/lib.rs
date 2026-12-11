@@ -421,7 +421,7 @@ pub fn skill(
     account,
   };
   let folder = skills_folder(here).ok_or_else(|| format!("no {SKILLS} stands above {}", here.display()))?;
-  let placed = placed_skills(&folder);
+  let placed = placed_skills(&folder)?;
   if !placed.contains(&name) {
     return Err(format!("{name} is no research skill: {}", placed.join(", ")));
   }
@@ -437,34 +437,35 @@ pub struct Asker {
 }
 
 /// The names of the skills placed in `folder`, in order.
-pub fn placed_skills(folder: &Path) -> Vec<String> {
-  let mut names: Vec<String> = std::fs::read_dir(folder)
-    .map(|entries| {
-      entries
-        .filter_map(Result::ok)
-        .filter(|entry| entry.path().join("SKILL.md").is_file())
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .collect()
-    })
-    .unwrap_or_default();
+pub fn placed_skills(folder: &Path) -> Result<Vec<String>, String> {
+  let unread = |e: std::io::Error| format!("the skills folder {} was not read: {e}", folder.display());
+  let mut names = Vec::new();
+  for entry in std::fs::read_dir(folder).map_err(unread)? {
+    let entry = entry.map_err(unread)?;
+    if entry.path().join("SKILL.md").is_file()
+      && let Ok(name) = entry.file_name().into_string()
+    {
+      names.push(name);
+    }
+  }
   names.sort();
-  names
+  Ok(names)
 }
 
 /// The skill `name` under `folder`, its front matter left out, then the asker's own rule for it under
-/// [`OWN_RULE`] where they keep one; a file of the people's rules that does not read is said in its place.
+/// [`OWN_RULE`] where they keep one; a file of the people's rules that does not read refuses the call.
 fn with_own_rule(folder: &Path, data_root: &Path, name: &str, asker: &Asker) -> Result<String, String> {
   let path = folder.join(name).join("SKILL.md");
   let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
   let whole = format!("SKILL {name}:\n{}", skill_body(&text));
-  Ok(match own_rule(data_root, asker, name) {
-    Ok(Some(rule)) => format!("{}\n\n{OWN_RULE}\n{}\n", whole.trim_end(), rule.trim()),
-    Ok(None) => whole,
-    Err(why) => format!(
-      "{}\n\nThe asker's own rule could not be read ({why}): apply the default rule and say so.\n",
-      whole.trim_end()
-    ),
-  })
+  Ok(
+    match own_rule(data_root, asker, name)
+      .map_err(|why| format!("the asker's own rule was not read: {why}"))?
+    {
+      Some(rule) => format!("{}\n\n{OWN_RULE}\n{}\n", whole.trim_end(), rule.trim()),
+      None => whole,
+    },
+  )
 }
 
 /// A `SKILL.md`'s body: what follows its front matter block, as the markdown reader finds the block, with

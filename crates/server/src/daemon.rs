@@ -52,7 +52,7 @@ pub async fn run() -> Result<(), String> {
   let token = token(&settings)?;
   let store = Store::open(&settings.store_dir())?;
   let listen = settings.listen.clone();
-  let app = App::new(settings, store, token);
+  let app = App::new(settings, store, token)?;
   let cut = crate::runner::sweep(&app).await;
   if cut > 0 {
     eprintln!("bmo-research: {cut} research runs left open were closed as cut");

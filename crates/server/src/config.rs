@@ -24,6 +24,8 @@ pub struct Settings {
   /// How long a stop waits for what is in flight before it hands back the rest (`docs/runner.md`, 「A stop」).
   pub stop_seconds: u64,
   pub user_agent: String,
+  /// How many items one reading of a source asks for where the source is added naming no `limit`.
+  pub source_limit: i64,
   pub road: Road,
   pub translation: Translation,
   pub engine: Engine,
@@ -58,6 +60,7 @@ impl Default for Settings {
       poll_seconds: 30,
       stop_seconds: 20,
       user_agent: "bmo-research".into(),
+      source_limit: 30,
       road: Road::default(),
       translation: Translation::default(),
       engine: Engine::default(),

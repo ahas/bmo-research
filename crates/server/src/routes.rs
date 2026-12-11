@@ -611,7 +611,10 @@ async fn create_source(State(app): Shared, headers: HeaderMap, bytes: Bytes) -> 
     Some(a) => a,
     None => return bad(format!("a {} source needs an address", new.kind)),
   };
-  answered(app.store.add_source(&new, &address, new.limit.unwrap_or(30)), StatusCode::CREATED)
+  answered(
+    app.store.add_source(&new, &address, new.limit.unwrap_or(app.settings.source_limit)),
+    StatusCode::CREATED,
+  )
 }
 
 async fn get_source(State(app): Shared, headers: HeaderMap, Path(id): Path<String>) -> Response {

@@ -81,7 +81,10 @@ pub fn watched(app: &App, provider: &str, model: &str) -> Option<Watched> {
 /// for itself, waited on until granted however long that takes and given back when the run ends. None where the
 /// road is not one the watch names.
 pub async fn run_card(app: &App, run: i64, road: &Road, model: &Watched) -> Option<i64> {
-  let wanted = || crate::runner::standing(app, run);
+  let wanted = || {
+    crate::unread(&format!("research run {run} was not read"), crate::runner::standing(app, run))
+      .unwrap_or(true)
+  };
   asked(app, run, road, model, &wanted).await
 }
 
@@ -322,7 +325,7 @@ pub async fn branch_card(
     .extend(app.settings.engine.demand_terms());
   let mut held: Option<i64> = None;
   loop {
-    if !crate::runner::runs(app, run_id) {
+    if !crate::runner::runs(app, run_id).map_err(Uncarded::Failed)? {
       if let Some(id) = held {
         give_back(app, id).await;
       }

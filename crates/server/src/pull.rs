@@ -181,10 +181,8 @@ pub async fn wakes(app: Arc<App>) {
 async fn carry(app: Arc<App>, road: Road) {
   let taken = dive::next(&app, &road).and_then(|(category, items)| {
     let ids: Vec<i64> = items.iter().map(|item| item.id).collect();
-    app
-      .store
-      .start_try(&category.name, &ids)
-      .ok()
+    let started = app.store.start_try(&category.name, &ids);
+    crate::unread(&format!("category {}'s try was not started", category.name), started)
       .flatten()
       .map(|(run, _)| (category.name, run))
   });

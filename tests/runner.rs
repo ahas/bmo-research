@@ -1175,7 +1175,8 @@ async fn a_run_naming_a_model_alone_goes_out_on_the_provider_an_agent_of_its_rol
     .await
     .unwrap_err();
   assert!(
-    refused.contains("no switched-on agent of the role voyager holds the model other-model"),
+    refused.ends_with("no switched-on agent of the role voyager holds the model other-model")
+      && !refused.contains("was not read"),
     "{refused}"
   );
 }

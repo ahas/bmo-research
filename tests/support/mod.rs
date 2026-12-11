@@ -1017,7 +1017,11 @@ fn result_of(world: &World, run: i64) -> String {
 
 async fn research_turn(w: &Shared, name: &str) -> Response {
   let Some(run) = run_of(name) else {
-    return (StatusCode::CREATED, axum::Json(json!({"id": 1, "state": "ended"}))).into_response();
+    return (
+      StatusCode::CREATED,
+      axum::Json(json!({"id": 1, "state": "ended", "outcome": "answered"})),
+    )
+      .into_response();
   };
   let branch = name.contains("-branch-");
   if branch {
@@ -2235,7 +2239,7 @@ pub async fn unowned(change: impl FnOnce(&mut Settings)) -> Ground {
   settings.runner.skills = skills().to_string_lossy().into_owned();
   change(&mut settings);
   let store = Store::open(&settings.store_dir()).unwrap();
-  let app = App::new(settings, store, "test-token".into());
+  let app = App::new(settings, store, "test-token".into()).unwrap();
   Ground {
     world,
     app,

@@ -200,7 +200,7 @@ async fn own(account: Option<i64>, unit: Option<i64>, categories: Vec<String>) -
   let settings = Settings::load()?;
   let token = settings.read_token()?;
   let store = Store::open(&settings.store_dir())?;
-  let app = App::new(settings, store, token);
+  let app = App::new(settings, store, token)?;
   let [named, items, runs, rows] = app.store.settle(owner, &categories)?;
   println!("settled {named} categories, {items} items, {runs} research runs and {rows} stack rows");
   for category in app.store.bare_categories_of(owner)? {
@@ -227,7 +227,7 @@ async fn redraw() -> Result<(), String> {
   let settings = Settings::load()?;
   let token = settings.read_token()?;
   let store = Store::open(&settings.store_dir())?;
-  let app = App::new(settings, store, token);
+  let app = App::new(settings, store, token)?;
   let set = research_server::dive::redraw_filed(&app).await;
   println!("{set} pages drawn again");
   Ok(())
