@@ -1924,10 +1924,17 @@ pub async fn repair(app: &App) {
 
 /// Tell the stuck item's category's recipients the notice, with the item's name and tries set in.
 async fn tell_stuck(app: &App, lead: &Item, notice_words: &str, kind: &str) {
-  if let Ok(category) = app.store.category(&lead.category_name) {
-    let notice = fill(notice_words, &[("name", &lead.name), ("tries", &lead.tries.to_string())]);
-    notify(app, &category, lead, &notice, kind).await;
-  }
+  let Some(category) = crate::unread(
+    &format!(
+      "item {}'s category {} was not read, so its stuck notice is not told",
+      lead.id, lead.category_name
+    ),
+    app.store.category(&lead.category_name),
+  ) else {
+    return;
+  };
+  let notice = fill(notice_words, &[("name", &lead.name), ("tries", &lead.tries.to_string())]);
+  notify(app, &category, lead, &notice, kind).await;
 }
 
 /// The job item a stuck group's repair is filed as: the words of `prompts/repair.toml` with the evidence set

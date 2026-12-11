@@ -438,8 +438,8 @@ the one to read.
   `hostIntervalMs` and `engineIntervalMs` (null where the web tools' default stands), `keys` (each `key`,
   `branches`, `pages` and `branchPages`, the last two null for no ceiling), `source` (`default`
   where the settings file's stand, `set` once changed), `engines` (each `name`, `category`, `state`, `reason`,
-  `observedAt` and `suspendedUntil`, as the web tools answer them; null where they could not be read) and
-  `enginesUnread` (why not, or null).
+  `observedAt` and `suspendedUntil`, as the web tools answer them; null where they could not be read, or an
+  engine names no `name` or `state`) and `enginesUnread` (why not, or null).
 - **A change** names any of `branchRole`, `strategy`, `hostIntervalMs`, `engineIntervalMs` (null returns to
   the web tools' default) and `keys`; a key's `pages` or `branchPages` left out keeps what it holds. A role
   agency's `GET /roles` does not list, a strategy outside the three, a gap below 0, a key that is no research

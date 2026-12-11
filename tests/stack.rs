@@ -130,7 +130,7 @@ fn a_unit_s_deploy_record_is_a_component_with_its_version_or_its_commit() {
     },
     ..Settings::default()
   };
-  let rows = stack::deployed(&settings);
+  let rows = stack::deployed(&settings).unwrap();
   let named: Vec<(&str, Option<&str>)> =
     rows.iter().map(|row| (row.component.as_str(), row.version.as_deref())).collect();
   assert_eq!(named, [("alpha", Some("1.2.3")), ("beta", Some("fedcba654321"))]);
@@ -151,8 +151,41 @@ fn the_deploy_records_stand_beside_a_default_data_root() {
     data_root: root.join("bmo/data"),
     ..Settings::default()
   };
-  let rows = stack::deployed(&settings);
+  let rows = stack::deployed(&settings).unwrap();
   assert_eq!(rows.len(), 1, "{rows:?}");
   assert_eq!(rows[0].component, "gamma");
   assert_eq!(rows[0].version.as_deref(), Some("0123456789ab"));
+}
+
+#[test]
+fn a_deploy_record_that_does_not_read_fails_the_inventory_naming_its_file() {
+  let root = support::scratch();
+  std::fs::create_dir_all(root.join("bmo-delta")).unwrap();
+  let record = root.join("bmo-delta/deployed.json");
+  let settings = Settings {
+    stack: research_server::config::Stack {
+      roots: vec![root.to_string_lossy().into_owned()],
+    },
+    ..Settings::default()
+  };
+  for (text, lacks) in [
+    ("not json", "does not read as a record"),
+    (r#"{"at":"2026-09-01T00:00:00Z"}"#, "names neither a version nor a commit"),
+    (r#"{"commit":"abc"}"#, "names no `at` that reads as a time"),
+  ] {
+    std::fs::write(&record, text).unwrap();
+    let refused = stack::deployed(&settings).unwrap_err();
+    assert!(
+      refused.contains(&record.to_string_lossy().into_owned()) && refused.contains(lacks),
+      "{refused}"
+    );
+  }
+  let absent = Settings {
+    stack: research_server::config::Stack {
+      roots: vec![root.join("missing").to_string_lossy().into_owned()],
+    },
+    ..Settings::default()
+  };
+  let refused = stack::deployed(&absent).unwrap_err();
+  assert!(refused.contains("the deploy root") && refused.contains("was not read"), "{refused}");
 }

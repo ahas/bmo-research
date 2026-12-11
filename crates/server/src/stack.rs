@@ -54,7 +54,7 @@ pub async fn inventory(app: &App, owner: Option<Owner>) -> Result<Vec<Recorded>,
   let mut held = relations::holds(app, owner, VIEWER, &objects).await?;
   let deployments = held.pop().unwrap_or(false);
   let rows = stack.into_iter().zip(held).filter_map(|(row, held)| held.then_some(row)).collect();
-  let deployed = if deployments { deployed(&app.settings) } else { Vec::new() };
+  let deployed = if deployments { deployed(&app.settings)? } else { Vec::new() };
   Ok(recorded(rows, deployed))
 }
 
@@ -151,20 +151,25 @@ pub fn floor_text(floor: Option<&AgeFloor>) -> String {
 
 /// The deployments' records, one row each: a unit's live commit, its release version where the record
 /// names one, and the moment it was recorded. The folders are the settings' roots; empty reads the folders
-/// beside the data root's own, where the unit deployments stand.
-pub fn deployed(settings: &Settings) -> Vec<Recorded> {
+/// beside the data root's own, where the unit deployments stand. A folder that does not read, and a record
+/// that does not read or lacks what a record names, fail the inventory, naming the file.
+pub fn deployed(settings: &Settings) -> Result<Vec<Recorded>, String> {
   let mut rows = Vec::new();
   for root in roots(settings) {
     let direct = root.join("deployed.json");
     if direct.is_file() {
-      rows.extend(read_deploy(&root, &direct));
+      rows.push(read_deploy(&root, &direct)?);
       continue;
     }
-    let Ok(entries) = std::fs::read_dir(&root) else {
-      continue;
-    };
+    let entries = std::fs::read_dir(&root)
+      .map_err(|why| format!("the deploy root {} was not read: {why}", root.display()))?;
     // The folder is read in the order its system answers; the rows go out by name.
-    let mut paths: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
+    let mut paths: Vec<_> = entries
+      .collect::<Result<Vec<_>, _>>()
+      .map_err(|why| format!("the deploy root {} was not read: {why}", root.display()))?
+      .into_iter()
+      .map(|entry| entry.path())
+      .collect();
     paths.sort();
     for path in paths {
       let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
@@ -175,16 +180,15 @@ pub fn deployed(settings: &Settings) -> Vec<Recorded> {
       }
       let record = path.join("deployed.json");
       if record.is_file() {
-        rows.extend(read_deploy(&path, &record));
+        rows.push(read_deploy(&path, &record)?);
       }
     }
   }
-  rows
+  Ok(rows)
 }
 
 /// One deploy record: its component is the unit the root is named for, and its version the release version
-/// where the record names one, else the commit, which is the build that went live. A record that does not
-/// read, or names neither, is left out.
+/// where the record names one, else the commit, which is the build that went live.
 #[derive(Deserialize)]
 struct Deployed {
   #[serde(default)]
@@ -195,13 +199,18 @@ struct Deployed {
   at: Option<String>,
 }
 
-fn read_deploy(root: &Path, record: &Path) -> Option<Recorded> {
-  let text = std::fs::read_to_string(record).ok()?;
-  let deployed: Deployed = serde_json::from_str(&text).ok()?;
-  let component = root.file_name()?.to_str()?.strip_prefix("bmo-")?.to_string();
-  if component.is_empty() {
-    return None;
-  }
+fn read_deploy(root: &Path, record: &Path) -> Result<Recorded, String> {
+  let unread = |why: String| format!("the deploy record {} {why}", record.display());
+  let text = std::fs::read_to_string(record).map_err(|why| unread(format!("was not read: {why}")))?;
+  let deployed: Deployed =
+    serde_json::from_str(&text).map_err(|why| unread(format!("does not read as a record: {why}")))?;
+  let component = root
+    .file_name()
+    .and_then(|name| name.to_str())
+    .and_then(|name| name.strip_prefix("bmo-"))
+    .filter(|component| !component.is_empty())
+    .ok_or_else(|| unread("stands in a folder that is not named bmo-<unit>".to_string()))?
+    .to_string();
   let version = deployed
     .version
     .as_deref()
@@ -211,9 +220,14 @@ fn read_deploy(root: &Path, record: &Path) -> Option<Recorded> {
     .or_else(|| {
       let commit = deployed.commit.trim();
       (!commit.is_empty()).then(|| commit.to_string())
-    })?;
-  let at = deployed.at.as_deref().and_then(epoch_ms)?;
-  Some(Recorded {
+    })
+    .ok_or_else(|| unread("names neither a version nor a commit".to_string()))?;
+  let at = deployed
+    .at
+    .as_deref()
+    .and_then(epoch_ms)
+    .ok_or_else(|| unread("names no `at` that reads as a time".to_string()))?;
+  Ok(Recorded {
     component: component.clone(),
     version: Some(version),
     place: None,

@@ -3012,17 +3012,19 @@ async fn a_continuing_run_asks_the_rounds_after_the_last_its_chain_answered() {
   store.keep_round_answered(first, "sources").unwrap();
   store.keep_continues(second, first).unwrap();
   store.keep_continues(third, second).unwrap();
-  assert_eq!(research_server::runner::rounds_left(&ground.app, first, rounds), 2);
+  assert_eq!(research_server::runner::rounds_left(&ground.app, first, rounds), Ok(2));
   assert_eq!(
     research_server::runner::rounds_left(&ground.app, third, rounds),
-    2,
+    Ok(2),
     "read through the chain"
   );
   store.keep_round_answered(second, "facts").unwrap();
-  assert_eq!(research_server::runner::rounds_left(&ground.app, third, rounds), 3);
+  assert_eq!(research_server::runner::rounds_left(&ground.app, third, rounds), Ok(3));
   store.keep_round_answered(third, "final").unwrap();
-  assert_eq!(research_server::runner::rounds_left(&ground.app, third, rounds), rounds.len());
-  assert_eq!(research_server::runner::rounds_left(&ground.app, open("q"), rounds), 0);
+  assert_eq!(research_server::runner::rounds_left(&ground.app, third, rounds), Ok(rounds.len()));
+  assert_eq!(research_server::runner::rounds_left(&ground.app, open("q"), rounds), Ok(0));
+  let missing = research_server::runner::rounds_left(&ground.app, 999_999, rounds).unwrap_err();
+  assert!(missing.contains("research run 999999") && missing.contains("was not read"), "{missing}");
 }
 
 #[tokio::test]

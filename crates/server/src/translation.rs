@@ -454,7 +454,10 @@ async fn kept_part(
   part: &str,
   (note, name): (&str, &str),
 ) -> Result<String, String> {
-  if let Ok(Some(korean)) = app.store.translated_part(document_id, part)
+  if let Some(korean) = app
+    .store
+    .translated_part(document_id, part)
+    .map_err(|why| format!("document {document_id}'s kept translation of a part was not read: {why:?}"))?
     && structure::agrees(part, &korean)
   {
     return Ok(korean);

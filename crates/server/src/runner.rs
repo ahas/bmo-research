@@ -204,19 +204,22 @@ pub async fn engines(app: &App) -> Result<Vec<SearchEngineState>, String> {
     .await?;
   let listed = read["engines"].as_array().ok_or("the web tools named no engines")?;
   let text = |engine: &Value, name: &str| engine[name].as_str().map(str::to_owned);
-  Ok(
-    listed
-      .iter()
-      .map(|engine| SearchEngineState {
-        name: text(engine, "name").unwrap_or_default(),
+  let named = |engine: &Value, name: &str| {
+    text(engine, name).ok_or_else(|| format!("the web tools named an engine with no {name}: {engine}"))
+  };
+  listed
+    .iter()
+    .map(|engine| {
+      Ok(SearchEngineState {
+        name: named(engine, "name")?,
         category: text(engine, "category"),
-        state: text(engine, "state").unwrap_or_else(|| "unknown".into()),
+        state: named(engine, "state")?,
         reason: text(engine, "reason"),
         observed_at: engine["observed_at"].as_i64(),
         suspended_until: engine["suspended_until"].as_i64(),
       })
-      .collect(),
-  )
+    })
+    .collect()
 }
 
 /// The settings as the routes answer them, with the engines' state.
@@ -767,17 +770,12 @@ pub fn ask_fault(ask: &ResearchRunAsk) -> Option<String> {
 /// step」): the agents of its role that are switched on and name a road of their own, in the order the role
 /// gives them. Where the ask named both a provider and a model, only those standing on that road; where it
 /// named a model alone, those standing on it under the provider an agent of the role holds it
-/// (`provider_holding`), refused where no switched-on agent of the role holds the model.
-pub async fn run_seats(app: &App, role: &str, ask: &ResearchRunAsk) -> Result<Vec<Seat>, Unseated> {
-  let held = app.peers.role(role, said(&ask.asked_by)).await.map_err(Unseated::Unread)?;
+/// (`provider_holding`), which may be none, and then the run goes out on the named road alone.
+pub async fn run_seats(app: &App, role: &str, ask: &ResearchRunAsk) -> Result<Vec<Seat>, Fault> {
+  let held = app.peers.role(role, said(&ask.asked_by)).await?;
   let named = match (said(&ask.provider), said(&ask.model)) {
     (Some(provider), Some(model)) => Some((provider.to_owned(), model.to_owned())),
-    (None, Some(model)) => {
-      let provider = provider_holding(&held, model).ok_or_else(|| {
-        Unseated::Holds(format!("no switched-on agent of the role {role} holds the model {model}"))
-      })?;
-      Some((provider, model.to_owned()))
-    }
+    (None, Some(model)) => Some((provider_holding(&held, model).unwrap_or_default(), model.to_owned())),
     (Some(_), None) | (None, None) => None,
   };
   Ok(seats(
@@ -786,22 +784,17 @@ pub async fn run_seats(app: &App, role: &str, ask: &ResearchRunAsk) -> Result<Ve
   ))
 }
 
-/// Why a role gave a run no seats to read: the role was not read, or it holds no agent of the model asked for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Unseated {
-  Unread(Fault),
-  Holds(String),
-}
-
 /// The provider a role holds a model under: that of the first of its agents that is switched on and names
-/// that model; none where no such agent names a provider.
+/// that model, else the provider the role stands on now, else its first switched-on agent's.
 pub fn provider_holding(role: &Value, model: &str) -> Option<String> {
   let agents = role["agents"].as_array().map(Vec::as_slice).unwrap_or_default();
-  agents
-    .iter()
-    .filter(|agent| agent["enabled"].as_bool() != Some(false))
+  let seated = || agents.iter().filter(|agent| agent["enabled"].as_bool() != Some(false));
+  let provider = |agent: &Value| agent["provider"].as_str().filter(|p| !p.is_empty()).map(str::to_owned);
+  seated()
     .find(|agent| agent["model"].as_str() == Some(model))
-    .and_then(|agent| agent["provider"].as_str().filter(|p| !p.is_empty()).map(str::to_owned))
+    .and_then(provider)
+    .or_else(|| role["provider"].as_str().filter(|p| !p.is_empty()).map(str::to_owned))
+    .or_else(|| seated().find_map(provider))
 }
 
 fn note(app: &App, run: i64, kind: &str, text: &str) {
@@ -849,21 +842,22 @@ struct Continued {
 
 /// The index of the first of `rounds` the chain ending in `run` has left to ask: the one after the last any
 /// run of the chain answered, each run's own answers read before those of the run it continued; none of them
-/// where none answered.
-pub fn rounds_left(app: &App, run: i64, rounds: &[String]) -> usize {
+/// where none answered; a run of the chain that does not read fails the count, naming it.
+pub fn rounds_left(app: &App, run: i64, rounds: &[String]) -> Result<usize, String> {
   let mut at = Some(run);
   let mut seen = Vec::new();
   while let Some(id) = at.filter(|id| !seen.contains(id)) {
     seen.push(id);
-    let Ok(row) = app.store.research_run(id) else {
-      break;
-    };
+    let row = app
+      .store
+      .research_run(id)
+      .map_err(|why| format!("research run {id}, in the chain of run {run}, was not read: {why:?}"))?;
     if let Some(last) = row.answered.iter().rev().find_map(|name| rounds.iter().position(|r| r == name)) {
-      return last + 1;
+      return Ok(last + 1);
     }
     at = row.continues;
   }
-  0
+  Ok(0)
 }
 
 /// What a deep dive's run continues from, where the run it names wrote a result to the same question.
@@ -888,7 +882,7 @@ fn continued(app: &App, ask: &ResearchRunAsk, filing: &Filing) -> Result<Option<
   Ok(Some(Continued {
     from: row.id,
     written,
-    round: rounds_left(app, row.id, rounds),
+    round: rounds_left(app, row.id, rounds)?,
   }))
 }
 
@@ -900,6 +894,9 @@ struct Going {
   question: String,
   filing: Filing,
   line: &'static str,
+  /// The seats its role's configuration gave it when the run was asked, in that order: the walk starts at the
+  /// first and moves on every one whose road cannot carry the run now.
+  seats: Vec<Seat>,
   /// The role every session of the run is started as.
   role: String,
   system: String,
@@ -1090,14 +1087,10 @@ pub async fn launch(
   let role = app.settings.runner.role().to_owned();
   let seats = match run_seats(&app, &role, &ask).await {
     Ok(seats) => seats,
-    Err(Unseated::Unread(fault)) => {
+    Err(fault) => {
       return Err(refuse(format!("agency's role {role} was not read: {fault}"), fault.lost));
     }
-    Err(Unseated::Holds(why)) => return Err(refuse(why, false)),
   };
-  if seats.is_empty() {
-    return Err(refuse(format!("the role {role} names no seat for the run"), false));
-  }
   // Nothing stands for the run at agency yet: its first session starts once a road of its role can carry it,
   // which the walk in `go` settles. The answer names the road of the first seat it was read for, empty where
   // its role names no road at all; the road the run went out on stands in its row from its first session.
@@ -1116,6 +1109,7 @@ pub async fn launch(
     question,
     filing,
     line,
+    seats,
     role,
     system,
     review,
@@ -1175,7 +1169,7 @@ async fn settled(app: &App, going: &Going, sitting: &mut Sitting) -> Result<Road
     let mut asked: Option<i64> = None;
     // Each seat this walk passed over, with why, which the log says beside the road the run went out on.
     let mut passed: Vec<String> = Vec::new();
-    for seat in seats_of(app, going).await? {
+    for seat in seats_of(app, going).await {
       match standing(app, run) {
         Ok(true) => {}
         Ok(false) => {
@@ -1280,13 +1274,16 @@ fn seat_wait(app: &App, waits: u32) -> Duration {
 }
 
 /// The seats to walk now: the run's role read again, which is where a change of its model, its provider or its
-/// agents reaches a run that has not gone out yet; the walk fails where the role cannot be read or names no seat.
-async fn seats_of(app: &App, going: &Going) -> Result<Vec<Seat>, String> {
+/// agents reaches a run that has not gone out yet; its seats as the run was asked for where the role cannot be
+/// read or names none.
+async fn seats_of(app: &App, going: &Going) -> Vec<Seat> {
   match run_seats(app, &going.role, &going.ask).await {
-    Ok(seats) if !seats.is_empty() => Ok(seats),
-    Ok(_) => Err(format!("the role {} names no seat for the run", going.role)),
-    Err(Unseated::Unread(fault)) => Err(format!("the role {} was not read again: {fault}", going.role)),
-    Err(Unseated::Holds(why)) => Err(why),
+    Ok(seats) if !seats.is_empty() => seats,
+    Ok(_) => going.seats.clone(),
+    Err(fault) => {
+      eprintln!("bmo-research: research {}: its role was not read again: {fault}", going.run);
+      going.seats.clone()
+    }
   }
 }
 
@@ -2545,7 +2542,7 @@ async fn ended(app: &App, going: &Going, model: &str, result: Result<Finished, S
           let why = format!("the result was not filed: {short}");
           note(app, run, "filed", &format!("The result was not filed, since {short}."));
           let told = whole_instruction(run, ask, model, &Err(why.clone()));
-          break 'room (told, "failed", Some(why), None);
+          break 'room (Some(told), "failed", Some(why), None);
         }
       };
       let filed = match crate::relations::owning(going.owner) {
@@ -2567,7 +2564,7 @@ async fn ended(app: &App, going: &Going, model: &str, result: Result<Finished, S
             eprintln!("bmo-research: research {run}'s document {} was not kept as a page: {why}", filed.id);
           }
           let brief = brief_of(text).unwrap_or_else(|| text.clone());
-          (linked_instruction(run, ask, &brief, Some(&filed.link)), "answered", None, Some(filed))
+          (Some(linked_instruction(run, ask, &brief, &filed.link)), "answered", None, Some(filed))
         }
         Err(why) => {
           note(
@@ -2576,19 +2573,24 @@ async fn ended(app: &App, going: &Going, model: &str, result: Result<Finished, S
             "filed",
             &format!("The result was not filed, so it goes to the room whole: {why}"),
           );
-          (whole_instruction(run, ask, model, &result), "answered", None, None)
+          (Some(whole_instruction(run, ask, model, &result)), "answered", None, None)
         }
       }
     }
     Err(why) => match going.loss() {
       Some(loss) => {
         let told = match app.store.research_run(run) {
-          Ok(row) => cut_instruction(&row),
-          Err(_) => whole_instruction(run, ask, model, &result),
+          Ok(row) => Some(cut_instruction(&row)),
+          Err(why) => {
+            eprintln!(
+              "bmo-research: research {run} was cut and its row was not read, so its room is not told: {why:?}"
+            );
+            None
+          }
         };
         (told, "cut", Some(cut_error(why, &loss)), None)
       }
-      None => (whole_instruction(run, ask, model, &result), "failed", Some(why.clone()), None),
+      None => (Some(whole_instruction(run, ask, model, &result)), "failed", Some(why.clone()), None),
     },
   };
   match app.store.close_research_run(run, outcome, error.as_deref(), filed.as_ref()) {
@@ -2596,12 +2598,21 @@ async fn ended(app: &App, going: &Going, model: &str, result: Result<Finished, S
     Ok(false) => return,
     Err(why) => eprintln!("bmo-research: research {run} was not closed: {why}"),
   }
-  let Ok(row) = app.store.research_run(run) else {
-    return tell(app, run, &told).await;
+  let row = match app.store.research_run(run) {
+    Ok(row) => row,
+    Err(why) => {
+      eprintln!(
+        "bmo-research: research {run} ended and its row was not read, so its room is not told: {why:?}"
+      );
+      return;
+    }
   };
   if !row.tells {
     return;
   }
+  let Some(told) = told else {
+    return;
+  };
   match (&filed, pending.first()) {
     (Some(_), Some(lacks)) => {
       let every = app.settings.retry_minutes;
@@ -2756,8 +2767,7 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
   tell_linked(app, owner, row, &ask, &written, document_id).await;
 }
 
-// The room told the answer in brief and the document's live link; where the link cannot be read, the answer
-// without a link, saying so.
+// The room told the answer in brief and the document's live link, else the link it was filed with.
 async fn tell_linked(
   app: &App,
   owner: Owner,
@@ -2768,20 +2778,14 @@ async fn tell_linked(
 ) {
   let run = row.id;
   let link = match app.peers.share(owner, document_id).await {
-    Ok(link) => Some(link),
+    Ok(link) => link,
     Err(why) => {
-      eprintln!("bmo-research: research {run}'s document {document_id}'s live link was not read: {why}");
-      note(
-        app,
-        run,
-        "filed",
-        &format!("The document's live link was not read, so its room is told without one: {why}"),
-      );
-      None
+      eprintln!("bmo-research: research {run}'s document {document_id} has no live link now: {why}");
+      row.link.clone().unwrap_or_default()
     }
   };
   let brief = brief_of(written).unwrap_or_else(|| written.to_owned());
-  tell(app, run, &linked_instruction(run, ask, &brief, link.as_deref())).await;
+  tell(app, run, &linked_instruction(run, ask, &brief, &link)).await;
 }
 
 /// Why a run that met a loss was cut: its own failure, and the loss where that was not the failure itself.
@@ -2858,20 +2862,12 @@ fn instruction(run: i64, room: Option<i64>, said: String, summary: String) -> Va
 
 /// An answered run whose document was filed: the answer in brief and the one link, with the shape the chat
 /// agent answers in.
-pub fn linked_instruction(run: i64, ask: &ResearchRunAsk, brief: &str, link: Option<&str>) -> Value {
-  let ending = match link {
-    Some(link) => format!(
-      "Its document, with the grounds and the sources: {link}\n\nTell the person who asked the answer in one or two \
-       short lines, in their language and your own voice, saying what was found and never how, then this one link \
-       on a line of its own. Put no grounds, sources or document text in the chat: they stand in the document."
-    ),
-    None => "Its document's link could not be read, so there is none to give.\n\nTell the person who asked the \
-       answer in one or two short lines, in their language and your own voice, saying what was found and never how, \
-       and that the link to its document could not be read. Put no grounds, sources or document text in the chat."
-      .to_owned(),
-  };
+pub fn linked_instruction(run: i64, ask: &ResearchRunAsk, brief: &str, link: &str) -> Value {
   let said = format!(
-    "The research on {} answered \"{}\". The answer in brief:\n\n{brief}\n\n{ending}",
+    "The research on {} answered \"{}\". The answer in brief:\n\n{brief}\n\nIts document, with the grounds and \
+     the sources: {link}\n\nTell the person who asked the answer in one or two short lines, in their language and your own \
+     voice, saying what was found and never how, then this one link on a line of its own. Put no grounds, \
+     sources or document text in the chat: they stand in the document.",
     ask.key,
     ask.query.trim()
   );
