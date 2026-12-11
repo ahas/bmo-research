@@ -526,11 +526,7 @@ pub async fn file(
   });
   let filed = app.peers.artifact_send(owner, reqwest::Method::POST, "/documents", &filing).await?;
   let id = filed["id"].as_i64().ok_or("the artifact service named no document for the dossier")?;
-  let link = app
-    .peers
-    .share(owner, id)
-    .await
-    .map_err(|why| format!("the dossier's share link was not read: {why}"))?;
+  let link = app.peers.share(owner, id).await.unwrap_or_default();
   Ok(RunDocument {
     id,
     title,
