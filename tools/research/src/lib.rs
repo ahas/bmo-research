@@ -366,18 +366,13 @@ pub fn skills_folder(here: &Path) -> Option<PathBuf> {
   here.ancestors().map(|folder| folder.join(SKILLS)).find(|skills| skills.is_dir())
 }
 
-/// The data root the session record's `BMO_DATA_DIR` names, else the platform's own under the home folder;
-/// refused where the record names none and `HOME` is not set.
+/// The data root the session record's `BMO_DATA_DIR` names; refused where the record names none.
 pub fn data_root(session: &Value) -> Result<PathBuf, String> {
-  match session["variables"]["BMO_DATA_DIR"].as_str().filter(|r| !r.is_empty()) {
-    Some(root) => Ok(PathBuf::from(root)),
-    None => match std::env::var_os("HOME").filter(|home| !home.is_empty()) {
-      Some(home) => Ok(PathBuf::from(home).join(".local/share/bmo/data")),
-      None => Err(
-        "the data root is not known: the session record names no BMO_DATA_DIR and HOME is not set".into(),
-      ),
-    },
-  }
+  session["variables"]["BMO_DATA_DIR"]
+    .as_str()
+    .filter(|root| !root.is_empty())
+    .map(PathBuf::from)
+    .ok_or_else(|| "the session record names no BMO_DATA_DIR".to_owned())
 }
 
 /// One rulebook the session record's `labels.research.rulebooks` names, whole, read from the skills folder

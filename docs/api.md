@@ -892,7 +892,8 @@ search runner applies it, and the run writes its document in English, the questi
 
 The tool host places `tools/research` under the namespace `research`: one executable, speaking the host's
 call protocol 1, answering each entry by calling the routes above at the address and with the token the
-daemon's settings name, read under the data root the session record's `BMO_DATA_DIR` names.
+daemon's settings name, read under the data root the session record's `BMO_DATA_DIR` names; a record that
+names none is refused, for every entry, the skill readers among them.
 
 | Entry | Arguments | Calls | Capability |
 |---|---|---|---|

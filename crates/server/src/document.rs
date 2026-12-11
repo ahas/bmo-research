@@ -491,18 +491,23 @@ pub fn room_labels(drawn: &Drawn, run: i64, key: &str, query: &str, pending: &[S
 
 /// The document as the artifact service files it: its kind — `search`, or `learning` for study material —
 /// title, description (the topic), body, scope and labels, its narration's sound pending where it has a
-/// script.
-pub fn filing(drawn: &Drawn, run: i64, key: &str, query: &str, room: Option<i64>) -> Value {
+/// script; refused where the result has no `TITLE:` line.
+pub fn filing(drawn: &Drawn, run: i64, key: &str, query: &str, room: Option<i64>) -> Result<Value, String> {
+  let title = drawn
+    .title
+    .clone()
+    .filter(|title| !title.trim().is_empty())
+    .ok_or("it has no TITLE: line")?;
   let labels = room_labels(drawn, run, key, query, &room_pending(drawn, query));
-  json!({
+  Ok(json!({
     "kind": if drawn.learning { "learning" } else { "search" },
-    "title": drawn.title.clone().unwrap_or_else(|| query.trim().to_owned()),
+    "title": title,
     "description": drawn.description,
     "body": drawn.body,
     "scope": room.filter(|room| *room != 0).map(|room| room.to_string()),
     "actorName": ACTOR,
     "labels": labels,
-  })
+  }))
 }
 
 // How many pictures one document keeps.

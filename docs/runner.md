@@ -115,11 +115,12 @@ link, because those are what the runner, and nothing else, gives a run.
    its own road after them, an agent naming no road and following none taking no seat, in that order. A run no
    supervisor asked has no setting roads; a road named by the
    ask keeps only the agents standing on it, and an ask naming a model alone names it on the provider the first
-   of the role's agents that holds it under, since a road names its provider and its model together. Where no
+   of the role's agents that is switched on and holds it, since a road names its provider and its model together; an ask
+   naming a model no switched-on agent of the role holds is refused, naming the model and the role. Where no
    agent of the role stands on a road the ask named, the run has one seat naming no agent and that road whole,
    which agency then walks alone. A role that cannot be read refuses the run with agency's sentence — 503
    where agency was not reached or failed on its own side, 502 where it answered that it holds no such role —
-   and a role that names no seat leaves the run waiting for a road with nothing to walk. Either way nothing is
+   and a role that names no seat refuses it too, 502. Either way nothing is
    left standing.
 4. **The answer at once:** 202 with the run's id, its key, its state (`waiting` until a session of it has
    started, `running` from then on) and the road of the seat it was read for first — the one the ask named
@@ -144,7 +145,7 @@ link, because those are what the runner, and nothing else, gives a run.
    seat stood in the walk (the road named, the supervisor's research setting, a road followed, the agent's
    own), and each road passed over with agency's sentence; once every seat is closed the run waits, and the seats are walked again with
    the role read anew, which is where a change of the role's model, its provider or its agents reaches a run
-   that has not gone out yet. A session agency cannot start for another reason ends the run with no answer:
+   that has not gone out yet; a role that cannot be read then, or names no seat, ends the run `failed`, saying which. A session agency cannot start for another reason ends the run with no answer:
    cut where agency was not reached or failed on its own side (「A cut run」), failed where it refused
    what was asked.
 7. **The scope check and the first turn:** a deep dive's advisory is judged before its research, as one turn

@@ -86,3 +86,15 @@ impl App {
     })
   }
 }
+
+/// A call on the store that failed: said in the log, naming what it was for, and none; the caller acts on
+/// nothing in its place and asks again next time.
+pub fn unread<T, E: std::fmt::Debug>(what: &str, read: Result<T, E>) -> Option<T> {
+  match read {
+    Ok(value) => Some(value),
+    Err(why) => {
+      eprintln!("bmo-research: {what}: {why:?}");
+      None
+    }
+  }
+}

@@ -1164,8 +1164,8 @@ async fn a_run_naming_a_model_alone_goes_out_on_the_provider_an_agent_of_its_rol
     "the run goes out as the switched-on agent naming that model, never the one switched off"
   );
 
-  // A model no agent of the role names goes out on the provider the role stands on now.
-  let other = client
+  // A model no switched-on agent of the role names is refused, naming the model and the role.
+  let refused = client
     .ask_research(&ResearchRunAsk {
       key: "search:basic".into(),
       query: "What does the other one cost?".into(),
@@ -1173,14 +1173,10 @@ async fn a_run_naming_a_model_alone_goes_out_on_the_provider_an_agent_of_its_rol
       ..ResearchRunAsk::default()
     })
     .await
-    .unwrap();
-  assert_eq!((other.provider.as_str(), other.model.as_str()), ("registered", "other-model"));
-  closed(&ground, other.run_id).await;
-  let named = ground.world.lock().unwrap().session_seats.values().last().cloned().unwrap();
-  assert_eq!(
-    (named.agent, named.provider, named.model),
-    (None, "registered".to_string(), "other-model".to_string()),
-    "a road no agent of the role names goes out on the provider the role stands on now"
+    .unwrap_err();
+  assert!(
+    refused.contains("no switched-on agent of the role voyager holds the model other-model"),
+    "{refused}"
   );
 }
 
@@ -1299,9 +1295,12 @@ async fn an_agent_naming_no_road_follows_the_supervisor_that_asked_and_answers_n
       ..ResearchRunAsk::default()
     })
     .await
-    .unwrap();
-  assert_eq!(own.model, "", "no seat names a road of its own");
-  assert_eq!(ground.app.store.research_run(own.run_id).unwrap().asked_by, None);
+    .unwrap_err();
+  assert!(
+    own.contains("the role voyager names no seat for the run"),
+    "no seat names a road of its own: {own}"
+  );
+  assert_eq!(ground.app.store.research_run(asked.run_id + 1).unwrap().asked_by, None);
   assert!(
     ground
       .asked_path("agency", "GET", "/roles/voyager")

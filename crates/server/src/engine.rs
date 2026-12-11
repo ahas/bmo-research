@@ -228,7 +228,7 @@ pub async fn give_back(app: &App, id: i64) {
 /// Every demand the store holds given back, at the daemon's start and at its stop once every run it held open
 /// is closed, when no run it asked is still under way. Answers how many were.
 pub async fn give_back_all(app: &App) -> usize {
-  let held = app.store.demands().unwrap_or_default();
+  let held = crate::unread("the held demands were not read", app.store.demands()).unwrap_or_default();
   for id in &held {
     give_back(app, *id).await;
   }
@@ -237,7 +237,7 @@ pub async fn give_back_all(app: &App) -> usize {
 
 /// Every demand left behind given back: one whose run has closed, or whose run no longer stands.
 pub async fn give_back_left(app: &App) {
-  for id in app.store.demands_left().unwrap_or_default() {
+  for id in crate::unread("the demands left were not read", app.store.demands_left()).unwrap_or_default() {
     give_back(app, id).await;
   }
 }

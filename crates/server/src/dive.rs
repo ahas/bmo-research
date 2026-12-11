@@ -234,11 +234,15 @@ pub async fn tick(app: &Arc<App>) -> Vec<JoinHandle<()>> {
   }
   repair(app).await;
   let mut started = Vec::new();
-  for item in app.store.pages_due(now_ms()).unwrap_or_default() {
+  for item in
+    crate::unread("the pages due were not read", app.store.pages_due(now_ms())).unwrap_or_default()
+  {
     let app = app.clone();
     started.push(tokio::spawn(async move { render_again(app, item).await }));
   }
-  for row in app.store.run_pages_due(now_ms()).unwrap_or_default() {
+  for row in crate::unread("the runs' pages due were not read", app.store.run_pages_due(now_ms()))
+    .unwrap_or_default()
+  {
     let app = app.clone();
     started.push(tokio::spawn(async move { runner::finish_told(&app, &row).await }));
   }
@@ -425,7 +429,7 @@ fn question(
       ))
     }
     Shape::Investigation => {
-      let prior = prior_lines(&prior_reports(app, lead));
+      let prior = prior_lines(&prior_reports(app, lead)?)?;
       Ok(words::question(
         Shape::Investigation,
         &[("name", &lead.name), ("address", &address), ("origin", &origin), ("prior", &prior)],
@@ -465,10 +469,11 @@ const PRIOR_COMMON: [&str; 16] = [
 /// The earlier reports an investigation's brief brings: its category's reported items nearest by subject,
 /// selected by their titles and subjects and at most `PRIOR_MOST`. A category holding no reported item
 /// answers none.
-fn prior_reports(app: &App, lead: &Item) -> Vec<Item> {
-  let Ok(reported) = app.store.reported(&lead.category_name) else {
-    return Vec::new();
-  };
+fn prior_reports(app: &App, lead: &Item) -> Result<Vec<Item>, String> {
+  let reported = app
+    .store
+    .reported(&lead.category_name)
+    .map_err(|why| format!("category {}'s reported items were not read: {why:?}", lead.category_name))?;
   let terms = subject_terms(lead);
   let same_maker = |item: &Item| {
     item
@@ -490,7 +495,7 @@ fn prior_reports(app: &App, lead: &Item) -> Vec<Item> {
     .collect();
   ranked.sort_by(|(score, item), (other, other_item)| other.cmp(score).then(other_item.id.cmp(&item.id)));
   ranked.truncate(PRIOR_MOST);
-  ranked.into_iter().map(|(_, item)| item).collect()
+  Ok(ranked.into_iter().map(|(_, item)| item).collect())
 }
 
 /// The terms a subject is known by: its name, its key, its maker and the head its report was given, each
@@ -538,27 +543,28 @@ fn subject_word(word: &str) -> bool {
 
 /// The lines an investigation's brief gives its category's earlier reports, each by its document number,
 /// title, subject and live link, or the one line saying none stands.
-fn prior_lines(priors: &[Item]) -> String {
+fn prior_lines(priors: &[Item]) -> Result<String, String> {
   if priors.is_empty() {
-    return "None. No earlier report in this category stands.".to_owned();
+    return Ok("None. No earlier report in this category stands.".to_owned());
   }
-  priors
+  let lines = priors
     .iter()
     .map(|item| {
-      let title = item
-        .title
-        .as_deref()
-        .map(str::trim)
-        .filter(|title| !title.is_empty())
-        .unwrap_or(&item.name);
-      let document = item.document_id.map(|id| id.to_string()).unwrap_or_else(|| "unknown".to_owned());
-      match item.share_url.as_deref().map(str::trim).filter(|url| !url.is_empty()) {
-        Some(url) => format!("- document {document} \"{title}\" — {}, {url}", item.name),
-        None => format!("- document {document} \"{title}\" — {}", item.name),
-      }
+      let held = |value: &Option<String>| {
+        value.as_deref().map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned)
+      };
+      let (Some(document), Some(title), Some(url)) =
+        (item.document_id, held(&item.title), held(&item.share_url))
+      else {
+        return Err(format!(
+          "the reported item {} ({}) holds no document, title or share link to list",
+          item.id, item.name
+        ));
+      };
+      Ok(format!("- document {document} \"{title}\" — {}, {url}", item.name))
     })
-    .collect::<Vec<String>>()
-    .join("\n")
+    .collect::<Result<Vec<String>, String>>()?;
+  Ok(lines.join("\n"))
 }
 
 /// One try carried to its end, and the pull woken, a run of its having ended. The card the run asked for its
@@ -1569,7 +1575,11 @@ async fn finish(
         let _ = app.store.log_research(run, "filed", &format!("The page was not drawn again: {why}"));
         rendering = if fresh { None } else { before };
         // The narrations go back to those the store keeps, a narration's fix having dropped its own.
-        sounds = app.store.page_state(document_id).map(|now| now.narrations).unwrap_or(state.narrations);
+        sounds = crate::unread(
+          &format!("item {}'s page state was not read, so its page is left as it stands", lead.id),
+          app.store.page_state(document_id),
+        )?
+        .narrations;
       }
     }
   }
@@ -1605,16 +1615,19 @@ async fn finish(
 }
 
 /// What a filed item holds of its document, for a page finished on a later try.
-fn filed_of(item: &Item, document_id: i64) -> Filed {
-  Filed {
+fn filed_of(item: &Item, document_id: i64) -> Result<Filed, String> {
+  let (Some(title), Some(share_url)) = (item.title.clone(), item.share_url.clone()) else {
+    return Err(format!("item {} ({}) holds no title or share link of its document", item.id, item.name));
+  };
+  Ok(Filed {
     document_id,
-    title: item.title.clone().unwrap_or_default(),
+    title,
     description: item.description.clone(),
-    share_url: item.share_url.clone().unwrap_or_default(),
+    share_url,
     fit: item.fit,
     touches: item.touches.clone(),
     plan: item.plan.clone(),
-  }
+  })
 }
 
 /// What a page still lacks asked again, unless it is being finished already, and its report told once the
@@ -1647,7 +1660,15 @@ async fn render_again(app: Arc<App>, item: Item) {
       return;
     }
   };
-  let filed = filed_of(&item, document_id);
+  let filed = match filed_of(&item, document_id) {
+    Ok(filed) => filed,
+    Err(why) => {
+      eprintln!("bmo-research: item {}'s page cannot be drawn again now: {why}", item.id);
+      let next = now_ms() + app.settings.retry_minutes * 60_000;
+      let _ = app.store.pend_page(document_id, &item.pending, Some(next));
+      return;
+    }
+  };
   let Some(page) = finish(&app, owner, run_id, &item, &filed, &source).await else {
     return;
   };
@@ -1672,7 +1693,11 @@ async fn report(
   page: &Finished,
   exposure: &Exposure,
 ) {
-  let finishing = app.store.item(lead.id).map(|item| item.state == ItemState::Finishing).unwrap_or(false);
+  let Some(finishing) = crate::unread(&format!("item {} was not read", lead.id), app.store.item(lead.id))
+    .map(|item| item.state == ItemState::Finishing)
+  else {
+    return;
+  };
   let every = app.settings.retry_minutes;
   match page.korean.as_ref().filter(|_| page.pending.is_empty()) {
     None if page.changed => {
@@ -1691,7 +1716,11 @@ async fn report(
     }
     None => {}
     Some(korean) if finishing => {
-      if app.store.finished(lead.id, filed.document_id).unwrap_or(false) {
+      if crate::unread(
+        &format!("item {}'s finishing was not kept", lead.id),
+        app.store.finished(lead.id, filed.document_id),
+      ) == Some(true)
+      {
         tell(app, category, lead, filed, korean, exposure).await;
         let _ = app.store.log_research(run, "told", "The page is whole, and its report was told.");
       }
@@ -1728,10 +1757,19 @@ async fn fail(
     return interrupt(app, run, lead, state, outcome, &format!("{why}; {gone}"));
   }
   let _ = app.store.end_run(run, state, outcome, Some(why));
-  let tries = app.store.item(lead.id).map(|i| i.tries).unwrap_or(lead.tries);
+  let Some(tries) =
+    crate::unread(&format!("item {} was not read", lead.id), app.store.item(lead.id)).map(|i| i.tries)
+  else {
+    return;
+  };
   let stuck = tries > app.settings.retries;
   let retry_at = now_ms() + app.settings.retry_minutes * 60_000;
-  let moved = app.store.fail_try(run, why, retry_at, stuck).unwrap_or_default();
+  let Some(moved) = crate::unread(
+    &format!("run {run}'s failed try was not kept"),
+    app.store.fail_try(run, why, retry_at, stuck),
+  ) else {
+    return;
+  };
   if tries == app.settings.retries + 1 && moved.contains(&lead.id) {
     eprintln!("bmo-research: item {} is stuck after {tries} tries: {why}", lead.id);
   }
@@ -1747,7 +1785,9 @@ async fn fail(
 /// them again until the category runs again.
 pub async fn repair(app: &App) {
   let mut groups: Vec<Vec<Item>> = Vec::new();
-  let unrepaired = app.store.unrepaired().unwrap_or_default();
+  let Some(unrepaired) = crate::unread("the unrepaired items were not read", app.store.unrepaired()) else {
+    return;
+  };
   app.repairs.keep_only(&unrepaired.iter().map(|item| item.id).collect());
   for item in unrepaired {
     if stopped(app, &item.category_name) {
@@ -1824,7 +1864,11 @@ fn repair_item(app: &App, group: &[Item]) -> Result<Value, String> {
       )
     })
     .collect();
-  let tries = app.store.runs(Some(lead.id), None, None, 10).map(|page| page.items).unwrap_or_default();
+  let tries = app
+    .store
+    .runs(Some(lead.id), None, None, 10)
+    .map(|page| page.items)
+    .map_err(|why| format!("item {}'s tries were not read: {why:?}", lead.id))?;
   let runs: Vec<String> = tries
     .iter()
     .map(|attempt| {
@@ -1845,7 +1889,13 @@ fn repair_item(app: &App, group: &[Item]) -> Result<Value, String> {
     })
     .collect();
   let latest = lead.run_id.or_else(|| tries.iter().find_map(|attempt| attempt.run_id));
-  let lines = latest.map(|run| app.store.research_log(run).unwrap_or_default()).unwrap_or_default();
+  let lines = match latest {
+    Some(run) => app
+      .store
+      .research_log(run)
+      .map_err(|why| format!("run {run}'s log was not read: {why:?}"))?,
+    None => Vec::new(),
+  };
   let log: Vec<String> = lines
     .iter()
     .skip(lines.len().saturating_sub(REPAIR_LOG_LINES))
@@ -1938,7 +1988,9 @@ async fn tell(
   if lead.shape != Shape::Advisory {
     return;
   }
-  let stack = app.store.stack().unwrap_or_default();
+  let Some(stack) = crate::unread("the stack was not read", app.store.stack()) else {
+    return;
+  };
   let words = words::report();
   for repository in exposure.repositories() {
     let mut workers: Vec<String> = stack

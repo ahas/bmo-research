@@ -280,7 +280,12 @@ fn rulebook_call(labels: Value, name: &str) -> Value {
     "kind": "call",
     "entry": "research/rulebook",
     "arguments": {"name": name},
-    "session": {"holderName": "search", "capabilities": ["web.rulebooks"], "variables": {}, "labels": labels},
+    "session": {
+      "holderName": "search",
+      "capabilities": ["web.rulebooks"],
+      "variables": {"BMO_DATA_DIR": support::scratch().to_string_lossy()},
+      "labels": labels,
+    },
   })
 }
 

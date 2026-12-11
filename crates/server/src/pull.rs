@@ -67,9 +67,7 @@ impl Places {
 
 /// The running categories on a road, by name.
 pub fn categories_on(app: &App, road: &Road) -> Vec<String> {
-  app
-    .store
-    .owned_categories()
+  crate::unread("the categories were not read", app.store.owned_categories())
     .unwrap_or_default()
     .into_iter()
     .filter(|category| category.state == Running::Running && dive::road(app, category) == *road)
@@ -86,11 +84,19 @@ fn due(app: &App) -> Vec<(Road, i64)> {
   }
   let now = now_ms();
   let mut roads: Vec<(Road, i64)> = Vec::new();
-  for category in app.store.owned_categories().unwrap_or_default() {
+  let Some(categories) = crate::unread("the categories were not read", app.store.owned_categories()) else {
+    return Vec::new();
+  };
+  for category in categories {
     if category.state == Running::Stopped {
       continue;
     }
-    let items = app.store.due_count(&category.name, now).unwrap_or(0);
+    let Some(items) = crate::unread(
+      &format!("category {}'s due items were not counted", category.name),
+      app.store.due_count(&category.name, now),
+    ) else {
+      continue;
+    };
     // A brief is one try once it is due and something waits; a topic is one try once it is due, whether
     // anything waits or not, since it runs on its own instruction.
     let due = || dive::gathering_due(app, &category, now) == Some(true);
