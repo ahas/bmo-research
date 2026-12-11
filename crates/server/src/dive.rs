@@ -152,7 +152,7 @@ fn source(app: &App, run_id: i64) -> Result<Source, String> {
     .filter(|w| !w.trim().is_empty())
     .ok_or("the run's result is not kept")?;
   let drawn = document::draw(&written, words::search_document(document::language_of(&row.query)));
-  let title = row.title.clone().unwrap_or_else(|| document::page_title(&drawn, &row.query));
+  let title = row.title.clone().ok_or("the run's document title is not kept")?;
   let labels = document::labels(&drawn, run_id, &row.key, &row.query);
   Ok(Source {
     drawn,
@@ -366,7 +366,12 @@ fn origin_of(app: &App, item: &Item, code: &str) -> Option<String> {
 
 /// The question a try is asked: one item's shape with its name, address and origin, an advisory's with the
 /// stack its owner reaches, a brief's with every item it gathers.
-fn question(app: &App, items: &[Item], inventory: &[crate::stack::Recorded]) -> String {
+fn question(
+  app: &App,
+  category: &Category,
+  items: &[Item],
+  inventory: &[crate::stack::Recorded],
+) -> Result<String, String> {
   let lead = &items[0];
   let address = lead.address.clone().unwrap_or_default();
   let origin = origin_of(app, lead, LANGUAGES[1]).unwrap_or_default();
@@ -376,14 +381,13 @@ fn question(app: &App, items: &[Item], inventory: &[crate::stack::Recorded]) -> 
         .iter()
         .map(|i| format!("- {} — {}", i.name, i.address.clone().unwrap_or_default()))
         .collect();
-      words::question(Shape::Brief, &[("items", &lines.join("\n"))])
+      Ok(words::question(Shape::Brief, &[("items", &lines.join("\n"))]))
     }
     Shape::Topic => {
-      let category = app.store.category(&lead.category_name).ok();
       let instruction = category
-        .as_ref()
-        .and_then(|category| category.instruction.clone())
-        .unwrap_or_else(|| lead.name.clone());
+        .instruction
+        .clone()
+        .ok_or_else(|| format!("the topic category {} names no instruction", category.name))?;
       // The standing item is the topic itself; every other item is something its sources turned up.
       let prefix = standing_key(&lead.category_name);
       let lines: Vec<String> = items
@@ -396,20 +400,20 @@ fn question(app: &App, items: &[Item], inventory: &[crate::stack::Recorded]) -> 
         true => String::new(),
         false => words::fill(&topic.items, &[("items", &lines.join("\n"))]),
       };
-      let dated = match category.as_ref().is_some_and(|category| category.calendar.is_some()) {
+      let dated = match category.calendar.is_some() {
         true => topic.events.clone(),
         false => String::new(),
       };
-      words::question(
+      Ok(words::question(
         Shape::Topic,
         &[("instruction", instruction.trim()), ("items", &found), ("events", &dated)],
-      )
+      ))
     }
     Shape::Advisory => {
       let floor = crate::stack::age_floor(inventory);
       let block = crate::stack::block(inventory);
       let floor_text = crate::stack::floor_text(floor.as_ref());
-      words::question(
+      Ok(words::question(
         Shape::Advisory,
         &[
           ("name", &lead.name),
@@ -418,16 +422,19 @@ fn question(app: &App, items: &[Item], inventory: &[crate::stack::Recorded]) -> 
           ("stack", &block),
           ("floor", &floor_text),
         ],
-      )
+      ))
     }
     Shape::Investigation => {
       let prior = prior_lines(&prior_reports(app, lead));
-      words::question(
+      Ok(words::question(
         Shape::Investigation,
         &[("name", &lead.name), ("address", &address), ("origin", &origin), ("prior", &prior)],
-      )
+      ))
     }
-    shape => words::question(shape, &[("name", &lead.name), ("address", &address), ("origin", &origin)]),
+    shape => Ok(words::question(
+      shape,
+      &[("name", &lead.name), ("address", &address), ("origin", &origin)],
+    )),
   }
 }
 
@@ -601,7 +608,7 @@ async fn carried(app: Arc<App>, run: i64, asked: Option<i64>) {
     app.store.research_run(*id).is_ok_and(|row| {
       row.state == ResearchRunState::Closed
         && row.document_id.is_some()
-        && row.query.trim() == question(&app, &items, &inventory).trim()
+        && question(&app, &category, &items, &inventory).is_ok_and(|asked| row.query.trim() == asked.trim())
     })
   });
   let run_id = match asked.or(filed_before) {
@@ -613,9 +620,13 @@ async fn carried(app: Arc<App>, run: i64, asked: Option<i64>) {
     }
     None => {
       let (provider, model) = road(&app, &category);
+      let query = match question(&app, &category, &items, &inventory) {
+        Ok(query) => query,
+        Err(why) => return fail(&app, run, &lead, None, "refused", None, &why).await,
+      };
       let ask = ResearchRunAsk {
         key: app.settings.road.key.clone(),
-        query: question(&app, &items, &inventory),
+        query,
         provider: Some(provider),
         model: Some(model),
         ..ResearchRunAsk::default()
@@ -2155,7 +2166,16 @@ pub async fn tell_by_run(
 /// One notice to every recipient of the category, each kept as a report row.
 async fn notify(app: &App, category: &Category, lead: &Item, notice: &str, kind: &str) {
   let _telling = app.stop.tell();
-  let recipients = app.store.recipients(&category.name).unwrap_or_default();
+  let recipients = match app.store.recipients(&category.name) {
+    Ok(recipients) => recipients,
+    Err(why) => {
+      eprintln!(
+        "bmo-research: category {}'s recipients were not read, so item {} told no one: {why}",
+        category.name, lead.id
+      );
+      return;
+    }
+  };
   let summary = format!("research {kind}: {}", lead.name);
   for recipient in recipients {
     let (who, said) = match (recipient.kind, recipient.room_id, recipient.agent_name.as_deref()) {

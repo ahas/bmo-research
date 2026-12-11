@@ -19,7 +19,8 @@ An install from the last release before 1.0.0 holds version 20 and the baseline'
 and takes the steps after it. A store of an older version is refused, with its version named: the last
 release before 1.0.0 brings it up first. One newer than the binary is refused too. A write that finds
 the file locked by another process waits for the lock to be let go, however long that takes. Times are epoch
-milliseconds; lists are JSON arrays.
+milliseconds; lists are JSON arrays. A stored word that is none of its column's words, and a list that does not
+read, refuse the read, naming the column and what it holds.
 
 ## `categories`
 

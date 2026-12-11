@@ -687,17 +687,6 @@ pub fn short_of(drawn: &Drawn, sections: &[String], opening: &[String], answer: 
   (!short.is_empty()).then(|| short.join("; "))
 }
 
-/// A deep dive's page's title: the `TITLE:` line, else the body's first top-level heading, else the title the
-/// deep dive falls back on.
-pub fn page_title(drawn: &Drawn, fallback: &str) -> String {
-  drawn
-    .title
-    .clone()
-    .filter(|title| !title.trim().is_empty())
-    .or_else(|| reading::top_heading(&drawn.body))
-    .unwrap_or_else(|| fallback.to_owned())
-}
-
 /// A deep dive's page's English body: each picture named where the body names it, the heading it opens with
 /// taken out where it says the title, since the page's head says it, and the first section under one of the
 /// `opening` headings set before the rest, so the page opens by saying what its subject is.

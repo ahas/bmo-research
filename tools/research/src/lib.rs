@@ -128,8 +128,14 @@ pub async fn answer(handed: Value) -> Value {
     Err(why) => return result(format!("ERROR: {why}"), true),
   };
   if name == "rulebook" || name == "skill" {
-    let here = std::env::current_dir().unwrap_or_default();
-    let root = data_root(session);
+    let here = match std::env::current_dir() {
+      Ok(here) => here,
+      Err(why) => return result(format!("ERROR: the current folder is not read: {why}"), true),
+    };
+    let root = match data_root(session) {
+      Ok(root) => root,
+      Err(why) => return result(format!("ERROR: {why}"), true),
+    };
     let read = if name == "rulebook" {
       rulebook(&here, &root, &session["labels"], &arguments)
     } else {
@@ -360,11 +366,17 @@ pub fn skills_folder(here: &Path) -> Option<PathBuf> {
   here.ancestors().map(|folder| folder.join(SKILLS)).find(|skills| skills.is_dir())
 }
 
-/// The data root the session record's `BMO_DATA_DIR` names, else the platform's own under the home folder.
-pub fn data_root(session: &Value) -> PathBuf {
+/// The data root the session record's `BMO_DATA_DIR` names, else the platform's own under the home folder;
+/// refused where the record names none and `HOME` is not set.
+pub fn data_root(session: &Value) -> Result<PathBuf, String> {
   match session["variables"]["BMO_DATA_DIR"].as_str().filter(|r| !r.is_empty()) {
-    Some(root) => PathBuf::from(root),
-    None => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share/bmo/data"),
+    Some(root) => Ok(PathBuf::from(root)),
+    None => match std::env::var_os("HOME").filter(|home| !home.is_empty()) {
+      Some(home) => Ok(PathBuf::from(home).join(".local/share/bmo/data")),
+      None => Err(
+        "the data root is not known: the session record names no BMO_DATA_DIR and HOME is not set".into(),
+      ),
+    },
   }
 }
 

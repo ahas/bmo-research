@@ -348,7 +348,12 @@ pub async fn fetch(app: &App, source: &Source) -> Result<Vec<Candidate>, String>
 /// A `page` source's listing read through explorer, its links read against the address the reading ended at.
 async fn read_page(app: &App, source: &Source) -> Result<Vec<Candidate>, String> {
   let pattern = LinkPattern::parse(source.pattern.as_deref().unwrap_or_default())?;
-  let strategy = source.strategy.as_deref().and_then(Strategy::parse).unwrap_or(Strategy::Direct);
+  let strategy = match source.strategy.as_deref() {
+    None => Strategy::Direct,
+    Some(word) => Strategy::parse(word).ok_or_else(|| {
+      format!("source {} holds the strategy \"{word}\", which is none of: direct, browser", source.id)
+    })?,
+  };
   let (at, markup) = ToolHost::new(&app.settings)
     .read_page(&source.address, strategy.explorer())
     .await

@@ -105,15 +105,6 @@ pub fn heading_holds(heading: &str, word: &str) -> bool {
   holds(heading, word)
 }
 
-/// The text of the document's first top-level heading.
-pub fn top_heading(content: &str) -> Option<String> {
-  headings(content)
-    .into_iter()
-    .find(|h| h.level == HeadingLevel::H1)
-    .map(|h| h.text)
-    .filter(|text| !text.is_empty())
-}
-
 /// The heading the document opens with, before any other text: its text and what follows it.
 pub fn opening_heading(content: &str) -> Option<(String, &str)> {
   let opening = Parser::new_ext(content, Options::empty()).into_offset_iter().next();

@@ -1339,13 +1339,10 @@ impl Store {
          where document_id = ?1",
         params![document_id],
         |r| {
-          let languages: String = r.get(0)?;
-          let narrations: String = r.get(1)?;
-          let pending: String = r.get(5)?;
           Ok(PageState {
-            languages: serde_json::from_str(&languages).unwrap_or_default(),
-            narrations: serde_json::from_str(&narrations).unwrap_or_default(),
-            pending: serde_json::from_str(&pending).unwrap_or_default(),
+            languages: stored_list(r, 0, "pages.languages")?,
+            narrations: stored_list(r, 1, "pages.narrations")?,
+            pending: stored_list(r, 5, "pages.pending")?,
             translation_tries: r.get(2)?,
             narration_tries: r.get(3)?,
             retry_at: r.get(4)?,
@@ -1483,12 +1480,10 @@ impl Store {
         "select answer, applied, remade from page_checks where document_id = ?1",
         params![document_id],
         |r| {
-          let applied: String = r.get(1)?;
-          let remade: String = r.get(2)?;
           Ok(PageCheck {
             answer: r.get(0)?,
-            applied: serde_json::from_str(&applied).unwrap_or_default(),
-            remade: serde_json::from_str(&remade).unwrap_or_default(),
+            applied: stored_list(r, 1, "page_checks.applied")?,
+            remade: stored_list(r, 2, "page_checks.remade")?,
           })
         },
       )
@@ -2312,7 +2307,8 @@ impl Store {
     let turns: String = tx
       .query_row("select turns from research_runs where id = ?1", params![id], |r| r.get(0))
       .map_err(|e| e.to_string())?;
-    let mut turns: Vec<String> = serde_json::from_str(&turns).unwrap_or_default();
+    let mut turns: Vec<String> = serde_json::from_str(&turns)
+      .map_err(|e| format!("research_runs.turns of run {id} holds no list of names: {e}"))?;
     turns.push(name.to_string());
     tx.execute(
       "update research_runs set turns = ?2, written = coalesce(?3, written) where id = ?1",
@@ -2338,7 +2334,8 @@ impl Store {
     let answered: String = tx
       .query_row("select answered from research_runs where id = ?1", params![id], |r| r.get(0))
       .map_err(|e| e.to_string())?;
-    let mut answered: Vec<String> = serde_json::from_str(&answered).unwrap_or_default();
+    let mut answered: Vec<String> = serde_json::from_str(&answered)
+      .map_err(|e| format!("research_runs.answered of run {id} holds no list of rounds: {e}"))?;
     answered.push(round.to_string());
     tx.execute(
       "update research_runs set answered = ?2 where id = ?1",
@@ -2628,25 +2625,25 @@ fn read_research_run(r: &rusqlite::Row<'_>) -> rusqlite::Result<ResearchRunRow> 
     room_id: r.get(6)?,
     provider: r.get(7)?,
     model: r.get(8)?,
-    state: ResearchRunState::parse(&state).unwrap_or(ResearchRunState::Closed),
+    state: stored_word(9, "research_runs.state", &state, ResearchRunState::parse(&state))?,
     outcome: r.get(10)?,
     error: r.get(11)?,
     started_at: r.get(12)?,
     finished_at: r.get(13)?,
     branches_allowed: r.get(14)?,
     branches: r.get(15)?,
-    record: serde_json::from_str(&record).unwrap_or_default(),
+    record: stored_json(16, "research_runs.record", &record)?,
     tells: r.get(17)?,
-    turns: serde_json::from_str(&turns).unwrap_or_default(),
+    turns: stored_json(18, "research_runs.turns", &turns)?,
     written: r.get(19)?,
     document_id: r.get(20)?,
     title: r.get(21)?,
     description: r.get(22)?,
     link: r.get(23)?,
     continues: r.get(24)?,
-    answered: serde_json::from_str(&r.get::<_, String>(25)?).unwrap_or_default(),
-    narrations: serde_json::from_str(&r.get::<_, String>(26)?).unwrap_or_default(),
-    pending: serde_json::from_str(&r.get::<_, String>(27)?).unwrap_or_default(),
+    answered: stored_list(r, 25, "research_runs.answered")?,
+    narrations: stored_list(r, 26, "pages.narrations")?,
+    pending: stored_list(r, 27, "pages.pending")?,
     owner: owner_of(r.get(28)?, r.get(29)?),
     asked_by: r.get(30)?,
   })
@@ -2776,18 +2773,48 @@ fn ids_json(ids: &[i64]) -> String {
   serde_json::to_string(ids).unwrap_or_else(|_| "[]".into())
 }
 
+/// A stored value no reader can take: the column and what it holds, so the read refuses by naming them.
+fn unreadable(index: usize, why: String) -> rusqlite::Error {
+  rusqlite::Error::FromSqlConversionFailure(index, rusqlite::types::Type::Text, why.into())
+}
+
+/// A stored word read as one of the words its column holds, or the read refused naming the column and the word.
+fn stored_word<T>(index: usize, column: &str, word: &str, parsed: Option<T>) -> rusqlite::Result<T> {
+  parsed.ok_or_else(|| unreadable(index, format!("{column} holds \"{word}\", which is none of its words")))
+}
+
+/// A stored JSON text read as the value its column holds, or the read refused naming the column.
+fn stored_json<T: serde::de::DeserializeOwned>(
+  index: usize,
+  column: &str,
+  text: &str,
+) -> rusqlite::Result<T> {
+  serde_json::from_str(text)
+    .map_err(|e| unreadable(index, format!("{column} holds {text:?}, which does not read: {e}")))
+}
+
+/// The JSON list a column holds, read from the row.
+fn stored_list<T: serde::de::DeserializeOwned>(
+  r: &rusqlite::Row<'_>,
+  index: usize,
+  column: &str,
+) -> rusqlite::Result<Vec<T>> {
+  let text: String = r.get(index)?;
+  stored_json(index, column, &text)
+}
+
 fn read_category(r: &rusqlite::Row<'_>) -> rusqlite::Result<Category> {
   let shape: String = r.get(2)?;
   let state: String = r.get(7)?;
   Ok(Category {
     name: r.get(0)?,
     purpose: r.get(1)?,
-    shape: CategoryShape::parse(&shape).unwrap_or(CategoryShape::ManualOrInvestigation),
+    shape: stored_word(2, "categories.shape", &shape, CategoryShape::parse(&shape))?,
     cadence_minutes: r.get(3)?,
     gather_minutes: r.get(4)?,
     provider: r.get(5)?,
     model: r.get(6)?,
-    state: Running::parse(&state).unwrap_or(Running::Running),
+    state: stored_word(7, "categories.state", &state, Running::parse(&state))?,
     state_at: r.get(8)?,
     created_at: r.get(9)?,
     instruction: r.get(10)?,
@@ -2803,7 +2830,16 @@ fn read_recipient(r: &rusqlite::Row<'_>) -> rusqlite::Result<Recipient> {
   Ok(Recipient {
     id: r.get(0)?,
     category_name: r.get(1)?,
-    kind: if kind == "agent" { RecipientKind::Agent } else { RecipientKind::Room },
+    kind: match kind.as_str() {
+      "agent" => RecipientKind::Agent,
+      "room" => RecipientKind::Room,
+      _ => {
+        return Err(unreadable(
+          2,
+          format!("recipients.kind holds \"{kind}\", which is none of: agent, room"),
+        ));
+      }
+    },
     room_id: r.get(3)?,
     agent_name: r.get(4)?,
     origin: r.get(5)?,
@@ -2812,9 +2848,7 @@ fn read_recipient(r: &rusqlite::Row<'_>) -> rusqlite::Result<Recipient> {
 }
 
 fn read_source(r: &rusqlite::Row<'_>) -> rusqlite::Result<Source> {
-  let words = |i: usize| -> rusqlite::Result<Vec<String>> {
-    Ok(serde_json::from_str(&r.get::<_, String>(i)?).unwrap_or_default())
-  };
+  let words = |i: usize| -> rusqlite::Result<Vec<String>> { stored_list(r, i, "sources.filter") };
   Ok(Source {
     id: r.get(0)?,
     category_name: r.get(1)?,
@@ -2855,11 +2889,11 @@ fn read_item(r: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
     maker: r.get(4)?,
     address: r.get(5)?,
     kind: r.get(6)?,
-    shape: Shape::parse(&shape).unwrap_or(Shape::Investigation),
+    shape: stored_word(7, "queue.shape", &shape, Shape::parse(&shape))?,
     source_id: r.get(8)?,
     asked: r.get(9)?,
     priority: r.get(10)?,
-    state: ItemState::parse(&state).unwrap_or(ItemState::Stuck),
+    state: stored_word(11, "queue.state", &state, ItemState::parse(&state))?,
     tries: r.get(12)?,
     retry_at: r.get(13)?,
     run_id: r.get(14)?,
@@ -2877,12 +2911,12 @@ fn read_item(r: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
     found_at: r.get(24)?,
     created_at: r.get(25)?,
     changed_at: r.get(26)?,
-    languages: serde_json::from_str(&languages).unwrap_or_default(),
-    narrations: serde_json::from_str(&narrations).unwrap_or_default(),
-    pending: serde_json::from_str(&pending).unwrap_or_default(),
+    languages: stored_json(27, "pages.languages", &languages)?,
+    narrations: stored_json(28, "pages.narrations", &narrations)?,
+    pending: stored_json(29, "pages.pending", &pending)?,
     pending_retry_at: r.get(30)?,
     origin: Origin {
-      kind: OriginKind::parse(&origin).unwrap_or(OriginKind::Source),
+      kind: stored_word(31, "queue.origin", &origin, OriginKind::parse(&origin))?,
       source: r.get(37)?,
       because: r.get(32)?,
       item_id: r.get(33)?,
@@ -2899,7 +2933,7 @@ fn read_run(r: &rusqlite::Row<'_>) -> rusqlite::Result<Run> {
     id: r.get(0)?,
     category_name: r.get(1)?,
     item_id: r.get(2)?,
-    item_ids: serde_json::from_str(&ids).unwrap_or_default(),
+    item_ids: stored_json(3, "runs.item_ids", &ids)?,
     attempt: r.get(4)?,
     run_id: r.get(5)?,
     state: r.get(6)?,

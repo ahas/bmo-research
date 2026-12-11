@@ -39,7 +39,8 @@ pub struct Settings {
   pub job: Job,
   pub gate: Gate,
   pub stack: Stack,
-  /// The data root, read from the environment as the settings are loaded; never a key of the file.
+  /// The data root, read from the environment as the settings are loaded; never a key of the file, and empty
+  /// until they are loaded.
   #[serde(skip)]
   pub data_root: PathBuf,
 }
@@ -72,7 +73,7 @@ impl Default for Settings {
       job: Job::default(),
       gate: Gate::default(),
       stack: Stack::default(),
-      data_root: data_root(),
+      data_root: PathBuf::new(),
     }
   }
 }
@@ -433,19 +434,23 @@ pub fn expand(path: &str) -> PathBuf {
   PathBuf::from(path)
 }
 
-/// The data root `BMO_DATA_DIR` names, else the platform's own under the home folder.
-pub fn data_root() -> PathBuf {
+/// The data root `BMO_DATA_DIR` names, else the platform's own under the home folder (`docs/settings.md`); refused
+/// where neither variable is set.
+pub fn data_root() -> Result<PathBuf, String> {
   match std::env::var_os("BMO_DATA_DIR") {
-    Some(dir) if !dir.is_empty() => PathBuf::from(dir),
-    _ => expand("~/.local/share/bmo/data"),
+    Some(dir) if !dir.is_empty() => Ok(PathBuf::from(dir)),
+    _ => match std::env::var_os("HOME") {
+      Some(home) if !home.is_empty() => Ok(Path::new(&home).join(".local/share/bmo/data")),
+      _ => Err("the data root is not known: neither BMO_DATA_DIR nor HOME is set".to_owned()),
+    },
   }
 }
 
 impl Settings {
   /// The settings file `BMO_RESEARCH_SETTINGS` names, else `research/settings.toml` under the data root, else
-  /// the defaults.
+  /// the defaults (`docs/settings.md`).
   pub fn load() -> Result<Settings, String> {
-    let root = data_root();
+    let root = data_root()?;
     let path = std::env::var_os("BMO_RESEARCH_SETTINGS")
       .filter(|p| !p.is_empty())
       .map(PathBuf::from)

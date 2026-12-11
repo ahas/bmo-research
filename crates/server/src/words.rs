@@ -90,8 +90,7 @@ impl DocumentWords {
       .references
       .iter()
       .find(|words| words.language == language)
-      .or_else(|| self.references.iter().find(|words| words.language == "en"))
-      .expect("prompts/document.toml holds an en reference dossier")
+      .unwrap_or_else(|| panic!("prompts/document.toml holds no reference dossier in {language}"))
   }
 }
 
@@ -309,8 +308,7 @@ impl PageWords {
     let titles = self
       .titles
       .get(code)
-      .or_else(|| self.titles.get("en"))
-      .expect("prompts/page.toml holds en");
+      .unwrap_or_else(|| panic!("prompts/page.toml holds no titles in {code}"));
     let template = match shape {
       Shape::Manual => &titles.manual,
       Shape::Investigation => &titles.investigation,

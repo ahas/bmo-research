@@ -1,7 +1,8 @@
 # Settings
 
 The daemon reads one TOML file: the one `BMO_RESEARCH_SETTINGS` names, else `research/settings.toml`
-under the data root. The data root is the folder `BMO_DATA_DIR` names, else `$HOME/.local/share/bmo/data`.
+under the data root. The data root is the folder `BMO_DATA_DIR` names, else `$HOME/.local/share/bmo/data`; where
+neither variable is set the daemon refuses to start, naming both.
 A file that does not stand leaves every default; a key the file does not name keeps its default; a key
 the daemon does not know is refused, naming it. A path may open with `~/`, the home folder.
 

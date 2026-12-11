@@ -92,13 +92,13 @@ pub struct Held {
 }
 
 impl Held {
-  /// A key's branches and budget; none for a key the settings name nothing for.
-  pub fn key(&self, key: &str) -> KeyDefaults {
-    self.keys.get(key).copied().unwrap_or(KeyDefaults {
-      branches: 0,
-      pages: None,
-      branch_pages: None,
-    })
+  /// A key's branches and budget, or the key the settings name nothing for.
+  pub fn key(&self, key: &str) -> Result<KeyDefaults, String> {
+    self
+      .keys
+      .get(key)
+      .copied()
+      .ok_or_else(|| format!("the research settings name nothing for the key {key}"))
   }
 }
 
@@ -130,13 +130,11 @@ pub fn defaults(app: &App) -> Held {
 /// leave out, or a budget a kept key names none of, taking the defaults'.
 pub fn held(app: &App) -> Result<(Held, bool), String> {
   let fallback = defaults(app);
-  let Some(kept) = app
-    .store
-    .kept_research_settings()?
-    .and_then(|text| serde_json::from_str::<Held>(&text).ok())
-  else {
+  let Some(text) = app.store.kept_research_settings()? else {
     return Ok((fallback, false));
   };
+  let kept = serde_json::from_str::<Held>(&text)
+    .map_err(|e| format!("research_settings holds {text:?}, which does not read as the settings: {e}"))?;
   let mut keys = fallback.keys;
   for (key, own) in kept.keys {
     if let Some(declared) = keys.get(&key).copied() {
@@ -991,7 +989,7 @@ pub async fn launch(
   };
   let line = LINE;
   let (held, _) = held(&app).map_err(Refused::Failed)?;
-  let kept = held.key(&ask.key);
+  let kept = held.key(&ask.key).map_err(Refused::Failed)?;
   let (system, rulebooks) = if reference.is_some() {
     let tools = ToolHost::new(&app.settings).listing("web").await.map_err(|why| {
       Refused::Unavailable(format!("the references run's instructions are not composed: {why}"))
@@ -2401,7 +2399,9 @@ async fn file_page(
     }
   };
   let drawn = document::draw(text, words::search_document(document::language_of(&ask.query)));
-  let title = drawn.title.clone().unwrap_or_default();
+  let Some(title) = drawn.title.clone().filter(|title| !title.trim().is_empty()) else {
+    return ("failed", Some("the result was not filed: it has no TITLE: line".to_owned()), None);
+  };
   let kept = document::fetch_pictures(app, &drawn, run).await;
   let figures = document::figures(&drawn, &kept);
   let filing = document::page_filing(&drawn, run, &ask.key, &ask.query, &title, page, &figures);
