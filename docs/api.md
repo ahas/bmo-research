@@ -539,8 +539,10 @@ the one to read.
   that it is still stuck, since its next retry may have filed it.
 - **The recipients are told the filing's outcome, once.** A repair that reaches the queue tells them it was
   handed off to the helper (`stuck`); one that does not tells them the repair failed (`stuck_failed`), never
-  that it was handed off. A filing that fails is asked again on the next pass, said in the log once while
-  the failure stays the same.
+  that it was handed off. A filing that fails is asked again on the next pass; each stuck group — the
+  items of one run, or one item with no run — is told the failure once while its filing keeps failing,
+  whatever reason it gives and whatever the other groups do, and told again only in a later stuck stretch.
+  The record is memory only, so a restart tells a group that still fails once more.
 - **One repair for each stuck stretch:** an item asked again holds no repair item, and is stuck anew only
   after `retries` more failed tries; one whose try files its document keeps its repair item's number.
 

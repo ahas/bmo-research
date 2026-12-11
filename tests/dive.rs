@@ -14,7 +14,9 @@
 
 use crate::support;
 
-use bmo_research_client::{ItemState, NewStackRow, Owner, RecipientKind, ResearchRunState, Running, Shape};
+use bmo_research_client::{
+  Item, ItemState, NewStackRow, Owner, RecipientKind, ResearchRunState, Running, Shape,
+};
 use research_server::App;
 use research_server::dive::{VOICE_MOST_CHARACTERS, redraw_filed, speakable, take_up, tick};
 use research_server::document::{draw, page_body};
@@ -1783,6 +1785,115 @@ async fn a_stuck_item_whose_repair_cannot_reach_the_queue_is_told_the_repair_fai
   assert_eq!(told.len(), 1, "it is told once");
   let expected = words::fill(&words::report().stuck_failed, &[("name", "B"), ("tries", "4")]);
   assert_eq!(told[0]["said"]["order"], expected.as_str());
+  let kinds: Vec<String> = ground.app.store.reports(item.id).unwrap().into_iter().map(|r| r.1).collect();
+  assert_eq!(kinds, ["stuck_failed"], "the failure notice is kept under its own kind");
+}
+
+/// Two items of two categories, each stuck with no run of its own so each is a group of its own, their repairs
+/// not yet tried: each category is stopped as its item turns stuck, and both run again at the end.
+async fn two_stuck_groups(ground: &Ground) -> (Item, Item) {
+  support::first_recipients(&ground.app).await;
+  ground.world.lock().unwrap().failing.extend(1..=60);
+  let mut items = Vec::new();
+  for (category, key, name) in [("it", "example.org/b", "B"), ("security", "example.org/c", "C")] {
+    let item = ground
+      .app
+      .store
+      .ask(category, key, name, &format!("https://{key}"), Shape::Investigation)
+      .unwrap();
+    for _ in 0..4 {
+      settle(ground).await;
+    }
+    let stuck = ground.app.store.item(item.id).unwrap();
+    assert_eq!((stuck.state, stuck.repair_item_id), (ItemState::Stuck, None), "item {}", item.id);
+    ground.app.store.set_running(&[category.into()], Running::Stopped).unwrap();
+    items.push(item);
+  }
+  assert!(orders(ground).is_empty(), "not told until the repairs' filing outcomes are known");
+  ground
+    .app
+    .store
+    .set_running(&["it".into(), "security".into()], Running::Running)
+    .unwrap();
+  let second = items.pop().unwrap();
+  (items.pop().unwrap(), second)
+}
+
+fn told_names(ground: &Ground) -> Vec<String> {
+  let mut names: Vec<String> = orders(ground)
+    .iter()
+    .map(|order| order["said"]["order"].as_str().unwrap_or_default().to_string())
+    .collect();
+  names.sort();
+  names
+}
+
+#[tokio::test]
+async fn groups_refused_for_different_reasons_over_many_passes_are_each_told_the_failure_once() {
+  let ground = support::ground(|s| {
+    s.retry_minutes = 0;
+    s.retries = 3;
+  })
+  .await;
+  let (first, second) = two_stuck_groups(&ground).await;
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.job_failing = true;
+    world.job_reasons_differ = true;
+  }
+  for _ in 0..4 {
+    settle(&ground).await;
+  }
+  assert!(ground.world.lock().unwrap().job_refusals >= 6, "every pass asked the job service again");
+  let told = told_names(&ground);
+  assert_eq!(told.len(), 2, "each group is told once, however its reason changes: {told:?}");
+  for item in [&first, &second] {
+    let reports = ground.app.store.reports(item.id).unwrap();
+    assert_eq!(reports.len(), 1, "item {}", item.id);
+    assert_eq!(reports[0].1, "stuck_failed");
+  }
+}
+
+#[tokio::test]
+async fn groups_refused_for_the_same_reason_are_each_told_the_failure_once() {
+  let ground = support::ground(|s| {
+    s.retry_minutes = 0;
+    s.retries = 3;
+  })
+  .await;
+  let (first, second) = two_stuck_groups(&ground).await;
+  ground.world.lock().unwrap().job_failing = true;
+  for _ in 0..3 {
+    settle(&ground).await;
+  }
+  let told = told_names(&ground);
+  assert_eq!(told.len(), 2, "the second group is told too, not only the first: {told:?}");
+  for item in [&first, &second] {
+    let kinds: Vec<String> = ground.app.store.reports(item.id).unwrap().into_iter().map(|r| r.1).collect();
+    assert_eq!(kinds, ["stuck_failed"], "item {}", item.id);
+  }
+}
+
+#[tokio::test]
+async fn a_group_whose_repair_is_filed_does_not_have_the_failing_group_told_again() {
+  let ground = support::ground(|s| {
+    s.retry_minutes = 0;
+    s.retries = 3;
+  })
+  .await;
+  let (first, second) = two_stuck_groups(&ground).await;
+  ground.world.lock().unwrap().job_refused.insert(first.id.to_string());
+  for _ in 0..4 {
+    settle(&ground).await;
+  }
+  let world_items = ground.world.lock().unwrap().job_items.len();
+  assert_eq!(world_items, 1, "the other group's repair reached the queue once");
+  let filed = ground.app.store.item(second.id).unwrap();
+  assert!(filed.repair_item_id.is_some());
+  let kinds =
+    |id| -> Vec<String> { ground.app.store.reports(id).unwrap().into_iter().map(|r| r.1).collect() };
+  assert_eq!(kinds(first.id), ["stuck_failed"], "the failing group is told once");
+  assert_eq!(kinds(second.id), ["stuck"], "the filed group is told it was handed off, once");
 }
 
 #[tokio::test]

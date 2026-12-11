@@ -7,7 +7,7 @@
 //! taking up the document it filed; an interrupted try put back uncounted and asked again at once, a failed
 //! one counted and waited, and an item stuck past its retries handed to the repair worker.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -53,25 +53,30 @@ const KOREAN_WORDS: &str = "narration-ko";
 /// How many of the latest research run's log lines a repair carries.
 const REPAIR_LOG_LINES: usize = 20;
 
-/// The last failure to file a repair, said in the log once while it stays the same. `failed` answers whether
-/// the failure is a new one, so the 「the repair failed」 telling is made once per distinct failure and not
-/// repeated every pass while the same cause stands.
+/// The stuck groups whose repair is not filed, each by its lead item with the last reason its filing failed.
+/// `failed` answers whether the group's failure is a new one, so the 「the repair failed」 telling is made once
+/// per group and not repeated every pass while its filing keeps failing, whatever reason it gives and whatever
+/// the other groups do. The record is memory only: a restart tells a group that still fails once more.
 #[derive(Debug, Default)]
-pub struct Repairs(Mutex<Option<String>>);
+pub struct Repairs(Mutex<HashMap<i64, String>>);
 
 impl Repairs {
-  fn failed(&self, why: String) -> bool {
-    let mut failure = self.0.lock().unwrap_or_else(|e| e.into_inner());
-    if failure.as_deref() == Some(why.as_str()) {
-      return false;
+  fn failed(&self, lead: i64, why: String) -> bool {
+    let mut failures = self.0.lock().unwrap_or_else(|e| e.into_inner());
+    let last = failures.insert(lead, why.clone());
+    if last.as_deref() != Some(why.as_str()) {
+      eprintln!("bmo-research: a repair was not filed for item {lead}: {why}");
     }
-    eprintln!("bmo-research: a repair was not filed: {why}");
-    *failure = Some(why);
-    true
+    last.is_none()
   }
 
-  fn filed(&self) {
-    *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+  fn filed(&self, lead: i64) {
+    self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(&lead);
+  }
+
+  /// Forget the groups whose lead is no longer among the unrepaired items.
+  fn keep_only(&self, leads: &HashSet<i64>) {
+    self.0.lock().unwrap_or_else(|e| e.into_inner()).retain(|lead, _| leads.contains(lead));
   }
 }
 
@@ -1726,12 +1731,14 @@ async fn fail(
 /// recipients are told the outcome here, once the filing is known: 「handed off to the helper」 when the repair
 /// reached the queue, and 「the repair failed」 when it did not. The telling is made once per stuck stretch —
 /// a repair that is filed leaves the unrepaired set, so it is not told again; a filing that fails is told
-/// once and then kept quiet while the same failure stands (`Repairs`). A stopped category's stuck items are
+/// once for each group and then kept quiet while it keeps failing (`Repairs`). A stopped category's stuck items are
 /// left as they stand: no repair is filed for them and its recipients are told nothing, since no try asks
 /// them again until the category runs again.
 pub async fn repair(app: &App) {
   let mut groups: Vec<Vec<Item>> = Vec::new();
-  for item in app.store.unrepaired().unwrap_or_default() {
+  let unrepaired = app.store.unrepaired().unwrap_or_default();
+  app.repairs.keep_only(&unrepaired.iter().map(|item| item.id).collect());
+  for item in unrepaired {
     if stopped(app, &item.category_name) {
       continue;
     }
@@ -1748,19 +1755,18 @@ pub async fn repair(app: &App) {
     };
     match filed {
       Ok(job_item) => {
-        app.repairs.filed();
+        app.repairs.filed(lead.id);
         let ids: Vec<i64> = group.iter().map(|item| item.id).collect();
         eprintln!(
           "bmo-research: item {} is stuck; repair {job_item} was filed for the repair worker",
           ids[0]
         );
         let _ = app.store.keep_repair(&ids, job_item);
-        tell_stuck(app, &lead, &words::report().stuck).await;
+        tell_stuck(app, &lead, &words::report().stuck, "stuck").await;
       }
       Err(why) => {
-        let told = app.repairs.failed(why);
-        if told {
-          tell_stuck(app, &lead, &words::report().stuck_failed).await;
+        if app.repairs.failed(lead.id, why) {
+          tell_stuck(app, &lead, &words::report().stuck_failed, "stuck_failed").await;
         }
       }
     }
@@ -1768,10 +1774,10 @@ pub async fn repair(app: &App) {
 }
 
 /// Tell the stuck item's category's recipients the notice, with the item's name and tries set in.
-async fn tell_stuck(app: &App, lead: &Item, notice_words: &str) {
+async fn tell_stuck(app: &App, lead: &Item, notice_words: &str, kind: &str) {
   if let Ok(category) = app.store.category(&lead.category_name) {
     let notice = fill(notice_words, &[("name", &lead.name), ("tries", &lead.tries.to_string())]);
-    notify(app, &category, lead, &notice, "stuck").await;
+    notify(app, &category, lead, &notice, kind).await;
   }
 }
 

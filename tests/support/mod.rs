@@ -152,6 +152,11 @@ pub struct World {
   pub next_job_item: i64,
   /// Whether the job service refuses every item raised in it, so a repair does not reach the queue.
   pub job_failing: bool,
+  /// Whether each refusal names a reason of its own, as the live job service's differ by column.
+  pub job_reasons_differ: bool,
+  /// The lead items (`research-item` labels) whose repairs the job service refuses while the rest are taken.
+  pub job_refused: BTreeSet<String>,
+  pub job_refusals: i64,
   /// While set, every research turn waits.
   pub holding: bool,
   /// The research runs whose turns wait while they are named here.
@@ -1718,12 +1723,15 @@ async fn job_items(State(w): State<Shared>, method: Method, uri: Uri, body: Byte
       .into_response();
   }
   let mut world = w.lock().unwrap();
-  if world.job_failing {
-    return (
-      StatusCode::SERVICE_UNAVAILABLE,
-      axum::Json(json!({"error": "the job service is not taking items"})),
-    )
-      .into_response();
+  let named = item["labels"]["research-item"].as_str().unwrap_or_default().to_string();
+  if world.job_failing || world.job_refused.contains(&named) {
+    world.job_refusals += 1;
+    let error = if world.job_reasons_differ {
+      format!("the job service is not taking items (refusal {})", world.job_refusals)
+    } else {
+      "the job service is not taking items".to_string()
+    };
+    return (StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({ "error": error }))).into_response();
   }
   world.next_job_item += 1;
   item["id"] = json!(world.next_job_item);
