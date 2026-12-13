@@ -63,7 +63,7 @@ async fn auth(State(app): Shared, req: axum::extract::Request, next: axum::middl
     .and_then(|v| v.strip_prefix("Bearer "))
     .filter(|t| !t.is_empty());
   let Some(bearer) = bearer else {
-    return failure(StatusCode::UNAUTHORIZED, "unauthorized", "the token is missing or wrong");
+    return failure(StatusCode::UNAUTHORIZED, "unauthorized", "the call carries no bearer");
   };
   if (app.token.is_empty() || bearer != app.token)
     && let Err(refused) =
