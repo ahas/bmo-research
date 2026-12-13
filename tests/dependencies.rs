@@ -43,8 +43,9 @@ fn crossing(dependency: &Value) -> Option<String> {
     return None;
   }
 
-  // The road between units of one machine, the base library every unit builds on.
-  if name == "bmo-app-transport" {
+  // The base libraries every unit builds on: the road between units of one machine, and the account service's
+  // chain.
+  if name == "bmo-app-transport" || name == "bmo-chain" {
     return None;
   }
 

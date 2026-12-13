@@ -15,8 +15,9 @@ dir = "tools"
 [check]
 quick = ["layout", "dependencies", "korean", "cargo-profile", "shared-versions", "personal-data"]
 korean_ledger = "korean-ledger.json"
-# The base library the road between units of one machine is taken by.
-base_libraries = ["bmo-app-transport"]
+# The base libraries: the road between units of one machine, and the account service's chain, through which the
+# unit's relations are declared.
+base_libraries = ["bmo-app-transport", "bmo-chain"]
 
 # The repository whose root holds the shared versions the manifests and the lock hold to.
 [check.shared_versions]
@@ -42,6 +43,21 @@ units = ["deploy/*.service"]
 health = "~/.local/share/bmo-research/deploy/bin/bmo-research health"
 health_wait_seconds = 120
 stay_up_seconds = 5
+
+# The key the daemon calls under, made once and left as it stands. The step is its own script, as the testbed's
+# `identity` verb writes the same key, so a deployment never waits on the testbed's own release to have the verb.
+[[deploy.step]]
+id = "identity"
+phase = "before-flip"
+command = '''
+set -eu
+key="${BMO_DATA_DIR:-$HOME/.local/share/bmo/data}/env/identity/research.token"
+if [ ! -s "$key" ]; then
+  mkdir -p "${key%/*}"
+  ( umask 077; printf 'sk-bmo-%s\n' "$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')" > "$key.writing" )
+  mv "$key.writing" "$key"
+fi
+'''
 
 # The noun on the path: a link to the deploy tree's own binary, so the next release's binary is what a shell
 # line runs and a pruned release leaves nothing dangling.

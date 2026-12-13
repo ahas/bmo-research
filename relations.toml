@@ -1,0 +1,83 @@
+# What this unit's own design allows, declared to the account service under the unit's key every time it starts
+# (docs/api.md, 「Who calls」). Each line's object stands in this unit's own namespace. The classes of route a key
+# is judged on are `research/screen:*` (every route made for an owner), `research/branch:*` and
+# `research/health:root`; what an owner reaches of one thing is judged by this unit on that thing.
+
+# The console acts for every signed-in person and for an organisation unit.
+[[relation]]
+subject = "service:web"
+relation = "act_for"
+object = "research/user:*"
+why = "The console calls the screens' routes for the signed-in person."
+
+[[relation]]
+subject = "service:web"
+relation = "act_for"
+object = "research/unit:*"
+why = "The console calls the screens' routes for an organisation unit."
+
+[[relation]]
+subject = "service:web"
+relation = "editor"
+object = "research/screen:*"
+why = "The console reads and writes the screens' routes for their owner."
+
+# The hosted tool, run by the agency's tool host, acts for the owner its session record names.
+[[relation]]
+subject = "service:agency"
+relation = "act_for"
+object = "research/user:*"
+why = "The tool host calls the research tool for the account its session record names."
+
+[[relation]]
+subject = "service:agency"
+relation = "act_for"
+object = "research/unit:*"
+why = "The tool host calls the research tool for the organisation unit its session record names."
+
+[[relation]]
+subject = "service:agency"
+relation = "editor"
+object = "research/screen:*"
+why = "The research tool asks, reads and changes research for its owner."
+
+# Paint sends research runs out for its people.
+[[relation]]
+subject = "service:paint"
+relation = "act_for"
+object = "research/user:*"
+why = "Paint sends research runs out for the person drawing and reads them back."
+
+[[relation]]
+subject = "service:paint"
+relation = "editor"
+object = "research/screen:*"
+why = "Paint writes and reads research runs."
+
+# A run's branches, opened by explorer's tool.
+[[relation]]
+subject = "service:explorer"
+relation = "editor"
+object = "research/branch:*"
+why = "Explorer's tool opens the branches of a research run."
+
+# Every signed-in person uses the screens.
+[[relation]]
+subject = "user:*"
+relation = "editor"
+object = "research/screen:*"
+why = "Every signed-in person uses the screens; what they reach is judged on each thing."
+
+# The deployment's health probe.
+[[relation]]
+subject = "service:testbed"
+relation = "viewer"
+object = "research/health:root"
+why = "The testbed probes the unit's health."
+
+# no relation: the operator's `bmo-research` nouns and `health` run on this machine and use the daemon's own token.
+# no relation: a run's record hands explorer's tool the daemon's own token for `POST /branches` (`branchesToken`),
+#   until explorer calls under its own key.
+# no relation: the calls of agency, the receiver, the artifact service, the voice unit, the gate, the arbiter, the
+#   job service, the calendar, the tool host and the account service are calls on those units' objects, which they
+#   declare and judge.

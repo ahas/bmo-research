@@ -13,6 +13,8 @@ license = "MIT"
 [workspace.dependencies]
 axum = { version = "0.8.9", features = ["macros", "multipart", "ws"] }
 base64 = "0.23.1"
+# The unit's designed relations, declared to the account service under its own key.
+bmo-chain = { path = "../../base/chat/chain" }
 # The road between units of one machine: the socket beside a port.
 bmo-app-transport = { path = "../../base/app-sdk/crates/transport" }
 chrono = { version = "0.4.41", default-features = false, features = ["std"] }
