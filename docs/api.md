@@ -428,17 +428,17 @@ the one to read.
   document asked and what its rewrites were told to settle, under `review`; what a deep dive's page check
   answered and each fix applied, left out or still pending, under `check`; and when its report was told, or
   its room, under `told`.
-- **A branch** is asked with the token the run's record names, `run` (the run's id) and `angle`, and
-  answered 200 once it ends with `index` (counted from 1 per run), `state` (`completed` or `failed`),
-  `notes` (what the branch wrote, empty where nothing) and `reason` (why, on `failed`; null otherwise). A
-  run that does not stand is 404 `not-found`, an empty angle 400 `bad-request`. It is 409 `branch-refused`,
-  the sentence saying why, where the run is no longer running, the run is allowed no branches, or it has
-  opened every branch it is allowed (the sentence names how many); every ask past the first two checks
-  counts against the allowance. Its session is started as one of the seats of the settings' branch role that
-  stand on the run's road, and where no road of that role can carry it now the seats are walked again, however
-  long the roads take and while the run runs; a run that stops running meanwhile has the branch refused the
-  same way, with nothing left standing. A caller that lets
-  go ends its branch: its session ended once its turn is over and its demand given back with it.
+- **A branch** is asked with the token the run's record names, or a unit's key holding `research/branch:*`, with
+  `run` (the run's id) and `angle`, and answered 200 once it ends with `index` (counted from 1 per run), `state`
+  (`completed` or `failed`), `notes` (what the branch wrote, empty where nothing) and `reason` (why, on `failed`;
+  null otherwise). A run that does not stand is 404 `not-found`, an empty angle 400 `bad-request`. It is 409
+  `branch-refused`, the sentence saying why, where the run is no longer running, the run is allowed no branches, or
+  it has opened every branch it is allowed (the sentence names how many); every ask past the first two checks
+  counts against the allowance. Its session is started as one of the seats of the settings' branch role that stand
+  on the run's road, and where no road of that role can carry it now the seats are walked again, however long the
+  roads take and while the run runs; a run that stops running meanwhile has the branch refused the same way, with
+  nothing left standing. A caller that lets go ends its branch: its session ended once its turn is over and its
+  demand given back with it.
 - **A branch of a run holding a card** (「The engine」) asks its own demand first, for the service the
   engine watch maps the branch's model to, within the run's demand; it waits for the grant however long it
   takes, and a run that stops running meanwhile has it refused 409 `branch-refused` with nothing left
@@ -1056,11 +1056,11 @@ token stands below: a record is issued, read and taken back under the key, else 
   answered 200 with `text`, 413 `too-large` or 503 `no-login-open`. A translation's call carries no clock of
   this unit's either: it is waited on until agency answers, however long the card the translations share takes
   to be granted and the part to be translated.
-- **the artifact service:** every call on the service's token names the owner of the work it serves,
-  `Owner-Key` the account or `Owner-Unit` the organisation unit, never both: a run's own, the item's whose try
-  asked it, an item the scan took in its category's owner's, and for a document the run's that filed it. No
-  call goes naming no owner: work naming none is not done, and fails as a failed call does, its sentence
-  saying it names no owner. Its routes:
+- **the artifact service:** every call, under this unit's key or the service's token, names the owner of the work
+  it serves, `Owner-Key` the account or `Owner-Unit` the organisation unit, never both: a run's own, the item's
+  whose try asked it, an item the scan took in its category's owner's, and for a document the run's that filed it.
+  No call goes naming no owner: work naming none is not done, and fails as a failed call does, its sentence saying
+  it names no owner. Its routes:
   `GET /documents?q=<name>&limit=1`, the archive check a candidate passes, asked as the category's owner and
   finding what that owner reaches (`docs/sources.md`); `POST /documents`, a run's document, `html` for a deep dive's page;
   `POST /documents/{documentId}/attachments` with `name`, `mediaType`, `content` (base64) and, for a deep

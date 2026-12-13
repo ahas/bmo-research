@@ -508,7 +508,7 @@ impl Settings {
     if named.is_absolute() { named } else { self.data_root.join(named) }
   }
 
-  /// The token the daemon's routes take.
+  /// The token the daemon's routes take, beside each unit's own key.
   pub fn read_token(&self) -> Result<String, String> {
     let path = self.token_path();
     std::fs::read_to_string(&path)

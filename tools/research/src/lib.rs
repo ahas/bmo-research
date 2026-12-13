@@ -1,6 +1,6 @@
 //! The research namespace's tool (`docs/api.md`, 「The tools」): one executable answering every entry of the
-//! namespace by calling the daemon's routes, at the address and with the token the daemon's settings name
-//! under the data root the session record's `BMO_DATA_DIR` names; the two skill readers alone read no route
+//! namespace by calling the daemon's routes, at the address the daemon's settings name, under the tool
+//! host's key first and then the daemon's token, read under the data root the session record's `BMO_DATA_DIR` names; the two skill readers alone read no route
 //! but the skills placed beside the executable and the asker's own rules under the data root. It speaks the
 //! tool host's call protocol 1: one request on standard input, one tool result on standard output.
 

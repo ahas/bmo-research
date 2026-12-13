@@ -75,7 +75,10 @@ relation = "viewer"
 object = "research/health:root"
 why = "The testbed probes the unit's health."
 
-# no relation: the operator's `bmo-research` nouns and `health` run on this machine and use the daemon's own token.
+# no relation: the `bmo-research` nouns, run on this machine by the operator or a program acting for someone, and
+#   `health` use the daemon's own token.
+# no relation: a repair item's agent reads the queue item and the run's log with the daemon's own token
+#   (`env/research.token`, `prompts/repair.toml`), until the tokens are removed.
 # no relation: a run's record hands explorer's tool the daemon's own token for `POST /branches` (`branchesToken`),
 #   until explorer calls under its own key.
 # no relation: the calls of agency, the receiver, the artifact service, the voice unit, the gate, the arbiter, the

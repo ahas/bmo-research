@@ -1,5 +1,6 @@
 //! The calls this unit makes into other units (`docs/api.md`, 「Calls this unit makes」), each at the address
-//! and with the token that unit's own files under the data root's `env/` hold, read afresh at every call.
+//! that unit's own files under the data root's `env/` name, under this unit's key first and then the token
+//! those files hold, read afresh at every call.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
