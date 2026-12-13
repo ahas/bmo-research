@@ -453,6 +453,27 @@ impl Peers {
     Ok(allowed)
   }
 
+  /// Whether the unit behind `key` holds `relation` on `object`, and for `person` also acts for them and they
+  /// hold it, as the account service answers it.
+  pub async fn caller_holds(
+    &self,
+    key: &str,
+    relation: &str,
+    object: &str,
+    person: Option<&str>,
+  ) -> Result<bool, String> {
+    let accounts = self.accounts()?;
+    let mut body = json!({ "key": key, "relation": relation, "object": object });
+    if let Some(person) = person {
+      body["for"] = json!(person);
+    }
+    let request = self.request(&accounts, reqwest::Method::POST, "/callers/check").json(&body);
+    let answer = self.call(&accounts, request, "POST /callers/check").await?;
+    answer["holds"]
+      .as_bool()
+      .ok_or_else(|| format!("the account service's answer to a caller check holds no word: {answer}"))
+  }
+
   /// A relation written to the account service's relation store; one that stands already changes nothing.
   pub async fn write_relation(&self, relation: &Value) -> Result<(), String> {
     let accounts = self.accounts()?;

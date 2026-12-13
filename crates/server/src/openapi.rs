@@ -25,7 +25,7 @@ pub struct Operation {
   pub body: Option<&'static str>,
   /// The success status and its JSON type, where it answers one.
   pub answer: (u16, Option<&'static str>),
-  /// The codes beside `unauthorized` the route can answer.
+  /// The codes beside those a unit's key brings every route the route can answer.
   pub codes: &'static [&'static str],
 }
 
@@ -517,6 +517,10 @@ const DESCRIPTION: &str = "The research unit: a daemon that keeps a queue of thi
   the sources the owner registers, has each item researched by its own runner in its category's shape, and tells \
   the category's recipients. It files no job and launches nothing.";
 
+/// The codes every route answers for its bearer: a missing one, a key that holds nothing of the call, and an
+/// account service that did not answer for the key.
+const KEYED_CODES: [&str; 3] = ["unauthorized", "forbidden", "upstream-failed"];
+
 /// The calls the unit makes, by unit and route (docs/api.md, 「Calls this unit makes」).
 const CALLS: &[(&str, &str)] = &[
   ("agency", "GET /roles"),
@@ -529,6 +533,8 @@ const CALLS: &[(&str, &str)] = &[
   ("agency", "PATCH /slot-requests/{token}"),
   ("agency", "DELETE /slot-requests"),
   ("agency", "POST /translation-runs"),
+  ("accounts", "POST /callers/check"),
+  ("accounts", "PUT /relations/designed"),
   ("accounts", "POST /relations/checks"),
   ("accounts", "PUT /relations"),
   ("accounts", "DELETE /relations"),
@@ -571,8 +577,8 @@ pub fn openapi() -> Value {
       stated["content"] = json!({ "application/json": { "schema": schema(&mut generator, name) } });
     }
     answers.insert(status.to_string(), stated);
-    let mut codes = vec!["unauthorized"];
-    codes.extend(operation.codes.iter().copied());
+    let mut codes = KEYED_CODES.to_vec();
+    codes.extend(operation.codes.iter().copied().filter(|code| !KEYED_CODES.contains(code)));
     for code in &codes {
       answers
         .entry(status_of(code).to_string())
@@ -611,7 +617,7 @@ pub fn openapi() -> Value {
   }
 
   let mut codes: Vec<&str> = OPERATIONS.iter().flat_map(|o| o.codes.iter().copied()).collect();
-  codes.push("unauthorized");
+  codes.extend(KEYED_CODES);
   codes.sort_unstable();
   codes.dedup();
   let mut responses = Map::new();
@@ -639,7 +645,8 @@ pub fn openapi() -> Value {
         "bearer": {
           "type": "http",
           "scheme": "bearer",
-          "description": "The daemon's token, from the file its settings name under the data root's env/.",
+          "description": "The daemon's token, from the file its settings name under the data root's env/, or a \
+            unit's own key, judged by the relations the account service holds (docs/api.md, 「Who calls」).",
         },
       },
     },

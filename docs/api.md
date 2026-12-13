@@ -30,9 +30,9 @@ the one to read.
 ## The wire format
 
 - Every route is answered on the loopback address `listen` names (`docs/settings.md`), under
-  `Authorization: Bearer <token>` with the token the file `token_file` names holds; the daemon writes
-  that file at its first start where it does not stand, with a fresh token, readable by its account
-  alone. A request without the token is answered 401.
+  `Authorization: Bearer <token>` with the token the file `token_file` names holds, or with a unit's own key
+  (「Who calls」); the daemon writes that file at its first start where it does not stand, with a fresh token,
+  readable by its account alone. A request without a bearer is answered 401.
 - **The token's form** is `sk-bmo-` followed by 64 random hex digits, so the platform's secret shapes find
   it by its prefix alone. A token minted bare before keeps working: the file is read and compared whole,
   whatever its form. It is made anew, in the new form, by removing `env/research.token` under the data
@@ -63,7 +63,8 @@ the one to read.
 | Status | `code` | When |
 |---|---|---|
 | 400 | `bad-request` | the body or the query is not the shape the route takes; the sentence names what is wrong |
-| 401 | `unauthorized` | the token is missing or wrong |
+| 401 | `unauthorized` | the bearer is missing |
+| 403 | `forbidden` | a unit's key does not hold what the call needs (「Who calls」) |
 | 403 | `forbidden` | the caller names no owner where the route makes something, or views the member and holds no `editor` relation on it |
 | 404 | `no-route` | no route answers this method and path |
 | 404 | `not-found` | nothing stands at the key the path names |
@@ -72,6 +73,22 @@ the one to read.
 | 500 | `failed` | the daemon failed; the sentence is the failure |
 | 502 | `upstream-failed` | a unit the daemon called failed, or refused what it was asked; the sentence names it |
 | 503 | `unavailable` | a research run cannot go out now: agency could not be reached or failed on its side for its role, or the tool host gave no web listing; the sentence is theirs |
+
+## Who calls
+
+- **The daemon's own token** (`token_file`) is let in to every route, judged by no relation of its own.
+- **Any other bearer is a unit's key,** judged by the account service's `POST /callers/check` before the route:
+  `viewer` to read and `editor` otherwise, on `research/screen:*` for every route made for an owner, and on
+  `research/branch:*` for `POST /branches`; `GET /health` asks `viewer` on `research/health:root`.
+- **A call made for an owner is asked twice and both must hold:** the unit's own line on `research/screen:*`,
+  and, for an account named in `Owner-Key`, the same `for` that person, or, for a unit named in `Owner-Unit`,
+  `act_for` on `research/unit:<id>`. A key naming no owner is refused. What the owner reaches of one thing is
+  judged after, as for any caller.
+- A key that holds nothing of the call, or that the account service does not know, is 403 `forbidden`; where
+  the account service does not answer, 502 `upstream-failed`.
+- **The unit's designed relations** stand in `relations.toml`; the unit declares the whole list under its key
+  (`env/identity/research.token` under the data root) each time it starts (`PUT /relations/designed`), asking
+  again while the account service does not answer.
 
 ## Routes by resource
 
@@ -1080,7 +1097,9 @@ of these units, and reads each one's address and token from that unit's own file
   `labels` — the settings' and `research-item`, the lead item's number — a stuck item's repair for the
   repair worker (「The repair」), answered 201 with the item's `id`.
 - **the account service** (bmo-web), at the address and with the token the `[server]` table of its own
-  settings file under `env/` names (`docs/settings.md`, 「Peers」): `POST /relations/checks` with `checks`, each
+  settings file under `env/` names (`docs/settings.md`, 「Peers」): `POST /callers/check` with a `key`, a
+  `relation`, an `object` and, for a person, `for`; `PUT /relations/designed`, the unit's relations
+  (「Who calls」); `POST /relations/checks` with `checks`, each
   a `subject` (`user:<accountId>` or `unit:<unitId>`), a `relation` and an `object`
   (`research/<kind>:<id>`), answered with `allowed`, one boolean a check in order; `PUT /relations` with one
   such tuple, the `owner` relation written on what is made; `DELETE /relations` with one, taken back as a

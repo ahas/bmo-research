@@ -50,5 +50,6 @@ async fn a_bare_token_written_before_is_kept_and_let_in() {
     .send()
     .await
     .unwrap();
-  assert_eq!(refused.status(), reqwest::StatusCode::UNAUTHORIZED);
+  // Another bearer is asked of the account service as a unit's key, and none is named here.
+  assert_eq!(refused.status(), reqwest::StatusCode::BAD_GATEWAY);
 }

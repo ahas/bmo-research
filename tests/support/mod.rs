@@ -190,6 +190,8 @@ pub struct World {
   pub relations: BTreeSet<(String, String, String)>,
   /// While set, the account service answers every call 503.
   pub accounts_down: bool,
+  /// The units' keys the stand-in account service knows, each with the unit it names.
+  pub keys: BTreeMap<String, String>,
   pub shares_made: i64,
   /// The statuses the next translation asks are answered with; 200 once these run out.
   pub translation_answers: VecDeque<u16>,
@@ -1830,9 +1832,60 @@ async fn accounts_relations(State(w): State<Shared>, method: Method, uri: Uri, b
   axum::Json(json!({})).into_response()
 }
 
+/// Whether a line on `line` covers `object`: the same object, or every object of its kind.
+fn covers(line: &str, object: &str) -> bool {
+  line == object || object.rsplit_once(':').is_some_and(|(kind, _)| line == format!("{kind}:*"))
+}
+
+impl World {
+  /// Whether `subject` holds `relation` on `object` by the unit's designed lines or a relation written.
+  fn designed_holds(&self, subject: &str, relation: &str, object: &str) -> bool {
+    let designed = research_server::declared::lines().expect("relations.toml reads");
+    let lined = designed.iter().any(|line| {
+      line.subject == subject && grants(&line.relation, relation) && covers(&line.object, object)
+    });
+    lined
+      || self
+        .relations
+        .iter()
+        .any(|(s, held, o)| s == subject && grants(held, relation) && covers(o, object))
+  }
+}
+
+/// `POST /callers/check` as the account service answers it: a key alone on the unit's own line, a key `for` a
+/// person on the unit acting for them and the person holding it, never on the unit's line.
+async fn accounts_callers(State(w): State<Shared>, method: Method, uri: Uri, body: Bytes) -> Response {
+  keep(&w, "accounts", &method, &uri, &body);
+  let world = w.lock().unwrap();
+  if world.accounts_down {
+    return (
+      StatusCode::SERVICE_UNAVAILABLE,
+      axum::Json(json!({"code": "unavailable", "error": "down"})),
+    )
+      .into_response();
+  }
+  let asked: Value = serde_json::from_slice(&body).unwrap_or_default();
+  let word = |name: &str| asked[name].as_str().unwrap_or_default().to_owned();
+  let (key, relation, object) = (word("key"), word("relation"), word("object"));
+  let Some(caller) = world.keys.get(&key) else {
+    return axum::Json(json!({"caller": null, "holds": false})).into_response();
+  };
+  let holds = match asked["for"].as_str() {
+    Some(person) => {
+      let acted = person.replacen("user:", "research/user:", 1);
+      world.designed_holds(caller, "act_for", &acted)
+        && (world.designed_holds("user:*", &relation, &object)
+          || world.designed_holds(person, &relation, &object))
+    }
+    None => world.designed_holds(caller, &relation, &object),
+  };
+  axum::Json(json!({"caller": caller.trim_start_matches("service:"), "holds": holds})).into_response()
+}
+
 /// A stand-in for the account service's relation store.
 pub fn accounts(world: Shared) -> Router {
   Router::new()
+    .route("/callers/check", post(accounts_callers))
     .route("/relations", axum::routing::put(accounts_relations).delete(accounts_relations))
     .route("/relations/checks", post(accounts_relations))
     .with_state(world)

@@ -22,7 +22,7 @@ use crate::store::{Asked, Refusal, item_shape};
 type Shared = State<Arc<App>>;
 type Queries = Query<BTreeMap<String, String>>;
 /// The answer refusing a call, boxed so the results carrying it stay small.
-type Refused = Box<Response>;
+pub(crate) type Refused = Box<Response>;
 
 pub fn router(app: Arc<App>) -> Router {
   Router::new()
@@ -54,15 +54,22 @@ pub fn router(app: Arc<App>) -> Router {
     .with_state(app)
 }
 
+/// Every route takes the daemon's own token, or a unit's key the account service holds the call's relation for.
 async fn auth(State(app): Shared, req: axum::extract::Request, next: axum::middleware::Next) -> Response {
-  let ok = req
+  let bearer = req
     .headers()
     .get(axum::http::header::AUTHORIZATION)
     .and_then(|v| v.to_str().ok())
     .and_then(|v| v.strip_prefix("Bearer "))
-    .is_some_and(|t| !app.token.is_empty() && t == app.token);
-  if !ok {
+    .filter(|t| !t.is_empty());
+  let Some(bearer) = bearer else {
     return failure(StatusCode::UNAUTHORIZED, "unauthorized", "the token is missing or wrong");
+  };
+  if (app.token.is_empty() || bearer != app.token)
+    && let Err(refused) =
+      crate::callers::admit(&app, bearer, req.method(), req.uri().path(), req.headers()).await
+  {
+    return *refused;
   }
   next.run(req).await
 }
@@ -80,7 +87,7 @@ pub fn failure(status: StatusCode, code: &str, error: impl Into<String>) -> Resp
 
 /// The owner a call's `Owner-Key` or `Owner-Unit` names (`docs/api.md`, 「The wire format」): none where it
 /// names neither; refused where it names both, or one that is no positive whole number.
-fn owner(headers: &HeaderMap) -> Result<Option<Owner>, String> {
+pub(crate) fn owner(headers: &HeaderMap) -> Result<Option<Owner>, String> {
   let named = |name: &str| match headers.get(name) {
     None => Ok(None),
     Some(value) => value.to_str().map(Some).map_err(|_| format!("{name} is not readable text")),
