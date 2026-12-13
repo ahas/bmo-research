@@ -13,7 +13,8 @@ state how all of it works.
 - **The unit runs on its own,** with no context from another repository.
 - **It talks to other units only through their documented APIs** (`docs/api.md`, 「Calls this unit makes」):
   agency, the artifact service, the receiver, the voice unit and the arbiter's master, each at the address
-  and with the token its own files under the data root's `env/` hold, or the settings name, and never copied.
+  its own files under the data root's `env/` hold, or the settings name, under this unit's key first and then
+  that unit's token from the same place, never copied.
 - **No other unit's code is depended on.** Among other repositories nothing is a dependency of any crate
   here but the base libraries `bmo-app-transport`, which gives every call between units of one machine its
   road, and `bmo-chain`, which declares the unit's relations; `tests/dependencies.rs` fails on any other.

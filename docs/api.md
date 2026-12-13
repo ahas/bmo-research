@@ -909,8 +909,9 @@ search runner applies it, and the run writes its document in English, the questi
 ## The tools
 
 The tool host places `tools/research` under the namespace `research`: one executable, speaking the host's
-call protocol 1, answering each entry by calling the routes above at the address and with the token the
-daemon's settings name, read under the data root the session record's `BMO_DATA_DIR` names; a record that
+call protocol 1, answering each entry by calling the routes above at the address the daemon's settings name,
+under the agency's key (`env/identity/agency.token`) first and, where there is none or it is refused, with the
+token those settings name, all read under the data root the session record's `BMO_DATA_DIR` names; a record that
 names none is refused, for every entry, the skill readers among them.
 
 | Entry | Arguments | Calls | Capability |
@@ -997,7 +998,11 @@ writes every owner relation the account service does not hold yet (`docs/design.
 
 Each is the documented route of the unit that holds what must reach it; the daemon keeps no client crate
 of these units, and reads each one's address and token from that unit's own files under the data root's
-`env/`, named by the settings (`docs/settings.md`, 「Peers」).
+`env/`, named by the settings (`docs/settings.md`, 「Peers」). Every call goes under this unit's own key first
+(`env/identity/research.token`) and, where the unit refuses it (401 or 403), once more with that unit's token,
+or with no credential where it has none. The account service is sent its token as the bearer and the key in
+`Caller-Key`, and asked again without it where refused. At the tool host the key stands first where the issuer
+token stands below: a record is issued, read and taken back under the key, else under the issuer token.
 
 - **agency:** `GET /roles/{roleName}`, the configuration of the role a run, a branch or a page check goes out
   as: its `agents`, each with its `name`, its `provider`, its `model` and whether it is switched on, in the

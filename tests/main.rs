@@ -21,6 +21,7 @@ mod pagecheck;
 mod pull;
 mod reading;
 mod references;
+mod retry;
 mod review;
 mod routes;
 mod runner;

@@ -955,6 +955,8 @@ pub struct ResearchClient {
   base: String,
   http: reqwest::Client,
   token: Option<String>,
+  /// A bearer tried first, the token once more where it is refused.
+  first: Option<String>,
   owner: Option<Owner>,
 }
 
@@ -969,12 +971,20 @@ impl ResearchClient {
         .expect("a client with no TLS always builds"),
       base,
       token: None,
+      first: None,
       owner: None,
     }
   }
 
   pub fn with_token(mut self, token: impl Into<String>) -> ResearchClient {
     self.token = Some(token.into());
+    self
+  }
+
+  /// The client calling under `key` first, a unit's own, and under its token once more where the daemon refuses
+  /// the key.
+  pub fn with_first_bearer(mut self, key: impl Into<String>) -> ResearchClient {
+    self.first = Some(key.into());
     self
   }
 
@@ -987,9 +997,6 @@ impl ResearchClient {
 
   fn req(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
     let mut r = self.http.request(method, format!("{}{}", self.base, path));
-    if let Some(t) = &self.token {
-      r = r.bearer_auth(t);
-    }
     if let Some((name, value)) = self.owner.map(|owner| owner.header()) {
       r = r.header(name, value);
     }
@@ -1201,8 +1208,26 @@ impl ResearchClient {
     self.call(self.req(reqwest::Method::PUT, "/research-settings").json(change)).await
   }
 
+  // The request under the first bearer where there is one, and under the token where there is none or it is
+  // refused.
+  async fn sent(&self, r: reqwest::RequestBuilder) -> Result<reqwest::Response, String> {
+    if let Some(first) = &self.first
+      && let Some(again) = r.try_clone()
+    {
+      let answer = again.bearer_auth(first).send().await.map_err(|e| e.to_string())?;
+      if !matches!(answer.status().as_u16(), 401 | 403) {
+        return Ok(answer);
+      }
+    }
+    let r = match &self.token {
+      Some(token) => r.bearer_auth(token),
+      None => r,
+    };
+    r.send().await.map_err(|e| e.to_string())
+  }
+
   async fn empty(&self, r: reqwest::RequestBuilder) -> Result<(), String> {
-    let resp = r.send().await.map_err(|e| e.to_string())?;
+    let resp = self.sent(r).await?;
     let status = resp.status();
     if status.is_success() {
       return Ok(());
@@ -1212,7 +1237,7 @@ impl ResearchClient {
   }
 
   async fn call<T: serde::de::DeserializeOwned>(&self, r: reqwest::RequestBuilder) -> Result<T, String> {
-    let resp = r.send().await.map_err(|e| e.to_string())?;
+    let resp = self.sent(r).await?;
     let status = resp.status();
     let body = resp.text().await.map_err(|e| e.to_string())?;
     if !status.is_success() {

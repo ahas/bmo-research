@@ -1,10 +1,10 @@
 //! The calls this unit makes into other units (`docs/api.md`, 「Calls this unit makes」), each at the address
 //! and with the token that unit's own files under the data root's `env/` hold, read afresh at every call.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bmo_research_client::Owner;
@@ -39,12 +39,33 @@ struct Answered {
   body: String,
 }
 
-/// A unit's address and the bearer it takes.
+/// The header this unit's key goes in where the peer takes its own token as the bearer.
+const CALLER_KEY: &str = "caller-key";
+
+/// How this unit's own key goes to a peer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyRides {
+  /// As the call's bearer.
+  Bearer,
+  /// In `Caller-Key` beside the peer's token, which stays the bearer: the account service.
+  Beside,
+}
+
+/// A unit's address, the bearer it takes and how this unit's key goes to it.
 #[derive(Debug, Clone)]
 pub struct Peer {
   pub name: &'static str,
   pub address: String,
   pub token: Option<String>,
+  pub rides: KeyRides,
+}
+
+// The request with the peer's own token as its bearer, where the peer has one.
+fn under_token(peer: &Peer, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+  match &peer.token {
+    Some(token) => request.bearer_auth(token),
+    None => request,
+  }
 }
 
 /// The variables an env file holds, read as the unit that keeps it writes it.
@@ -276,6 +297,8 @@ pub struct Peers {
   /// The translations out with agency's translator at once, across every page: at most
   /// `translation.parts_out_total`, every other waiting its turn here in the order it was asked.
   translating: Arc<Semaphore>,
+  /// The peers whose refusal of this unit's key has been said.
+  refused: Arc<Mutex<BTreeSet<&'static str>>>,
 }
 
 impl Peers {
@@ -283,6 +306,7 @@ impl Peers {
     Peers {
       stopping,
       translating: Arc::new(Semaphore::new(settings.translation.parts_out_total.max(1))),
+      refused: Arc::default(),
       settings,
     }
   }
@@ -298,6 +322,7 @@ impl Peers {
       name: "agency",
       address: format!("http://127.0.0.1:{port}"),
       token: vars.get("AGENCY_CONTROL_TOKEN").cloned(),
+      rides: KeyRides::Bearer,
     })
   }
 
@@ -312,6 +337,7 @@ impl Peers {
       name: "the receiver",
       address,
       token: vars.get("RECEIVER_TOKEN").cloned(),
+      rides: KeyRides::Bearer,
     })
   }
 
@@ -326,6 +352,7 @@ impl Peers {
       name: "the arbiter",
       address: watch.address.clone(),
       token,
+      rides: KeyRides::Bearer,
     })
   }
 
@@ -342,6 +369,7 @@ impl Peers {
       name: "the voice unit",
       address: file.address,
       token,
+      rides: KeyRides::Bearer,
     })
   }
 
@@ -358,6 +386,7 @@ impl Peers {
       name: "the gate",
       address: file.address,
       token,
+      rides: KeyRides::Bearer,
     })
   }
 
@@ -394,6 +423,7 @@ impl Peers {
       name: "the job service",
       address,
       token,
+      rides: KeyRides::Bearer,
     })
   }
 
@@ -416,6 +446,7 @@ impl Peers {
       name,
       address,
       token: Some(file.server.token),
+      rides: KeyRides::Bearer,
     })
   }
 
@@ -424,13 +455,17 @@ impl Peers {
       name: "the artifact service",
       address: self.settings.artifact.address.clone(),
       token: Some(token_file(&self.settings.env_file(&self.settings.artifact.token))?),
+      rides: KeyRides::Bearer,
     })
   }
 
   /// The account service, whose relation store decides who reaches what this unit keeps, at the address and
   /// with the token its own settings file names.
   pub fn accounts(&self) -> Result<Peer, String> {
-    self.served("the account service", &self.settings.accounts.settings)
+    Ok(Peer {
+      rides: KeyRides::Beside,
+      ..self.served("the account service", &self.settings.accounts.settings)?
+    })
   }
 
   /// Whether each relation holds, in the order asked, as the account service's relation store answers.
@@ -507,11 +542,35 @@ impl Peers {
     let road = bmo_app_transport::apply(reqwest::Client::builder(), &peer.address)
       .build()
       .expect("a client with no TLS always builds");
-    let request = road.request(method, format!("{}{path}", peer.address.trim_end_matches('/')));
-    match &peer.token {
-      Some(token) => request.bearer_auth(token),
-      None => request,
+    road.request(method, format!("{}{path}", peer.address.trim_end_matches('/')))
+  }
+
+  /// A request sent under this unit's own key first and, where the peer refuses that (401 or 403), once more
+  /// with the token the peer's own files hold and no key; a peer with no token is then asked with no credential.
+  async fn sent(
+    &self,
+    peer: &Peer,
+    request: reqwest::RequestBuilder,
+  ) -> Result<reqwest::Response, reqwest::Error> {
+    if let Ok(key) = crate::declared::own_key(&self.settings)
+      && let Some(again) = request.try_clone()
+    {
+      let keyed = match peer.rides {
+        KeyRides::Bearer => again.bearer_auth(&key),
+        KeyRides::Beside => under_token(peer, again).header(CALLER_KEY, &key),
+      };
+      let answer = keyed.send().await?;
+      if !matches!(answer.status().as_u16(), 401 | 403) {
+        return Ok(answer);
+      }
+      if self.refused.lock().is_ok_and(|mut said| said.insert(peer.name)) {
+        eprintln!(
+          "bmo-research: {} refused a call under this unit's key; asked under its token",
+          peer.name
+        );
+      }
     }
+    under_token(peer, request).send().await
   }
 
   /// One call answered with a success, its body read as JSON; any other answer is the failure's sentence.
@@ -529,7 +588,10 @@ impl Peers {
     what: &str,
     names_held: bool,
   ) -> Result<Value, Fault> {
-    let answer = request.send().await.map_err(|e| Fault::lost(format!("{} {what}: {e}", peer.name)))?;
+    let answer = self
+      .sent(peer, request)
+      .await
+      .map_err(|e| Fault::lost(format!("{} {what}: {e}", peer.name)))?;
     held_answer(peer, answer, what, names_held).await
   }
 
@@ -561,7 +623,7 @@ impl Peers {
     let mut was_away = false;
     loop {
       let agency = self.agency().map_err(Fault::kept)?;
-      let why = match request(self, &agency).send().await {
+      let why = match self.sent(&agency, request(self, &agency)).await {
         Ok(answer) => {
           let status = answer.status().as_u16();
           match answer.text().await {
@@ -611,12 +673,8 @@ impl Peers {
   pub async fn read_demand(&self, id: i64, wait_ms: u64) -> Result<Option<Demand>, String> {
     let arbiter = self.arbiter()?;
     let path = format!("/demands/{id}");
-    let answer = self
-      .request(&arbiter, reqwest::Method::GET, &path)
-      .query(&[("waitMs", wait_ms)])
-      .send()
-      .await
-      .map_err(|e| format!("the arbiter GET {path}: {e}"))?;
+    let request = self.request(&arbiter, reqwest::Method::GET, &path).query(&[("waitMs", wait_ms)]);
+    let answer = self.sent(&arbiter, request).await.map_err(|e| format!("the arbiter GET {path}: {e}"))?;
     let status = answer.status().as_u16();
     let body = answer.text().await.unwrap_or_default();
     match status {
@@ -633,8 +691,7 @@ impl Peers {
     let arbiter = self.arbiter()?;
     let path = format!("/demands/{id}");
     let answer = self
-      .request(&arbiter, reqwest::Method::DELETE, &path)
-      .send()
+      .sent(&arbiter, self.request(&arbiter, reqwest::Method::DELETE, &path))
       .await
       .map_err(|e| format!("the arbiter DELETE {path}: {e}"))?;
     match answer.status().as_u16() {
@@ -665,10 +722,9 @@ impl Peers {
     let body = json!({
       "purpose": "document", "language": language, "text": text, "note": note, "terms": terms,
     });
+    let request = self.request(&agency, reqwest::Method::POST, "/translation-runs").json(&body);
     let answer = self
-      .request(&agency, reqwest::Method::POST, "/translation-runs")
-      .json(&body)
-      .send()
+      .sent(&agency, request)
       .await
       .map_err(|e| Untranslated::Failed(format!("agency POST /translation-runs: {e}")))?;
     let status = answer.status().as_u16();
@@ -725,8 +781,7 @@ impl Peers {
     let path = format!("/syntheses/{id}");
     let lost = Fault::lost;
     let answer = self
-      .request(&voice, reqwest::Method::GET, &path)
-      .send()
+      .sent(&voice, self.request(&voice, reqwest::Method::GET, &path))
       .await
       .map_err(|e| lost(format!("{} GET {path}: {e}", voice.name)))?;
     let status = answer.status().as_u16();
@@ -796,7 +851,7 @@ impl Peers {
     request: reqwest::RequestBuilder,
     what: &str,
   ) -> Result<(Vec<u8>, String), String> {
-    let answer = request.send().await.map_err(|e| format!("{} {what}: {e}", peer.name))?;
+    let answer = self.sent(peer, request).await.map_err(|e| format!("{} {what}: {e}", peer.name))?;
     let status = answer.status().as_u16();
     let media = answer
       .headers()
@@ -868,8 +923,7 @@ impl Peers {
     let artifact = self.artifact()?;
     let path = format!("/documents/{document_id}");
     let answer = self
-      .archive(&artifact, owner, reqwest::Method::GET, &path)
-      .send()
+      .sent(&artifact, self.archive(&artifact, owner, reqwest::Method::GET, &path))
       .await
       .map_err(|e| format!("{} GET {path}: {e}", artifact.name))?;
     match answer.status().as_u16() {

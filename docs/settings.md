@@ -11,7 +11,7 @@ the daemon does not know is refused, naming it. A path may open with `~/`, the h
 | Key | Default | Meaning |
 |---|---|---|
 | `listen` | `127.0.0.1:3238` | The loopback address the routes are answered on |
-| `token_file` | `research.token` | The file under the data root's `env/` holding the bearer token every route takes; written at the first start where it does not stand, mode 0600 |
+| `token_file` | `research.token` | The file under the data root's `env/` holding the daemon's own bearer token, which every route takes beside a unit's key (`docs/api.md`, 「Who calls」); written at the first start where it does not stand, mode 0600 |
 | `store` | `research` | The folder under the data root the store `research.db` stands in |
 | `tick_seconds` | 30 | How often the loop reads the sources due, asks again what a page lacks, finds the items whose retry wait has ended and reads the machine's room again when a hold is what stopped the pull; a pace, never a bound. How many deep dives run is no setting: it is the machine's room for one more launch, read from agency, and on a road the engine watch names, that watch's `cards` (`docs/design.md`, 「A node pulls」) |
 | `retries` | 3 | How many times a failed try is tried again before the item is `stuck` and the repair worker is asked to fix the cause; a stuck item is still tried on every retry wait, and an interrupted try is not counted (`docs/api.md`, 「The deep dive」) |

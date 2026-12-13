@@ -50,11 +50,13 @@ pub fn result(text: impl Into<String>, error: bool) -> Value {
   json!({ "content": [{ "type": "text", "text": text.into() }], "isError": error })
 }
 
-/// The daemon's address and token, read from its settings under the data root.
+/// The daemon's address and token, read from its settings under the data root, and the agency's key.
 #[derive(Debug, Clone)]
 pub struct Daemon {
   pub address: String,
   pub token: String,
+  /// The agency's key, sent first where the data root holds one.
+  pub key: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -93,11 +95,19 @@ impl Daemon {
     Ok(Daemon {
       address: format!("http://{}", settings.listen),
       token,
+      key: std::fs::read_to_string(data_root.join("env/identity/agency.token"))
+        .ok()
+        .map(|key| key.trim().to_string())
+        .filter(|key| !key.is_empty()),
     })
   }
 
   pub fn client(&self) -> ResearchClient {
-    ResearchClient::new(&self.address).with_token(&self.token)
+    let client = ResearchClient::new(&self.address).with_token(&self.token);
+    match &self.key {
+      Some(key) => client.with_first_bearer(key),
+      None => client,
+    }
   }
 }
 

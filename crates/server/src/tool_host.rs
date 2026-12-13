@@ -1,10 +1,12 @@
-//! The tool host's control socket (`docs/api.md`, 「Calls this unit makes」): HTTP/1.1 over a Unix socket,
-//! under the issuer token the host keeps, read afresh at every call. The runner reads the web namespace's
+//! The tool host's control socket (`docs/api.md`, 「Calls this unit makes」): HTTP/1.1 over a Unix socket, a
+//! record issued under this unit's own key or else the issuer token the host keeps, both read afresh at every
+//! call. The runner reads the web namespace's
 //! listing from it, the research settings the web tools' search engines' state, and the scan a `page`
 //! source's listing through explorer's `web/web_fetch`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use base64::Engine;
 use http_body_util::{BodyExt, Full};
@@ -23,6 +25,9 @@ const SLICES: usize = 16;
 /// The holder a system call's record names.
 const HOLDER: &str = "bmo-research";
 
+/// Whether the host's refusal of this unit's key has been said.
+static REFUSED: AtomicBool = AtomicBool::new(false);
+
 /// The tool host as the settings name it: its socket and the file its issuer token stands in.
 pub struct ToolHost<'a> {
   settings: &'a Settings,
@@ -40,28 +45,17 @@ impl<'a> ToolHost<'a> {
       .map_err(|e| format!("the tool host's issuer token, {}: {e}", path.display()))
   }
 
-  /// One request of the control socket under `token`, waited on until the host answers or the socket closes:
-  /// the status and the body read as JSON, null where it answers none.
-  async fn ask(
-    &self,
-    method: hyper::Method,
-    path: &str,
-    token: &str,
-    body: Option<&Value>,
-  ) -> Result<(u16, Value), String> {
-    ask_at(&self.settings.tool_host_socket(), method, path, token, body).await
-  }
-
   /// A record issued for one call or one reading under the issuer's token, held by the guard that takes it
   /// back.
   async fn issue(&self, issuer: &str, record: &Value, what: &'static str) -> Result<Issued, String> {
-    let issued = self.called(hyper::Method::POST, "/tool-sessions", issuer, Some(record)).await?;
+    let issued = self.issuing(hyper::Method::POST, "/tool-sessions", issuer, Some(record)).await?;
     let token = issued["token"]
       .as_str()
       .ok_or("the tool host answered the session with no token")?
       .to_string();
     Ok(Issued {
       socket: self.settings.tool_host_socket(),
+      key: self.key(),
       issuer: issuer.to_string(),
       token,
       what,
@@ -77,12 +71,25 @@ impl<'a> ToolHost<'a> {
     token: &str,
     body: Option<&Value>,
   ) -> Result<Value, String> {
-    let (status, value) = self.ask(method.clone(), path, token, body).await?;
-    if !(200..300).contains(&status) {
-      let why = value["error"].as_str().map(str::to_string).unwrap_or_else(|| value.to_string());
-      return Err(format!("the tool host answered {method} {path} with {status}: {why}"));
-    }
-    Ok(value)
+    let answer = ask_at(&self.settings.tool_host_socket(), method.clone(), path, token, body).await?;
+    succeeded(&method, path, answer)
+  }
+
+  fn key(&self) -> Option<String> {
+    crate::declared::own_key(self.settings).ok()
+  }
+
+  /// The same for a request of the issuer's: under this unit's own key first.
+  async fn issuing(
+    &self,
+    method: hyper::Method,
+    path: &str,
+    issuer: &str,
+    body: Option<&Value>,
+  ) -> Result<Value, String> {
+    let socket = self.settings.tool_host_socket();
+    let answer = ask_issuing(&socket, self.key().as_deref(), issuer, method.clone(), path, body).await?;
+    succeeded(&method, path, answer)
   }
 
   /// A namespace's listing: the `listing` line of every tool under it, in the order each names.
@@ -96,7 +103,7 @@ impl<'a> ToolHost<'a> {
         let named: String = url::form_urlencoded::byte_serialize(name.as_bytes()).collect();
         path.push_str(&format!("&after={named}"));
       }
-      let page = self.called(hyper::Method::GET, &path, &issuer, None).await?;
+      let page = self.issuing(hyper::Method::GET, &path, &issuer, None).await?;
       let items = page["items"].as_array().cloned().unwrap_or_default();
       let mut last = None;
       for tool in &items {
@@ -229,6 +236,39 @@ impl<'a> ToolHost<'a> {
   }
 }
 
+/// A success's body; any other answer is the failure's sentence.
+fn succeeded(method: &hyper::Method, path: &str, (status, value): (u16, Value)) -> Result<Value, String> {
+  if !(200..300).contains(&status) {
+    let why = value["error"].as_str().map(str::to_string).unwrap_or_else(|| value.to_string());
+    return Err(format!("the tool host answered {method} {path} with {status}: {why}"));
+  }
+  Ok(value)
+}
+
+/// A request of the issuer's: under `key` first and, where the host refuses it (401 or 403), once more under
+/// the issuer token.
+async fn ask_issuing(
+  socket: &Path,
+  key: Option<&str>,
+  issuer: &str,
+  method: hyper::Method,
+  path: &str,
+  body: Option<&Value>,
+) -> Result<(u16, Value), String> {
+  if let Some(key) = key {
+    let answer = ask_at(socket, method.clone(), path, key, body).await?;
+    if !matches!(answer.0, 401 | 403) {
+      return Ok(answer);
+    }
+    if !REFUSED.swap(true, Ordering::Relaxed) {
+      eprintln!(
+        "bmo-research: the tool host refused a call under this unit's key; asked under the issuer token"
+      );
+    }
+  }
+  ask_at(socket, method, path, issuer, body).await
+}
+
 /// One request of the control socket at `socket` under `token`, waited on until the host answers or the
 /// socket closes: the status and the body read as JSON, null where it answers none.
 async fn ask_at(
@@ -273,6 +313,7 @@ async fn ask_at(
 /// then, and taken back on a task of its own where whatever held it was dropped before its end.
 struct Issued {
   socket: PathBuf,
+  key: Option<String>,
   issuer: String,
   token: String,
   what: &'static str,
@@ -283,7 +324,7 @@ impl Issued {
   /// The record taken back, its call or its reading ended.
   async fn take_back(mut self) {
     self.taken_back = true;
-    revoke(&self.socket, &self.issuer, &self.token, self.what).await;
+    revoke(&self.socket, self.key.as_deref(), &self.issuer, &self.token, self.what).await;
   }
 }
 
@@ -295,15 +336,15 @@ impl Drop for Issued {
     let Ok(runtime) = tokio::runtime::Handle::try_current() else {
       return;
     };
-    let (socket, issuer, token, what) =
-      (self.socket.clone(), self.issuer.clone(), self.token.clone(), self.what);
-    runtime.spawn(async move { revoke(&socket, &issuer, &token, what).await });
+    let (socket, key, what) = (self.socket.clone(), self.key.clone(), self.what);
+    let (issuer, token) = (self.issuer.clone(), self.token.clone());
+    runtime.spawn(async move { revoke(&socket, key.as_deref(), &issuer, &token, what).await });
   }
 }
 
-async fn revoke(socket: &Path, issuer: &str, token: &str, what: &str) {
+async fn revoke(socket: &Path, key: Option<&str>, issuer: &str, token: &str, what: &str) {
   let path = format!("/tool-sessions/{token}");
-  match ask_at(socket, hyper::Method::DELETE, &path, issuer, None).await {
+  match ask_issuing(socket, key, issuer, hyper::Method::DELETE, &path, None).await {
     Ok((status, _)) if (200..300).contains(&status) => {}
     Ok((status, value)) => {
       eprintln!(
