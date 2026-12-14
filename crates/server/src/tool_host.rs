@@ -45,8 +45,8 @@ impl<'a> ToolHost<'a> {
       .map_err(|e| format!("the tool host's issuer token, {}: {e}", path.display()))
   }
 
-  /// A record issued for one call or one reading under the issuer's token, held by the guard that takes it
-  /// back.
+  /// A record issued for one call or one reading, under this unit's key or else the issuer's token, held by the
+  /// guard that takes it back.
   async fn issue(&self, issuer: &str, record: &Value, what: &'static str) -> Result<Issued, String> {
     let issued = self.issuing(hyper::Method::POST, "/tool-sessions", issuer, Some(record)).await?;
     let token = issued["token"]

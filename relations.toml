@@ -80,7 +80,7 @@ why = "The testbed probes the unit's health."
 # no relation: a repair item's agent reads the queue item and the run's log with the daemon's own token
 #   (`env/research.token`, `prompts/repair.toml`), until the tokens are removed.
 # no relation: a run's record hands explorer's tool the daemon's own token for `POST /branches` (`branchesToken`),
-#   until explorer calls under its own key.
+#   which explorer asks with only where its own key is refused, until the tokens are removed.
 # no relation: the calls of agency, the receiver, the artifact service, the voice unit, the gate, the arbiter, the
 #   job service, the calendar, the tool host and the account service are calls on those units' objects, which they
 #   declare and judge.

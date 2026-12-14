@@ -317,7 +317,8 @@ link, because those are what the runner, and nothing else, gives a run.
 ## Branches
 
 - **A run allowed branches opens them with the web tools' branch tool,** which asks this unit's
-  `POST /branches` with the token the record names (`docs/api.md`, 「research runs」). The allowance is counted
+  `POST /branches` under explorer's own key and, where that is refused, with the token the record names
+  (`docs/api.md`, 「research runs」). The allowance is counted
   here, per run: an ask past the checks of the run's state and its allowance counts against it, whatever then
   becomes of it.
 - **A branch** is a session of the settings' branch role, going out as one of that role's seats that stands on
