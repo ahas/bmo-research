@@ -1114,7 +1114,8 @@ token stands below: a record is issued, read and taken back under the key, else 
   `POST /instructions`, a report line, the notice
   that an engine has not come, or a research run's end (`room`, null where the run named none, `sort` `notice`,
   `kind` `research-ended:<run>`, `said`, `summary` and `events`).
-- **the tool host:** on its control socket, under the issuer token it keeps (`docs/settings.md`,
+- **the tool host:** on its control socket, under this unit's key or, where that is refused, the issuer token it
+  keeps (`docs/settings.md`,
   「The tool host」): `GET /namespaces/web/tools` page by page, read for each tool's `listing`;
   `POST /tool-sessions` with a record naming the namespace `explorer` and `BMO_DATA_DIR`,
   `POST /tool-calls` under that session's token calling `explorer/search_engines`, the search engines' state,
