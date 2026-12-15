@@ -1,5 +1,5 @@
 //! What a search's result left unfilled, and what a fill's answer changed on it (docs/runner.md, 「The fill」):
-//! the sections showing no picture and saying nowhere where one was looked for, and in a product result the
+//! the sections showing no picture, whatever reason they state, and in a product result the
 //! cells read `unchecked`, the product rows naming no page and the products with no picture of their own; and
 //! the answer read against the list it was asked.
 
@@ -50,7 +50,14 @@ fn reason_only(product: &str) -> Gap {
 fn unshown(section: &str) -> Gap {
   Gap {
     subject: section.to_owned(),
-    short: Short::Unshown,
+    short: Short::Unshown { reasoned: false },
+  }
+}
+
+fn reason_only_section(section: &str) -> Gap {
+  Gap {
+    subject: section.to_owned(),
+    short: Short::Unshown { reasoned: true },
   }
 }
 
@@ -162,7 +169,13 @@ fn a_reason_written_loose_in_the_body_or_with_no_reason_after_it_excuses_nothing
   let loose = "SECTION: Compared\nPICTURES: none :: no page carried one\n===ITEM===\nNAME: Speaker A\n";
   let bare = "===ITEM===\nNAME: Speaker A\nPICTURES: none\n";
 
-  assert_eq!(said(loose), ["\"Speaker A\" has no picture".to_owned()]);
+  assert_eq!(
+    said(loose),
+    [
+      "the section \"Compared\" has no picture, only a reason it has none".to_owned(),
+      "\"Speaker A\" has no picture".to_owned(),
+    ]
+  );
   assert_eq!(said(bare), ["\"Speaker A\" has no picture".to_owned()]);
   assert_eq!(seen(bare).reasoned, Vec::<String>::new());
 }
@@ -301,7 +314,7 @@ fn an_answer_that_lost_every_product_entry_is_no_result() {
 }
 
 #[test]
-fn a_section_is_shown_by_a_kept_picture_or_a_reason_inside_it_and_by_nothing_else() {
+fn a_section_is_shown_by_a_kept_picture_alone_and_its_reason_is_said_beside_the_gap() {
   let result = "TITLE: Codecs\n\nVERDICT:\nOpus wins.\n\nSECTION: Pictured\nThe encoder.\nIMAGE: \
                 https://codec.example/chart.png :: the bitrate chart\nSOURCE [1]: https://codec.example/a :: the \
                 chart page\n\nSECTION: Reasoned\nThe licence.\nPICTURES: none :: the licence page and the \
@@ -315,11 +328,15 @@ fn a_section_is_shown_by_a_kept_picture_or_a_reason_inside_it_and_by_nothing_els
   assert_eq!(read.section_count(), 5);
   assert_eq!(
     read.gaps().to_vec(),
-    [unshown("Unsourced"), unshown("Bare"), unshown("Plain")],
-    "a picture the document leaves out, a PICTURES line naming no place and a picture after the section's \
-     close show nothing"
+    [reason_only_section("Reasoned"), unshown("Unsourced"), unshown("Bare"), unshown("Plain")],
+    "a reason alone, a picture the document leaves out, a PICTURES line naming no place and a picture after \
+     the section's close show nothing"
   );
-  assert_eq!(read.unshown_sections(), ["Unsourced", "Bare", "Plain"]);
+  assert_eq!(
+    read.unshown_sections(),
+    ["Unsourced", "Bare", "Plain"],
+    "a section saying where it looked is asked of the fill and is no fault of its own"
+  );
 }
 
 #[test]
@@ -332,11 +349,11 @@ fn a_section_closes_at_its_first_entry_so_a_product_s_picture_shows_the_product_
 }
 
 #[test]
-fn a_section_is_shown_by_a_diagram_it_draws() {
+fn a_block_the_document_draws_shows_no_section() {
   let result = "SECTION: Pipeline\nThe stages.\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nSECTION: \
-                Code\nThe call.\n\n```rust\nfn main() {}\n```\n";
+                Speed\n```chart\n{\"mark\": \"bar\", \"data\": {\"values\": []}}\n```\n";
 
-  assert_eq!(Reading::read(result).unshown_sections(), ["Code"], "a code block is no picture");
+  assert_eq!(Reading::read(result).unshown_sections(), ["Pipeline", "Speed"]);
 }
 
 #[test]
@@ -350,7 +367,8 @@ fn study_material_is_read_by_its_headings_leaving_out_a_heading_with_no_text_and
   let read = Reading::read(result);
 
   assert_eq!(read.section_count(), 4, "Basics and Practice only open the chapters under them");
-  assert_eq!(read.unshown_sections(), ["Encoding"]);
+  assert_eq!(read.unshown_sections(), ["Frames", "Encoding"]);
+  assert!(read.gaps().contains(&reason_only_section("Licences")), "{:?}", read.gaps());
 }
 
 #[test]
@@ -372,5 +390,23 @@ fn a_section_the_fill_showed_is_filled_and_one_it_dropped_is_left_out() {
   assert_eq!(
     unshown("History").says(),
     "the section \"History\" shows no picture and says nowhere where one was looked for"
+  );
+}
+
+#[test]
+fn a_section_s_reason_is_filled_by_a_picture_alone() {
+  let asked = vec![reason_only_section("History"), unshown("Licence")];
+  let answer = "SECTION: History\nOld.\nIMAGE: https://codec.example/h.jpg :: the first release\nSOURCE [1]: \
+                https://codec.example/h :: the history page\n\nSECTION: Licence\nFree.\nPICTURES: none :: the \
+                licence page carries text alone\n";
+
+  let judged = Reading::read(answer).judged(&asked);
+
+  assert_eq!(judged.filled, [reason_only_section("History")]);
+  assert_eq!(judged.unfilled, [unshown("Licence")], "a reason in place of nothing fills nothing");
+  assert!(judged.added.is_empty(), "{judged:?}");
+  assert_eq!(
+    reason_only_section("History").says(),
+    "the section \"History\" has no picture, only a reason it has none"
   );
 }

@@ -5,15 +5,19 @@
 //! too, the line saying where the research came from.
 //! The markdown is written as HTML by `pulldown-cmark`, a table written without the row under its head stands
 //! as a table, any raw HTML a result wrote stands as text, a fenced `mermaid` block is a diagram the page
-//! draws with Mermaid, and a citation mark is a footnote linked to its entry of the sources list and back.
+//! draws with Mermaid, a fenced `chart` block is a chart it draws with Vega-Lite, a fenced `figure` block is
+//! a picture with its places marked, and a citation mark is a footnote linked to its entry of the sources list
+//! and back.
 
 use std::collections::{HashMap, HashSet};
 
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, Parser, Tag, TagEnd, html};
+use serde_json::Value;
 
 use bmo_research_client::{Item, OriginKind};
 
+use crate::document::{Annotated, Mark};
 use crate::structure::{self, marks};
 use crate::words;
 
@@ -151,6 +155,44 @@ securityLevel:\"strict\",suppressErrorRendering:true,theme:dark?\"dark\":\"neutr
 // The class a diagram's block carries, which Mermaid draws.
 const DIAGRAM: &str = "<pre class=\"mermaid\">";
 
+// Vega, the exact versions `bmo-ui` draws a chart with, loaded over https by a page holding one: the
+// interpreter as a module, since the page's sandbox forbids `eval`.
+const VEGA: [&str; 3] = [
+  "https://cdn.jsdelivr.net/npm/vega@6.4.2/build/vega.min.js",
+  "https://cdn.jsdelivr.net/npm/vega-lite@6.5.0/build/vega-lite.min.js",
+  "https://cdn.jsdelivr.net/npm/vega-embed@7.5.0/build/vega-embed.min.js",
+];
+const VEGA_INTERPRETER: &str = "https://cdn.jsdelivr.net/npm/vega-interpreter@2.3.2/+esm";
+
+// The script that draws the page's charts, which the interpreter's import stands ahead of.
+const CHART_SCRIPT: &str = include_str!("chart.js");
+
+// The class a chart's place carries, holding its source.
+const CHART: &str = "<div class=\"chart\">";
+
+// The class a marked picture's block carries.
+const MARKED: &str = "<div class=\"figure\">";
+
+// The charts' look, an addition to the archive's design drawn in its colour variables: the source hidden once
+// its chart stands.
+const CHART_STYLE: &str = ".chart{margin:16px 0}.chart[data-drawn]>pre{display:none}.chart-title{\
+font-weight:600}.chart-subtitle{font-size:14px;color:var(--doc-muted)}.chart svg{display:block;max-width:100%;\
+height:auto}";
+
+// The marked pictures' look, an addition to the archive's design drawn in its colour variables: a ring on each
+// marked point and its label beside it, toward the farther side edge.
+const MARKED_STYLE: &str = ".figure{margin:16px 0;text-align:center}.figure .stage{position:relative;\
+display:inline-block;max-width:100%;vertical-align:top}.figure img{display:block;max-width:100%;height:auto;\
+border:1px solid var(--doc-rule);border-radius:8px}.figure .caption{display:block;margin-top:8px;\
+font-size:14px;color:var(--doc-muted)}.mark{position:absolute;display:flex;transform:translateY(-50%);\
+pointer-events:none}.mark-right{justify-content:flex-start;padding-left:12px}.mark-left{\
+justify-content:flex-end;padding-right:12px}.mark::before{content:\"\";position:absolute;top:50%;\
+box-sizing:border-box;width:12px;height:12px;border:3px solid var(--doc-accent);border-radius:50%;\
+background:var(--doc-surface);box-shadow:0 0 0 1px var(--doc-surface);transform:translate(-50%,-50%)}\
+.mark-right::before{left:0}.mark-left::before{left:100%}.mark-label{padding:4px 8px;border:1px solid \
+var(--doc-rule);border-radius:8px;background:var(--doc-surface);color:var(--doc-ink);font-size:14px;\
+line-height:1.4;font-variant-numeric:tabular-nums;text-align:start;word-break:keep-all;overflow-wrap:anywhere}";
+
 // What a sound's name keeps as it is in an `attachment:` address: letters, digits and the unreserved marks.
 const NAME_KEPT: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
 
@@ -184,15 +226,92 @@ pub fn escaped(text: &str) -> String {
   out
 }
 
-/// Whether a fenced block's info string names Mermaid.
-fn is_diagram(kind: &CodeBlockKind<'_>) -> bool {
-  matches!(kind, CodeBlockKind::Fenced(info) if info.split_whitespace().next() == Some("mermaid"))
+/// What a fenced block the page draws as something other than code is.
+#[derive(Clone, Copy)]
+enum Block {
+  Diagram,
+  Chart,
+  Figure,
+}
+
+fn block_of(kind: &CodeBlockKind<'_>) -> Option<Block> {
+  let CodeBlockKind::Fenced(info) = kind else {
+    return None;
+  };
+  match info.split_whitespace().next()? {
+    "mermaid" => Some(Block::Diagram),
+    language if language.eq_ignore_ascii_case("chart") => Some(Block::Chart),
+    language if language.eq_ignore_ascii_case("figure") => Some(Block::Figure),
+    _ => None,
+  }
+}
+
+// Whether anything in a spec names an address. The rows a spec carries are its own, whatever their fields are
+// named.
+fn reaches_out(value: &Value) -> bool {
+  match value {
+    Value::Object(fields) => fields
+      .iter()
+      .any(|(key, one)| key == "url" || (key != "values" && key != "datasets" && reaches_out(one))),
+    Value::Array(items) => items.iter().any(reaches_out),
+    _ => false,
+  }
+}
+
+// A chart's place holding its Vega-Lite spec for the page's script, none for a source that is no JSON object
+// or names an address.
+fn chart_html(source: &str) -> Option<String> {
+  let spec: Value = serde_json::from_str(source).ok()?;
+  (spec.is_object() && !reaches_out(&spec))
+    .then(|| format!("{CHART}<pre><code>{}</code></pre></div>\n", escaped(source)))
+}
+
+// A share of a picture's side as the length that far along it.
+fn along(share: f64) -> String {
+  format!("{}%", (share * 10_000.0).round() / 100.0)
+}
+
+// One mark over a picture: its point where it names, and its label beside the point.
+fn mark_html(mark: &Mark) -> String {
+  let (side, span) = match mark.x < 0.5 {
+    true => ("right", format!("left:{};right:0", along(mark.x))),
+    false => ("left", format!("left:0;right:{}", along(1.0 - mark.x))),
+  };
+  format!(
+    "<span class=\"mark mark-{side}\" style=\"{span};top:{}\"><span class=\"mark-label\">{}</span></span>",
+    along(mark.y),
+    escaped(&mark.label)
+  )
+}
+
+// A picture with its marks, drawn from the copy `figures` names or from its own https address, none where the
+// source writes no figure or names a picture the page has no address for.
+fn figure_html(source: &str, figures: &[Figure]) -> Option<String> {
+  let written = Annotated::read(source)?;
+  let (address, name) = match figures.iter().find(|figure| figure.target == written.image) {
+    Some(figure) => (figure.address.as_str(), format!(" data-attachment=\"{}\"", escaped(&figure.name))),
+    None if written.image.starts_with("https://") => (written.image.as_str(), String::new()),
+    None => return None,
+  };
+  let caption = written.caption.trim();
+  let line = match caption.is_empty() {
+    true => String::new(),
+    false => format!("<span class=\"caption\">{}</span>", escaped(caption)),
+  };
+  Some(format!(
+    "{MARKED}<span class=\"stage\"><img src=\"{}\" alt=\"{}\"{name}>{}</span>{line}</div>\n",
+    escaped(address),
+    escaped(caption),
+    written.marks.iter().map(mark_html).collect::<String>()
+  ))
 }
 
 /// A markdown body written as HTML for the side of the language `code`, a table written without the row under
 /// its head given that row, any raw HTML it holds shown as text,
-/// each fenced `mermaid` block a diagram's block, its text escaped, each citation mark naming an entry of
-/// its sources list a footnote (`cited`), and each picture `figures` names drawn where the body names it.
+/// each fenced `mermaid` block a diagram's block, its text escaped, each `chart` block a chart's place and
+/// each `figure` block its marked picture, one that cannot be drawn left as code, each citation mark naming an
+/// entry of its sources list a footnote (`cited`), and each picture `figures` names drawn where the body names
+/// it.
 pub fn body_html(markdown: &str, code: &str) -> String {
   body_html_with(markdown, code, &[])
 }
@@ -202,17 +321,31 @@ pub fn body_html(markdown: &str, code: &str) -> String {
 pub fn body_html_with(markdown: &str, code: &str, figures: &[Figure]) -> String {
   let markdown = structure::mended(markdown);
   let mut events = Vec::new();
-  let mut diagram: Option<String> = None;
+  let mut block: Option<(Block, CodeBlockKind<'_>, String)> = None;
   let mut image: Option<(String, String)> = None;
   for event in Parser::new_ext(&markdown, structure::options()) {
-    match (event, diagram.as_mut(), image.as_mut()) {
-      (Event::Start(Tag::CodeBlock(kind)), None, None) if is_diagram(&kind) => {
-        diagram = Some(String::new())
+    match (event, block.as_mut(), image.as_mut()) {
+      (Event::Start(Tag::CodeBlock(kind)), None, None) if block_of(&kind).is_some() => {
+        block = block_of(&kind).map(|drawn| (drawn, kind, String::new()))
       }
-      (Event::Text(text), Some(open), _) => open.push_str(&text),
+      (Event::Text(text), Some((_, _, source)), _) => source.push_str(&text),
       (Event::End(TagEnd::CodeBlock), Some(_), _) => {
-        let text = diagram.take().unwrap_or_default();
-        events.push(Event::Html(format!("{DIAGRAM}{}</pre>\n", escaped(&text)).into()));
+        let Some((drawn, kind, source)) = block.take() else {
+          continue;
+        };
+        let html = match drawn {
+          Block::Diagram => Some(format!("{DIAGRAM}{}</pre>\n", escaped(&source))),
+          Block::Chart => chart_html(&source),
+          Block::Figure => figure_html(&source, figures),
+        };
+        match html {
+          Some(html) => events.push(Event::Html(html.into())),
+          None => events.extend([
+            Event::Start(Tag::CodeBlock(kind)),
+            Event::Text(source.into()),
+            Event::End(TagEnd::CodeBlock),
+          ]),
+        }
       }
       (Event::Start(Tag::Image { dest_url, .. }), None, None) => {
         image = Some((dest_url.to_string(), String::new()))
@@ -533,6 +666,12 @@ pub fn compose_with(sides: &[Side<'_>], sounds: &[Sound<'_>], figures: &[Figure]
   if bodies.iter().any(|body| body.contains("class=\"picture\"")) {
     style.push_str(PICTURE_STYLE);
   }
+  if bodies.iter().any(|body| body.contains(CHART)) {
+    style.push_str(CHART_STYLE);
+  }
+  if bodies.iter().any(|body| body.contains(MARKED)) {
+    style.push_str(MARKED_STYLE);
+  }
   if !style.is_empty() {
     page.push_str(&format!("<style data-archive>{style}</style>\n"));
   }
@@ -594,9 +733,10 @@ pub fn compose_with(sides: &[Side<'_>], sounds: &[Sound<'_>], figures: &[Figure]
     }
     page.push_str("</section>\n");
   }
-  let mut diagrams = false;
+  let (mut diagrams, mut charts) = (false, false);
   for (side, body) in sides.iter().zip(&bodies) {
     diagrams |= body.contains(DIAGRAM);
+    charts |= body.contains(CHART);
     page.push_str(&format!("<article{}>\n{body}</article>\n", mark(side.code)));
   }
   if two {
@@ -604,6 +744,15 @@ pub fn compose_with(sides: &[Side<'_>], sounds: &[Sound<'_>], figures: &[Figure]
   }
   if diagrams {
     page.push_str(&format!("<script src=\"{MERMAID}\"></script>\n<script>{MERMAID_SCRIPT}</script>\n"));
+  }
+  if charts {
+    for script in VEGA {
+      page.push_str(&format!("<script src=\"{script}\"></script>\n"));
+    }
+    page.push_str(&format!(
+      "<script type=\"module\">\nimport {{ expressionInterpreter }} from \"{VEGA_INTERPRETER}\";\n\
+       {CHART_SCRIPT}</script>\n"
+    ));
   }
   page.push_str("</body>\n</html>\n");
   page

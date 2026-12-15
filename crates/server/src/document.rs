@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use base64::Engine;
 use bmo_research_client::Owner;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::App;
@@ -24,6 +25,9 @@ const NEWS_SECTION: &str = "New products and prices";
 
 // The word an entry's `PICTURES:` line gives where it searched for a picture and found none worth naming.
 const NO_PICTURE: &str = "none";
+
+// The line under an `IMAGE:` line that marks a place on its picture.
+const MARK: &str = "MARK:";
 
 /// Who a run's document is filed by.
 pub const ACTOR: &str = "research";
@@ -74,10 +78,43 @@ pub struct KeptPicture {
   pub bytes: Vec<u8>,
 }
 
+/// A place marked on a picture: where it stands as shares of the picture's width and height from its top
+/// left, and what it says.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Mark {
+  pub x: f64,
+  pub y: f64,
+  pub label: String,
+}
+
+impl Mark {
+  fn on_picture(&self) -> bool {
+    (0.0..=1.0).contains(&self.x) && (0.0..=1.0).contains(&self.y)
+  }
+}
+
+/// The JSON of a `figure` block, a picture with places marked on it, as the archive's reader reads it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Annotated {
+  pub image: String,
+  #[serde(default)]
+  pub caption: String,
+  pub marks: Vec<Mark>,
+}
+
+impl Annotated {
+  /// The figure a block's source writes, none where it writes none or marks a place off its picture.
+  pub fn read(source: &str) -> Option<Annotated> {
+    serde_json::from_str::<Annotated>(source)
+      .ok()
+      .filter(|figure| figure.marks.iter().all(Mark::on_picture))
+  }
+}
+
 /// One `IMAGE:` line of a result: the line it stands on, the address and caption it gives, the entry its
-/// fields name where they carry one, and the source entry the block it stands in closes with where it closes
-/// with one.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// fields name where they carry one, the places the `MARK:` lines under it mark, and the source entry the
+/// block it stands in closes with where it closes with one.
+#[derive(Clone, Debug, PartialEq)]
 pub struct PictureLine {
   /// Where the line stands among the result's lines, counted from nought.
   pub at: usize,
@@ -87,6 +124,7 @@ pub struct PictureLine {
   /// The entry the line names its picture belongs to, which the form a comparison writes pictures in gives
   /// after the caption; none for a line that names no entry.
   pub entry: Option<String>,
+  pub marks: Vec<Mark>,
   pub source: Option<PictureSource>,
 }
 
@@ -124,12 +162,25 @@ pub fn picture_lines(result: &str) -> Vec<PictureLine> {
         .collect::<Vec<_>>()
         .join(" · "),
       entry: (fields.len() >= 5).then(|| fields[2].to_owned()).filter(|entry| !entry.is_empty()),
+      marks: lines[at + 1..].iter().map_while(|line| after(line, MARK)).filter_map(mark).collect(),
       source: sources
         .iter()
         .find(|(later, _)| *later > at && !lines[at + 1..*later].iter().any(|line| boundary(line)))
         .map(|(_, source)| source.clone()),
     })
     .collect()
+}
+
+// A `MARK: <x> <y> :: <label>` line's value read as the place it marks, none where it names no place on the
+// picture or says nothing of it.
+fn mark(value: &str) -> Option<Mark> {
+  let (place, label) = value.split_once("::")?;
+  let mut shares = place.split_whitespace().map(str::parse::<f64>);
+  let (Some(Ok(x)), Some(Ok(y)), None) = (shares.next(), shares.next(), shares.next()) else {
+    return None;
+  };
+  let label = label.trim().to_owned();
+  Some(Mark { x, y, label }).filter(|mark| mark.on_picture() && !mark.label.is_empty())
 }
 
 /// Whether a result's line states that the entry it stands in has no picture and says why none could be
@@ -391,13 +442,26 @@ pub fn draw(result: &str, words: &Words) -> Drawn {
         continue;
       };
       let name = format!("picture-{:02}", drawn.pictures.len() + 1);
-      body.push(format!("![{}]({name})", picture_text(&captioned(&picture.caption, &source, words))));
+      let caption = captioned(&picture.caption, &source, words);
+      if picture.marks.is_empty() {
+        body.push(format!("![{}]({name})", picture_text(&caption)));
+      } else {
+        let figure = Annotated {
+          image: name.clone(),
+          caption,
+          marks: picture.marks.clone(),
+        };
+        body.extend([String::new(), "```figure".into(), json!(figure).to_string(), "```".into()]);
+        body.push(String::new());
+      }
       drawn.pictures.push(Picture {
         url: picture.url.clone(),
         caption: picture.caption.clone(),
         name,
         source: Some(source),
       });
+    } else if after(trimmed, MARK).is_some() {
+      // Read with the picture above it.
     } else if let Some(value) = after(trimmed, "PICTURES:") {
       let fields = parts(value);
       let [state, reason @ ..] = fields.as_slice() else {
@@ -590,6 +654,13 @@ pub async fn kept_pictures(app: &App, owner: Owner, document: i64, drawn: &Drawn
   kept
 }
 
+// A body with the picture it names `from` named `to`, in its markdown image or its figure block.
+fn renamed(body: &str, from: &str, to: &str) -> String {
+  body
+    .replace(&format!("]({from})"), &format!("]({to})"))
+    .replace(&format!("\"image\":{}", Value::from(from)), &format!("\"image\":{}", Value::from(to)))
+}
+
 // The body a room's document files with its pictures named by the files kept beside it, each picture not
 // kept drawn from its address.
 fn pictured_body(drawn: &Drawn, kept: &[KeptPicture]) -> String {
@@ -599,7 +670,7 @@ fn pictured_body(drawn: &Drawn, kept: &[KeptPicture]) -> String {
       .iter()
       .find(|one| base_name(&one.name) == picture.name)
       .map_or(picture.url.as_str(), |one| one.name.as_str());
-    body = body.replace(&format!("]({})", picture.name), &format!("]({name})"));
+    body = renamed(&body, &picture.name, name);
   }
   body
 }
@@ -626,7 +697,7 @@ pub async fn file(
       continue;
     };
     if app.peers.attach(owner, id, &one.name, &one.media_type, None, &one.bytes).await.is_err() {
-      body = body.replace(&format!("]({})", one.name), &format!("]({})", picture.url));
+      body = renamed(&body, &one.name, &picture.url);
       patched = true;
     }
   }

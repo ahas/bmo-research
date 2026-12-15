@@ -992,7 +992,7 @@ pub fn result_text(doc: &Filed) -> String {
   )
 }
 
-/// The line a filed result's opening says where its pictures were looked for, so its section is shown.
+/// The line a filed result's opening says where its pictures were looked for, so the review finds no fault in it.
 pub const OPENING_PICTURES: &str =
   "PICTURES: none :: the maker's page and its repository carry text and code alone";
 

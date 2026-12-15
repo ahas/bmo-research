@@ -2960,9 +2960,9 @@ async fn a_try_asked_again_continues_from_what_the_run_before_it_wrote() {
     .filter(|a| a.body["toolsAllowed"].as_array().is_some_and(|tools| !tools.is_empty()))
     .count();
   assert_eq!(
-    sessions, 3,
-    "the rounds' session, the review's and the narration's: no session is started for a first turn it does not \
-     ask"
+    sessions, 4,
+    "the rounds' session, the fill's, the review's and the narration's: no session is started for a first turn \
+     it does not ask"
   );
   for round in &words::runner().rounds["search:exhaustive"].rounds {
     assert!(ground.turns_named(&format!("research-2-{round}")).is_empty(), "run 1 answered {round}");

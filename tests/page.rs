@@ -1,6 +1,7 @@
 //! A deep dive's page drawn (`docs/runner.md`, 「The page」): its diagrams written for Mermaid, which the page
-//! loads only where it holds one, its listen band referring to each narration attached by its name, and the
-//! line under its title saying where the research came from.
+//! loads only where it holds one, its charts written for Vega-Lite, its marked pictures, its listen band
+//! referring to each narration attached by its name, and the line under its title saying where the research
+//! came from.
 
 use research_server::page::{
   Figure, Side, Sound, attachment_address, compose, compose_with, opening, origin_line,
@@ -465,4 +466,127 @@ fn a_section_s_reason_for_showing_no_picture_reaches_the_reader_as_words_and_nev
     drawn.body
   );
   assert!(!drawn.body.contains("PICTURES:"), "{}", drawn.body);
+}
+
+#[test]
+fn a_picture_with_marked_places_is_a_figure_block_and_a_mark_it_cannot_place_is_left_off() {
+  use research_server::document::{Annotated, draw, picture_lines};
+  use research_server::words;
+
+  let result = "ANSWERED: yes :: the thing\nTITLE: Thing-7B\nVERDICT:\nIt runs.\n\nSECTION: The armour\n\n\
+                IMAGE: https://example.org/tank.jpg :: the tank from the front\n\
+                MARK: 0.42 0.31 :: upper front [1] 120 mm\nMARK: 1.4 0.2 :: off the picture\n\
+                MARK: left top :: no shares\nMARK: 0.5 0.5 ::\nMARK: 1 0 :: the corner :: 30 mm\n\
+                SOURCE [1]: https://example.org/page :: the maker's page\n\nSECTION: Plain\n\n\
+                IMAGE: https://example.org/side.jpg :: the side\nMARK: 2 2 :: nowhere\n\
+                SOURCE [1]: https://example.org/page :: the maker's page\n\nMARK: 0.1 0.1 :: under no picture\n";
+  assert_eq!(picture_lines(result)[0].marks.len(), 2);
+
+  let drawn = draw(result, words::search_document("en"));
+
+  assert!(!drawn.body.contains("MARK:"), "no mark line reaches the reader: {}", drawn.body);
+  let block = drawn
+    .body
+    .split_once("```figure\n")
+    .and_then(|(_, after)| after.split_once("\n```"))
+    .map(|(block, _)| block)
+    .expect("a figure block");
+  let figure = Annotated::read(block).expect("the block reads");
+  assert_eq!(figure.image, "picture-01");
+  assert_eq!(figure.caption, "the tank from the front — Source: the maker's page");
+  assert_eq!(
+    figure
+      .marks
+      .iter()
+      .map(|mark| (mark.x, mark.y, mark.label.as_str()))
+      .collect::<Vec<_>>(),
+    [(0.42, 0.31, "upper front [1] 120 mm"), (1.0, 0.0, "the corner :: 30 mm")]
+  );
+  assert!(!drawn.body.contains("](picture-01)"), "the picture stands once: {}", drawn.body);
+  assert!(
+    drawn.body.contains("![the side — Source: the maker's page](picture-02)"),
+    "a picture left with no mark is a picture: {}",
+    drawn.body
+  );
+}
+
+const SPEC: &str = r#"{"title": "Range", "mark": "bar", "data": {"values": [{"url": "a", "km": 5}]}}"#;
+
+#[test]
+fn a_chart_block_is_a_place_the_page_draws_with_vega_loaded_once() {
+  let html = page(&format!("```chart\n{SPEC}\n```\n\nThen.\n\n```Chart\n{SPEC}\n```\n"));
+
+  assert_eq!(html.matches("<div class=\"chart\"><pre><code>{&quot;title&quot;").count(), 2, "{html}");
+  for script in [
+    "vega@6.4.2/build/vega.min.js",
+    "vega-lite@6.5.0/build/vega-lite.min.js",
+    "vega-embed@7.5.0/build/vega-embed.min.js",
+    "vega-interpreter@2.3.2/+esm",
+  ] {
+    assert_eq!(html.matches(&format!("https://cdn.jsdelivr.net/npm/{script}")).count(), 1, "{script}");
+  }
+  for said in ["ast: true", "expr: expressionInterpreter", "load: refuse"] {
+    assert!(html.contains(said), "{said}");
+  }
+  assert!(html.contains("<style data-archive>.chart{"), "{html}");
+}
+
+#[test]
+fn a_chart_that_reaches_outside_itself_or_is_no_spec_stays_code_and_loads_nothing() {
+  for source in [
+    "not json",
+    "[1, 2]",
+    r#"{"mark": "bar", "data": {"url": "https://example.org/rows.json"}}"#,
+    r#"{"layer": [{"mark": "image", "encoding": {"url": {"value": "https://example.org/a.png"}}}]}"#,
+  ] {
+    let html = page(&format!("```chart\n{source}\n```\n"));
+    assert!(html.contains("<pre><code class=\"language-chart\">"), "{html}");
+    assert!(!html.contains("<script") && !html.contains("class=\"chart\""), "{html}");
+  }
+}
+
+#[test]
+fn a_figure_block_is_its_kept_picture_with_a_point_and_a_label_at_each_mark() {
+  let sides = [Side {
+    code: "en",
+    title: "Thing-7B",
+    description: None,
+    origin: None,
+    body: "```figure\n{\"image\":\"picture-01\",\"caption\":\"the <tank>\",\"marks\":[{\"x\":0.25,\"y\":0.315,\
+           \"label\":\"front <120 mm>\"},{\"x\":0.8,\"y\":1,\"label\":\"rear\"}]}\n```\n",
+  }];
+  let figures = [Figure {
+    target: "picture-01".into(),
+    address: "data:image/png;base64,iVBORw0KGgo=".into(),
+    name: "picture-01.png".into(),
+  }];
+  let html = compose_with(&sides, &[], &figures);
+
+  assert!(
+    html.contains(
+      "<div class=\"figure\"><span class=\"stage\"><img src=\"data:image/png;base64,iVBORw0KGgo=\" alt=\"the \
+       &lt;tank&gt;\" data-attachment=\"picture-01.png\"><span class=\"mark mark-right\" \
+       style=\"left:25%;right:0;top:31.5%\"><span class=\"mark-label\">front &lt;120 mm&gt;</span></span><span \
+       class=\"mark mark-left\" style=\"left:0;right:20%;top:100%\"><span class=\"mark-label\">rear</span></span>\
+       </span><span class=\"caption\">the &lt;tank&gt;</span></div>"
+    ),
+    "{html}"
+  );
+  assert!(html.contains("<style data-archive>.figure{"), "{html}");
+  assert!(!html.contains("<script"), "a marked picture runs no script: {html}");
+}
+
+#[test]
+fn a_figure_block_with_a_mark_off_its_picture_or_no_picture_to_draw_stays_code() {
+  for source in [
+    r#"{"image": "https://example.org/a.png", "marks": [{"x": 1.2, "y": 0.5, "label": "off"}]}"#,
+    r#"{"image": "picture-09", "marks": []}"#,
+    "not json",
+  ] {
+    let html = page(&format!("```figure\n{source}\n```\n"));
+    assert!(html.contains("<pre><code class=\"language-figure\">"), "{html}");
+    assert!(!html.contains("class=\"figure\""), "{html}");
+  }
+  let web = page("```figure\n{\"image\": \"https://example.org/a.png\", \"marks\": []}\n```\n");
+  assert!(web.contains("<img src=\"https://example.org/a.png\" alt=\"\">"), "{web}");
 }

@@ -1788,12 +1788,12 @@ fn sections_said(reading: &crate::fill::Reading) -> String {
   said
 }
 
-/// The fill's rounds: where the result leaves a section with no picture and no word of where one was looked
-/// for, or carries product entries and leaves cells `unchecked`, rows without their product's page or
-/// products with no picture of their own, a session of its own started as the run's
-/// seat, with the fill's page budget and the rulebook reader, is asked to fill them. What its answer filled is
-/// read off the list it was asked, and the answer stands while it fills at least one of them; it is then
-/// asked again, of what that answer itself leaves, at most the fill's rounds.
+/// The fill's rounds: where the result leaves a section with no picture, whatever reason it states, or carries
+/// product entries and leaves cells `unchecked`, rows without their product's page or products with no picture
+/// of their own, a session of its own started as the run's seat, with the fill's page budget and the rulebook
+/// reader, is asked to fill them. What its answer filled is read off the list it was asked, and the answer
+/// stands while it fills at least one of them; it is then asked again, of what that answer itself leaves, at
+/// most the fill's rounds.
 async fn fill_rounds(
   app: &App,
   going: &Going,

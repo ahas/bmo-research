@@ -4,7 +4,7 @@
 //! pictures by the rule the document keeps them by, so that what counts as a section's or a product's own
 //! picture is what its reader is actually shown.
 
-use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
 use crate::document;
 
@@ -26,9 +26,6 @@ const SECTION_ENDS: [&str; 5] = [SECTION, ITEM, "VERDICT:", "UNCONFIRMED:", "LIS
 
 /// The head line marking study material, whose parts are its markdown headings rather than `SECTION:` lines.
 const LEARNING: &str = "KIND: learning";
-
-/// The language a fenced block is drawn in where it is a diagram or a chart the document shows.
-const DRAWN: &str = "mermaid";
 
 /// How short of each other two product rows' names must be to be read as the same product's: a name this short
 /// says nothing on its own, so only an identical one matches it.
@@ -54,10 +51,9 @@ pub enum Short {
   /// No picture the document keeps stands for the product. A reason its entry gives for standing without one
   /// (`reasoned`) is said with it, and the picture is asked for all the same: a reason alone fills nothing.
   NoPicture { reasoned: bool },
-  /// No picture the document keeps stands in the section, and no `PICTURES: none` line in it says where its
-  /// pictures were looked for. A reason stated there fills it, since a section's subject may have nothing
-  /// worth showing.
-  Unshown,
+  /// No picture the document keeps stands in the section. A reason it gives for standing without one
+  /// (`reasoned`) is said with it, and the picture is asked for all the same, as a product's is.
+  Unshown { reasoned: bool },
 }
 
 impl Gap {
@@ -66,9 +62,9 @@ impl Gap {
     matches!(self.short, Short::NoPicture { .. })
   }
 
-  /// Whether this is a section standing with no picture and no word of where one was looked for.
+  /// Whether this is a section standing with no picture, whether or not it says why.
   pub fn is_section(&self) -> bool {
-    matches!(self.short, Short::Unshown)
+    matches!(self.short, Short::Unshown { .. })
   }
 
   /// Whether this is a product's missing picture whose entry states only why none could be found.
@@ -85,10 +81,13 @@ impl Gap {
       Short::NoPicture { reasoned: true } => {
         format!("{:?} has no picture, only a reason it has none", self.subject)
       }
-      Short::Unshown => format!(
+      Short::Unshown { reasoned: false } => format!(
         "the section {:?} shows no picture and says nowhere where one was looked for",
         self.subject
       ),
+      Short::Unshown { reasoned: true } => {
+        format!("the section {:?} has no picture, only a reason it has none", self.subject)
+      }
     }
   }
 
@@ -149,7 +148,7 @@ struct Product {
   seen: Seen,
 }
 
-/// How a product of a result stands as to being seen.
+/// How a product or a section of a result stands as to being seen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Seen {
   /// A picture the document keeps stands for it.
@@ -193,25 +192,26 @@ pub struct Reading {
   gaps: Vec<Gap>,
 }
 
-/// One `SECTION:` block of a result: its name, and whether a picture the document keeps stands in it or a
-/// `PICTURES: none` line in it says where one was looked for.
+/// One `SECTION:` block of a result: its name, and what the result gives it to be seen by.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Section {
   name: String,
-  shown: bool,
+  seen: Seen,
 }
 
 impl Reading {
-  /// The result, read for what it left unfilled: each section that shows no picture and says nowhere where
-  /// one was looked for, and where it carries product entries, what its products leave unfilled.
+  /// The result, read for what it left unfilled: each section that shows no picture, and where it carries
+  /// product entries, what its products leave unfilled.
   pub fn read(result: &str) -> Reading {
     let sections = sections(result);
     let mut gaps: Vec<Gap> = sections
       .iter()
-      .filter(|section| !section.shown)
+      .filter(|section| section.seen != Seen::Picture)
       .map(|section| Gap {
         subject: section.name.clone(),
-        short: Short::Unshown,
+        short: Short::Unshown {
+          reasoned: section.seen == Seen::Reason,
+        },
       })
       .collect();
 
@@ -286,7 +286,7 @@ impl Reading {
     self
       .sections
       .iter()
-      .filter(|section| !section.shown)
+      .filter(|section| section.seen == Seen::Neither)
       .map(|section| section.name.clone())
       .collect()
   }
@@ -352,7 +352,7 @@ impl Reading {
   // names, the entry of one only its entries carry, the section of that name.
   fn carries(&self, gap: &Gap) -> bool {
     match &gap.short {
-      Short::Unshown => self.sections.iter().any(|section| same_name(&section.name, &gap.subject)),
+      Short::Unshown { .. } => self.sections.iter().any(|section| same_name(&section.name, &gap.subject)),
       Short::NoPicture { .. } => {
         self.products.iter().any(|product| same_product(&product.name, &gap.subject))
       }
@@ -430,15 +430,14 @@ fn seen(result: &str, rows: &[String]) -> Vec<Product> {
   names.into_iter().zip(states).map(|(name, seen)| Product { name, seen }).collect()
 }
 
-/// The sections a result carries, in order, each read for whether it is shown: a picture the document keeps,
-/// or a diagram or chart it draws, stands within the section, or a line there says why none is shown and
-/// where one was looked for. A result's sections are its `SECTION:` blocks; study material's are its markdown
-/// headings (「The fill」 in `docs/runner.md`).
+/// The sections a result carries, in order, each read for what it can be seen by: a picture the document
+/// keeps standing within the section, or else a line there saying why none is shown and where one was looked
+/// for. A block the document draws, a chart or a diagram, is no picture. A result's sections are its
+/// `SECTION:` blocks; study material's are its markdown headings (「The fill」 in `docs/runner.md`).
 fn sections(result: &str) -> Vec<Section> {
   let lines: Vec<&str> = result.lines().collect();
-  let marked = marks(result);
   let spans = match lines.iter().any(|line| line.trim() == LEARNING) {
-    true => headed_spans(&lines, &marked.headings),
+    true => headed_spans(&lines, &headings(result)),
     false => section_spans(&lines),
   };
 
@@ -451,12 +450,16 @@ fn sections(result: &str) -> Vec<Section> {
     .into_iter()
     .map(|(name, from, to)| {
       let within = |at: usize| at > from && at < to;
-      let shown = kept.iter().chain(&marked.drawn).any(|at| within(*at))
-        || lines
-          .iter()
-          .enumerate()
-          .any(|(at, line)| within(at) && document::reasons_no_picture(line));
-      Section { name, shown }
+      let reasoned = lines
+        .iter()
+        .enumerate()
+        .any(|(at, line)| within(at) && document::reasons_no_picture(line));
+      let seen = match (kept.iter().any(|at| within(*at)), reasoned) {
+        (true, _) => Seen::Picture,
+        (false, true) => Seen::Reason,
+        (false, false) => Seen::Neither,
+      };
+      Section { name, seen }
     })
     .collect()
 }
@@ -497,17 +500,11 @@ fn headed_spans(lines: &[&str], headings: &[(usize, usize, String)]) -> Vec<(Str
 }
 
 /// Where a result's markdown places its headings, each with its level, its line and its text, a heading being
-/// a `#` line as the study material rulebook writes its levels and never a line underlined, and the lines
-/// its diagrams and charts open on, read by the markdown reader the document is drawn with.
-#[derive(Default)]
-struct Marks {
-  headings: Vec<(usize, usize, String)>,
-  drawn: Vec<usize>,
-}
-
-fn marks(result: &str) -> Marks {
+/// a `#` line as the study material rulebook writes its levels and never a line underlined, read by the
+/// markdown reader the document is drawn with.
+fn headings(result: &str) -> Vec<(usize, usize, String)> {
   let line_of = |offset: usize| result[..offset].matches('\n').count();
-  let mut marks = Marks::default();
+  let mut headings = Vec::new();
   let mut heading: Option<(usize, usize, String)> = None;
   for (event, range) in Parser::new_ext(result, Options::ENABLE_TABLES).into_offset_iter() {
     match event {
@@ -516,7 +513,7 @@ fn marks(result: &str) -> Marks {
       }
       Event::End(TagEnd::Heading(_)) => {
         if let Some((level, at, text)) = heading.take() {
-          marks.headings.push((level, at, text.trim().to_owned()));
+          headings.push((level, at, text.trim().to_owned()));
         }
       }
       Event::Text(text) | Event::Code(text) => {
@@ -524,15 +521,10 @@ fn marks(result: &str) -> Marks {
           held.push_str(&text);
         }
       }
-      Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(language)))
-        if language.trim().eq_ignore_ascii_case(DRAWN) =>
-      {
-        marks.drawn.push(line_of(range.start));
-      }
       _ => {}
     }
   }
-  marks
+  headings
 }
 
 // Two products the same: named alike, or one named by a name the other's holds.

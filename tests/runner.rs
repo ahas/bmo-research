@@ -52,10 +52,9 @@ async fn closed(ground: &support::Ground, run: i64) -> ResearchRunView {
   panic!("research run {run} did not close");
 }
 
-/// The line a comparison's section says where its pictures were looked for, so a test of the products in it
-/// is not asked about the section.
-const TABLE_REASON: &str =
-  "PICTURES: none :: the comparison is a table of prices; each product is shown in its entry";
+/// A picture a comparison's section shows, so a test of the products in it is not asked about the section.
+const TABLE_PICTURE: &str = "IMAGE: https://shop.example/compared.jpg :: the speakers side by side\nSOURCE [2]: \
+                             https://shop.example/compared :: the comparison";
 
 fn sessions(ground: &support::Ground) -> Vec<Value> {
   ground
@@ -1501,6 +1500,59 @@ async fn a_room_s_document_keeps_the_pictures_it_read_and_names_their_source() {
 }
 
 #[tokio::test]
+async fn a_marked_picture_s_figure_names_the_kept_file_and_the_address_where_the_archive_refuses_it() {
+  for refused in [false, true] {
+    let (ground, _base, client) = served().await;
+    {
+      let mut world = ground.world.lock().unwrap();
+      world
+        .pictures
+        .insert("https://example.org/screen.png".into(), ("image/png".into(), b"screen".to_vec()));
+      if refused {
+        // A file already kept under the picture's name makes the archive refuse it.
+        world.attachments.push(support::Attached {
+          document: 901,
+          id: 1,
+          name: "picture-01.png".into(),
+          media_type: "image/png".into(),
+          role: None,
+          bytes: Vec::new(),
+        });
+      }
+      world.raw.insert(
+        1,
+        "ANSWERED: yes :: the run\nTITLE: Research 1\nTOPIC: What run 1 found\n\nVERDICT:\nRun 1 \
+         answered.\n\nSECTION: The screen\n\nIMAGE: https://example.org/screen.png :: the settings screen\n\
+         MARK: 0.2 0.8 :: the switch\nSOURCE [1]: https://example.org/page :: the product page\n\n\
+         UNCONFIRMED:\n1. Nothing.\n"
+          .into(),
+      );
+    }
+    client
+      .ask_research(&ResearchRunAsk {
+        key: "search:basic".into(),
+        query: "Which engine serves Thing-7B fastest?".into(),
+        room_id: Some(5),
+        ..ResearchRunAsk::default()
+      })
+      .await
+      .unwrap();
+    closed(&ground, 1).await;
+
+    let body = match refused {
+      false => ground.run_documents()[0]["body"].clone(),
+      true => ground.asked_path("artifact", "PATCH", "/documents/901")[0].body["body"].clone(),
+    };
+    let image = match refused {
+      false => "\"image\":\"picture-01.png\"",
+      true => "\"image\":\"https://example.org/screen.png\"",
+    };
+    let body = body.as_str().unwrap();
+    assert!(body.contains("```figure\n") && body.contains(image), "{body}");
+  }
+}
+
+#[tokio::test]
 async fn a_picture_with_no_source_entry_is_left_out_and_nothing_is_fetched() {
   let (ground, _base, client) = served().await;
   ground
@@ -1724,7 +1776,7 @@ async fn agency_restarting_between_turns_sends_the_turn_again_on_a_new_session()
 async fn a_product_result_left_unfilled_is_asked_to_fill_it_and_a_fill_no_better_stands_down() {
   let (ground, _base, client) = served().await;
   let result = format!(
-    "{}\nSECTION: Compared\n| Product | Price |\n|---|---|\n| Speaker A | unchecked |\n\n{TABLE_REASON}\n===ITEM===\nNAME: Speaker A\n",
+    "{}\nSECTION: Compared\n| Product | Price |\n|---|---|\n| Speaker A | unchecked |\n\n{TABLE_PICTURE}\n===ITEM===\nNAME: Speaker A\n",
     narrated_result(1, "")
   );
   ground.world.lock().unwrap().raw.insert(1, result);
@@ -1777,7 +1829,7 @@ async fn a_product_result_left_unfilled_is_asked_to_fill_it_and_a_fill_no_better
 async fn a_fill_that_fills_something_of_what_it_was_asked_becomes_the_result_and_is_asked_again() {
   let (ground, _base, client) = served().await;
   let result = format!(
-    "{}\nSECTION: Compared\n| Product | Price |\n|---|---|\n| Speaker A | unchecked |\n\n{TABLE_REASON}\n===ITEM===\nNAME: Speaker A\n",
+    "{}\nSECTION: Compared\n| Product | Price |\n|---|---|\n| Speaker A | unchecked |\n\n{TABLE_PICTURE}\n===ITEM===\nNAME: Speaker A\n",
     narrated_result(1, "")
   );
   ground.world.lock().unwrap().raw.insert(1, result);
@@ -1786,7 +1838,7 @@ async fn a_fill_that_fills_something_of_what_it_was_asked_becomes_the_result_and
   ground.world.lock().unwrap().fill.push_back(format!(
     "{}\nSECTION: Compared\n| Product | Price |\n|---|---|\n| [Speaker \
      A](https://shop.example/filled) | unchecked |\n| [Amp \
-     B](https://shop.example/b) | unchecked |\n\n{TABLE_REASON}\n===ITEM===\nNAME: Speaker A\n",
+     B](https://shop.example/b) | unchecked |\n\n{TABLE_PICTURE}\n===ITEM===\nNAME: Speaker A\n",
     narrated_result(1, "")
   ));
   client
