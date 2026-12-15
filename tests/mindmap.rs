@@ -2,7 +2,9 @@
 //! by their map lines, the preset nodes it still lacks, and the map drawn as a Mermaid diagram.
 
 use bmo_research_client::{PresetMap, PresetNode};
+use research_server::document::draw;
 use research_server::mindmap::{self, Link, MindMap, Node};
+use research_server::words;
 
 const RESULT: &str = "TITLE: Thing-7B\n\
   VERDICT:\n\
@@ -111,7 +113,7 @@ fn the_diagram_holds_the_subject_between_its_branches_with_links_dotted_and_labe
   let drawn = mindmap::mermaid(&mindmap::read(RESULT), "Thing-7B");
   assert_eq!(
     drawn,
-    "flowchart LR\n\
+    "flowchart TD\n\
      \x20 subject([\"Thing-7B\"])\n\
      \x20 n0[\"Claims\"]\n\
      \x20 n1[\"Figures\"]\n\
@@ -133,4 +135,44 @@ fn a_label_s_marks_are_written_as_the_diagram_s_entity_codes() {
   assert!(
     mindmap::mermaid(&map, "S").contains("n0[\"say #quot;no#quot; #lt;b#gt; #amp; #96;c#96; #35;1\"]")
   );
+}
+
+#[test]
+fn a_mapped_result_s_document_draws_the_map_after_the_answer_and_names_each_node_s_links() {
+  let words = words::search_document("en");
+  let drawn = draw(RESULT, words);
+  let diagram = mindmap::mermaid(drawn.map.as_ref().unwrap(), "Thing-7B");
+  assert_eq!(
+    drawn.body,
+    format!(
+      "## {}\n\nIt serves.\n\n## {}\n\n```mermaid\n{diagram}\n```\n\n## Claims\n\nThe maker says it is fast.\n\n\
+       ## Figures\n\n{}: Claims (backs)\n\n40 ms.\n\n## Price\n\n{}: Figures\n\n9 USD.\n\n## {}\n\nNODE: purpose",
+      words.answer, words.mindmap, words.links, words.links, words.unconfirmed
+    )
+  );
+
+  let plain = draw("TITLE: Thing-7B\nVERDICT:\nIt serves.\nSECTION: Claims\nFast.\n", words);
+  assert_eq!(plain.map, None);
+  assert!(!plain.body.contains("mermaid"), "{}", plain.body);
+}
+
+#[test]
+fn a_run_s_map_is_its_sections_and_then_the_nodes_it_still_lacks() {
+  let map = mindmap::of_run(RESULT, &required(&["maker-claims", "purpose"]), "Is it fast?").unwrap();
+  let nodes: Vec<(&str, Option<&str>, bool, bool)> = map
+    .nodes
+    .iter()
+    .map(|node| (node.key.as_str(), node.parent.as_deref(), node.required, node.stands))
+    .collect();
+  assert_eq!(
+    nodes,
+    [
+      ("maker-claims", None, true, true),
+      ("maker-figures", Some("maker-claims"), false, true),
+      ("Price", None, false, true),
+      ("purpose", None, true, false),
+    ]
+  );
+  assert_eq!((map.subject.as_str(), map.links.len()), ("Thing-7B", 2));
+  assert_eq!(mindmap::of_run("KIND: learning\n# Part\n", &required(&["purpose"]), "Teach it"), None);
 }

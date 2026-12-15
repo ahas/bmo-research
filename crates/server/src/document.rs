@@ -4,7 +4,7 @@
 //! pictures kept beside it — and nothing of the structure lines themselves; a deep dive's held to its shape
 //! and filed as a page; and the filing of it in the artifact service.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use base64::Engine;
@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::App;
+use crate::mindmap::{self, MindMap};
 use crate::page::{self, Figure, Side};
 use crate::reading;
 use crate::runner::PageAsk;
@@ -212,6 +213,9 @@ pub struct Drawn {
   pub pictures: Vec<Picture>,
   /// The result's script for the ear, lifted out of the body.
   pub narration: Option<String>,
+  /// The mind map the body draws, its nodes named as their sections are headed; none where no section is
+  /// marked as a node.
+  pub map: Option<MindMap>,
 }
 
 // The lines that open a block of the body.
@@ -324,6 +328,19 @@ fn extension(media_type: &str) -> &'static str {
   }
 }
 
+/// The heading a `SECTION:` name stands under in a document written in `words`: the name as written, save the
+/// grounds and the news section.
+pub(crate) fn section_heading<'a>(name: &'a str, words: &'a Words) -> &'a str {
+  if name.eq_ignore_ascii_case("grounds") || name == words.grounds {
+    &words.grounds
+  } else if name.eq_ignore_ascii_case(NEWS_SECTION) {
+    // The product rulebook names its news section in English, the one name a result writes as it stands.
+    &words.news
+  } else {
+    name
+  }
+}
+
 /// A result's structure lines made into its document in `words`.
 pub fn draw(result: &str, words: &Words) -> Drawn {
   let mut drawn = Drawn::default();
@@ -332,7 +349,11 @@ pub fn draw(result: &str, words: &Words) -> Drawn {
   let mut narration: Vec<String> = Vec::new();
   let mut mode = Mode::Body;
   let mut answered = false;
-  let heading = |body: &mut Vec<String>, text: &str| {
+  // Where each heading of the body opens, and the answer's.
+  let mut opened: Vec<usize> = Vec::new();
+  let mut answer_at = None;
+  let mut heading = |body: &mut Vec<String>, text: &str| {
+    opened.push(body.len());
     body.push(String::new());
     body.push(format!("## {text}"));
     body.push(String::new());
@@ -340,7 +361,21 @@ pub fn draw(result: &str, words: &Words) -> Drawn {
   let lines: Vec<&str> = result.lines().collect();
   let pictures: HashMap<usize, PictureLine> =
     picture_lines(result).into_iter().map(|line| (line.at, line)).collect();
+  let mapping = mindmap::map_lines(&lines);
+  let map =
+    Some(mindmap::read(result))
+      .filter(|map| map.nodes.iter().any(|node| node.marked))
+      .map(|mut map| {
+        for node in &mut map.nodes {
+          node.name = section_heading(&node.name, words).to_owned();
+        }
+        map
+      });
+  let mut linked = HashSet::new();
   for (index, raw) in lines.iter().enumerate() {
+    if mapping.contains(&index) {
+      continue;
+    }
     let line = raw.trim_end();
     let trimmed = line.trim();
     if mode == Mode::Narration && !opens(trimmed) {
@@ -381,23 +416,21 @@ pub fn draw(result: &str, words: &Words) -> Drawn {
       if answered {
         body.push(String::new());
       } else {
+        answer_at = Some(body.len());
         heading(&mut body, &words.answer);
         answered = true;
       }
     } else if let Some(name) = after(trimmed, "SECTION:") {
-      let grounds = name.eq_ignore_ascii_case("grounds") || name == words.grounds;
-      // The product rulebook names its news section in English, the one name a result writes as it stands.
-      let news = name.eq_ignore_ascii_case(NEWS_SECTION);
-      heading(
-        &mut body,
-        if grounds {
-          &words.grounds
-        } else if news {
-          &words.news
-        } else {
-          name
-        },
-      );
+      let shown = section_heading(name, words);
+      heading(&mut body, shown);
+      if let Some(map) = &map
+        && let Some(node) = map.nodes.iter().find(|node| node.name == shown)
+        && linked.insert(node.key.as_str())
+        && let Some(links) = map.links_of(&node.key)
+      {
+        body.push(format!("{}: {links}", words.links));
+        body.push(String::new());
+      }
     } else if trimmed == "UNCONFIRMED:" {
       heading(&mut body, &words.unconfirmed);
     } else if trimmed == "===ITEM===" {
@@ -496,6 +529,23 @@ pub fn draw(result: &str, words: &Words) -> Drawn {
       body.push(format!("- {mark}[{what}]({url})"));
     }
   }
+  if let Some(map) = &map {
+    // The map stands right after the answer: before the next heading, or first where there is no answer.
+    let next = opened.iter().find(|at| answer_at.is_none_or(|answer| **at > answer));
+    let at = next.copied().unwrap_or(body.len());
+    let title = drawn.title.as_deref().unwrap_or(&words.mindmap);
+    body.splice(
+      at..at,
+      [
+        String::new(),
+        format!("## {}", words.mindmap),
+        String::new(),
+        format!("```mermaid\n{}\n```", mindmap::mermaid(map, title)),
+        String::new(),
+      ],
+    );
+  }
+  drawn.map = map;
   drawn.body = tidy(&body);
   drawn.narration = Some(narration.join("\n").trim().to_owned()).filter(|text| !text.is_empty());
   drawn

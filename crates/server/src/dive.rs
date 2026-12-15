@@ -22,6 +22,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::App;
 use crate::document::{self, Drawn};
 use crate::engine;
+use crate::mindmap;
 use crate::page::{self, Figure, Side, Sound};
 use crate::pagecheck::{self, Answer, Part, Shown};
 use crate::peers::{Peers, Synthesis};
@@ -1602,7 +1603,11 @@ async fn finish(
     };
     let fallback = words::page().title(LANGUAGES[0], lead.shape, &lead.name);
     match translation::render(app, document_id, &english, &fallback).await {
-      Ok(korean) => {
+      Ok(mut korean) => {
+        // The translation keeps the diagram as written, so its labels are set in Korean from its headings.
+        if let Some((map, title)) = source.drawn.map.as_ref().zip(source.drawn.title.as_deref()) {
+          korean.body = mindmap::redrawn(map, (english.body, title), (&korean.body, &korean.title));
+        }
         rendering = Some(korean);
         fresh = true;
       }

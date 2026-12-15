@@ -366,8 +366,13 @@ the one to read.
 | POST | `/research-runs` | Ask a research: a search at a depth, for the owner its headers name; 202 with the run. |
 | GET | `/research-runs/{runId}` | One research run. |
 | GET | `/research-runs/{runId}/log-lines` | A research run's log, oldest first. |
+| GET | `/research-runs/{runId}/map` | A research run's mind map as its result holds it now. |
 | POST | `/branches` | Open a branch of a research run and answer once it ends. |
 
+- **A run's mind map** (`docs/runner.md`, 「The mind map」) is reached as the run is: its `subject`, its `nodes`
+  (`key`, `name`, `parent`, whether the run was asked with it as `required`, whether the result holds its
+  section as `stands`) and its `links` (`from`, `to`, `label`). A run with no map, one that has written
+  nothing yet and study material are 404 `not-found`.
 - **An ask** (`docs/runner.md`) names `key` (`search:basic`, `search:thorough`, `search:exhaustive` or
   `references`) and `query`, and may name `asker`, `options` (text for a search, an object for a
   `references` run; 「The references dossier」), `roomId` (the room the result is told to; the owner's private

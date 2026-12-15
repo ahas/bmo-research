@@ -387,6 +387,28 @@ async fn a_report_s_korean_side_is_drawn_into_the_same_page_with_a_switch_and_to
 }
 
 #[tokio::test]
+async fn a_mapped_report_s_korean_side_draws_its_map_under_the_korean_headings() {
+  let ground = support::ground(|_| {}).await;
+  support::first_recipients(&ground.app).await;
+  ground
+    .app
+    .store
+    .ask("it", "example.org/thing", "Thing-7B", "https://example.org/thing", Shape::Manual)
+    .unwrap();
+  let sections = "SECTION: Claims\nNODE: maker-claims\nThe maker says it is fast.\n";
+  file(&ground, 1, 501, format!("{}\n{sections}", manual_document()));
+
+  settle(&ground).await;
+
+  let html = ground.rewrites(501)[0]["html"].as_str().unwrap().to_owned();
+  let korean = html.split("<article data-language=\"ko\"").nth(1).unwrap();
+  let korean = korean.split("</article>").next().unwrap();
+  for label in [format!("[&quot;{KO}Report 501&quot;]"), format!("[&quot;{KO}Claims&quot;]")] {
+    assert!(korean.contains(&label), "{label} missing: {korean}");
+  }
+}
+
+#[tokio::test]
 async fn a_report_carries_the_pictures_it_read_with_the_source_they_came_from() {
   use base64::Engine;
 

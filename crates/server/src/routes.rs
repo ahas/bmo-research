@@ -14,6 +14,7 @@ use serde::de::DeserializeOwned;
 
 use crate::App;
 use crate::branches::Refusal as Branching;
+use crate::mindmap;
 use crate::relations::{self, EDITOR, Object, VIEWER};
 use crate::runner::Refused as Launch;
 use crate::sources::{LinkPattern, SourceKind, Strategy, address_key};
@@ -47,6 +48,7 @@ pub fn router(app: Arc<App>) -> Router {
     .route("/research-runs", post(create_research_run))
     .route("/research-runs/{runId}", get(get_research_run))
     .route("/research-runs/{runId}/log-lines", get(get_research_log))
+    .route("/research-runs/{runId}/map", get(get_research_map))
     .route("/branches", post(create_branch))
     .route("/research-settings", get(get_research_settings).put(put_research_settings))
     .route("/presets", get(list_presets))
@@ -1066,6 +1068,25 @@ async fn get_research_log(State(app): Shared, headers: HeaderMap, Path(id): Path
   match app.store.research_log(id) {
     Ok(items) => Json(ResearchLog { items }).into_response(),
     Err(why) => failed(why),
+  }
+}
+
+async fn get_research_map(State(app): Shared, headers: HeaderMap, Path(id): Path<String>) -> Response {
+  let id = match research_run_reached(&app, &headers, &id).await {
+    Ok(id) => id,
+    Err(answer) => return *answer,
+  };
+  let row = match app.store.research_run(id) {
+    Ok(row) => row,
+    Err(refusal) => return refused(refusal),
+  };
+  let written = row.written.as_deref().filter(|written| !written.trim().is_empty());
+  match written
+    .zip(row.nodes.as_ref())
+    .and_then(|(written, nodes)| mindmap::of_run(written, nodes, &row.query))
+  {
+    Some(map) => Json(map).into_response(),
+    None => failure(StatusCode::NOT_FOUND, "not-found", format!("research run {id} has no map written")),
   }
 }
 

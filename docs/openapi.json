@@ -1732,6 +1732,33 @@
         ],
         "type": "object"
       },
+      "ResearchRunMap": {
+        "description": "A research run's mind map as its result holds it now.",
+        "properties": {
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/PresetLink"
+            },
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/RunMapNode"
+            },
+            "type": "array"
+          },
+          "subject": {
+            "description": "what the run is about, the middle of the map",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "nodes",
+          "links"
+        ],
+        "type": "object"
+      },
       "ResearchRunState": {
         "description": "Where a research run stands: `waiting` while no road of its role can carry it, or its card is not granted\nyet, `running` once a session of it has started, and `closed` once it came to its end.",
         "enum": [
@@ -2056,6 +2083,41 @@
           "error",
           "startedAt",
           "endedAt"
+        ],
+        "type": "object"
+      },
+      "RunMapNode": {
+        "description": "One node of a research run's mind map.",
+        "properties": {
+          "key": {
+            "description": "the preset node's key, else the section's name",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent": {
+            "description": "the key of the node it hangs under; none under the subject",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required": {
+            "description": "whether the run was asked with it",
+            "type": "boolean"
+          },
+          "stands": {
+            "description": "whether the result holds its section",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "parent",
+          "required",
+          "stands"
         ],
         "type": "object"
       },
@@ -3713,6 +3775,64 @@
           }
         },
         "summary": "A research run's log, oldest first.",
+        "tags": [
+          "research runs"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "upstream-failed",
+          "bad-request",
+          "not-found",
+          "failed"
+        ]
+      }
+    },
+    "/research-runs/{runId}/map": {
+      "get": {
+        "operationId": "getResearchMap",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runId",
+            "required": true,
+            "schema": {
+              "description": "the research run's id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchRunMap"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
+          }
+        },
+        "summary": "A research run's mind map as its result holds it now.",
         "tags": [
           "research runs"
         ],

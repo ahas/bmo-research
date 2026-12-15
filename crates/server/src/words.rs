@@ -481,6 +481,8 @@ pub struct SearchDocumentWords {
   pub empty_why: String,
   pub empty_reason: String,
   pub empty_picture: String,
+  pub mindmap: String,
+  pub links: String,
 }
 
 /// The words a run's document is written in, by language (`ko` or `en`, the two `document::language_of` gives).

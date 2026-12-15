@@ -5,6 +5,7 @@ use crate::support;
 
 use bmo_research_client::*;
 use reqwest::StatusCode;
+use research_server::store::NewResearchRun;
 use serde_json::json;
 
 async fn served() -> (support::Ground, String, ResearchClient) {
@@ -710,4 +711,55 @@ async fn presets_are_reached_as_the_research_settings_are() {
   let refused = other.put_preset("gpu", &preset_of(&["power"], &[])).await.unwrap_err();
   assert!(refused.starts_with("403 forbidden"), "{refused}");
   assert!(other.remove_preset("default").await.unwrap_err().starts_with("403 forbidden"));
+}
+
+#[tokio::test]
+async fn a_run_s_mind_map_is_read_from_what_it_wrote_and_reached_as_the_run_is() {
+  let (ground, base, client) = served().await;
+  let store = &ground.app.store;
+  let nodes = preset_of(&["power", "noise"], &[]).map;
+  let open = |preset: Option<&str>| {
+    let id = store
+      .open_research_run(&NewResearchRun {
+        owner: None,
+        key: "search:thorough",
+        line: "search",
+        query: "Which card?",
+        asker: None,
+        asked_by: None,
+        options: None,
+        room_id: None,
+        provider: "registered",
+        model: "flash-next",
+        branches_allowed: 0,
+        tells: false,
+        preset,
+        nodes: preset.map(|_| &nodes),
+      })
+      .unwrap();
+    let subject = format!("user:{}", support::ACCOUNT);
+    ground.world.lock().unwrap().relate(&subject, "viewer", &format!("research/run:{id}"));
+    id
+  };
+  let unwritten = |refused: String| assert!(refused.starts_with("404 not-found"), "{refused}");
+
+  let run = open(Some("gpu"));
+  unwritten(client.research_map(run).await.unwrap_err());
+  let written = "TITLE: Card X\nSECTION: Power draw\nNODE: power\nLow.\n";
+  store.keep_research_written(run, written).unwrap();
+  let map = client.research_map(run).await.unwrap();
+  let nodes_read: Vec<(&str, &str, bool)> = map
+    .nodes
+    .iter()
+    .map(|node| (node.key.as_str(), node.name.as_str(), node.stands))
+    .collect();
+  assert_eq!(map.subject, "Card X");
+  assert_eq!(nodes_read, [("power", "Power draw", true), ("noise", "Name", false)]);
+
+  let bare = open(None);
+  store.keep_research_written(bare, written).unwrap();
+  unwritten(client.research_map(bare).await.unwrap_err());
+
+  let other = ResearchClient::new(&base).with_token("test-token").for_owner(Some(Owner::Account(12)));
+  unwritten(other.research_map(run).await.unwrap_err());
 }

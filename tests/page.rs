@@ -3,6 +3,7 @@
 //! referring to each narration attached by its name, and the line under its title saying where the research
 //! came from.
 
+use research_server::mindmap::{self, MindMap, Node};
 use research_server::page::{
   Figure, Side, Sound, attachment_address, compose, compose_with, opening, origin_line,
 };
@@ -589,4 +590,31 @@ fn a_figure_block_with_a_mark_off_its_picture_or_no_picture_to_draw_stays_code()
   }
   let web = page("```figure\n{\"image\": \"https://example.org/a.png\", \"marks\": []}\n```\n");
   assert!(web.contains("<img src=\"https://example.org/a.png\" alt=\"\">"), "{web}");
+}
+
+#[test]
+fn a_translated_side_s_map_is_labelled_with_the_headings_standing_where_the_english_ones_do() {
+  let node = |name: &str| Node {
+    key: name.to_owned(),
+    name: name.to_owned(),
+    parent: None,
+    marked: true,
+  };
+  let map = MindMap {
+    nodes: vec![node("Claims"), node("Purpose"), node("Gone")],
+    links: Vec::new(),
+  };
+  let diagram = mindmap::mermaid(&map, "Thing-7B");
+  let english =
+    format!("## Purpose\n\nIt serves.\n\n## Mind map\n\n```mermaid\n{diagram}\n```\n\n## Claims\n\nFast.");
+  let korean = format!(
+    "## Purpose (ko)\n\nIt serves.\n\n## Map\n\n```mermaid\n{diagram}\n```\n\n## Claims (ko)\n\nFast."
+  );
+
+  let drawn = mindmap::redrawn(&map, (&english, "Thing-7B"), (&korean, "Thing-7B (ko)"));
+  let renamed = MindMap {
+    nodes: vec![node("Claims (ko)"), node("Purpose (ko)"), node("Gone")],
+    links: Vec::new(),
+  };
+  assert_eq!(drawn, korean.replace(&diagram, &mindmap::mermaid(&renamed, "Thing-7B (ko)")));
 }

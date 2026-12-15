@@ -253,6 +253,12 @@ link, because those are what the runner, and nothing else, gives a run.
 - **The result writes the map in map lines** under a `SECTION:` line: `NODE: <key>` marks the section as a
   preset node, `UNDER: <section name>` hangs it under another, `LINK: <section name> :: <relation>` links it to
   another.
+- **The document draws the map** where a section is marked with `NODE:`: its map lines stand nowhere, a section
+  headed by the map's word holds the Mermaid diagram right after the answer, the subject in its middle, and
+  under each linking node's heading a line names what it links to.
+- **A deep dive's page draws the map on both sides:** the translation keeps the diagram as written, so the
+  Korean side's is drawn again with the Korean headings standing where the English ones do and the Korean
+  title; a link keeps its relation as the result wrote it.
 
 ## The node passes
 

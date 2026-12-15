@@ -1,11 +1,14 @@
 //! The mind map a research's result holds (`docs/runner.md`, 「The mind map」): each `SECTION:` block a node
 //! around the subject, placed and linked by its `NODE:`, `UNDER:` and `LINK:` lines; what a result still lacks
-//! of the nodes its run is held to; and the map as a Mermaid diagram.
+//! of the nodes its run is held to; the map of a run; and the map as a Mermaid diagram, on each side of a page.
 
-use bmo_research_client::{PresetMap, PresetNode};
+use std::collections::HashSet;
 
-use crate::document::{after, parts};
+use bmo_research_client::{PresetLink, PresetMap, PresetNode, ResearchRunMap, RunMapNode};
+
+use crate::document::{after, language_of, parts, section_heading};
 use crate::fill::{section_spans, studies};
+use crate::{reading, structure, words};
 
 /// The line marking a section as one of the preset's nodes, by its key.
 const NODE: &str = "NODE:";
@@ -131,6 +134,102 @@ pub fn read(result: &str) -> MindMap {
   map
 }
 
+/// Where a result's map lines stand: those within a `SECTION:` block, which are the ones `read` takes.
+pub fn map_lines(lines: &[&str]) -> HashSet<usize> {
+  section_spans(lines)
+    .into_iter()
+    .flat_map(|(_, from, to)| from + 1..to.min(lines.len()))
+    .filter(|at| [NODE, UNDER, LINK].iter().any(|word| after(lines[*at], word).is_some()))
+    .collect()
+}
+
+impl MindMap {
+  /// The links a node writes, each the name it links to with the relation in brackets; none where it writes
+  /// none.
+  pub fn links_of(&self, key: &str) -> Option<String> {
+    let said: Vec<String> = self
+      .links
+      .iter()
+      .filter(|link| link.from == key)
+      .filter_map(|link| {
+        let to = self.nodes.iter().find(|node| node.key == link.to)?;
+        Some(match link.label.is_empty() {
+          true => to.name.clone(),
+          false => format!("{} ({})", to.name, link.label),
+        })
+      })
+      .collect();
+    (!said.is_empty()).then(|| said.join(", "))
+  }
+}
+
+/// A run's map as its result holds it, against the nodes it was asked with: every section a node, then each of
+/// the run's nodes no section is marked as. None for study material, which carries no map.
+pub fn of_run(written: &str, required: &PresetMap, query: &str) -> Option<ResearchRunMap> {
+  if studies(written) {
+    return None;
+  }
+  let language = language_of(query);
+  let words = words::search_document(language);
+  let map = read(written);
+  let mut nodes: Vec<RunMapNode> = map
+    .nodes
+    .iter()
+    .map(|node| RunMapNode {
+      key: node.key.clone(),
+      name: section_heading(&node.name, words).to_owned(),
+      parent: node.parent.clone(),
+      required: node.marked && required.nodes.iter().any(|held| held.key == node.key),
+      stands: true,
+    })
+    .collect();
+  nodes.extend(missing(&map, required).into_iter().map(|node| RunMapNode {
+    key: node.key.clone(),
+    name: node_name(node, language).to_owned(),
+    parent: None,
+    required: true,
+    stands: false,
+  }));
+  let title = written.lines().find_map(|line| after(line, "TITLE:")).filter(|title| !title.is_empty());
+  Some(ResearchRunMap {
+    subject: title.unwrap_or(query.trim()).to_owned(),
+    nodes,
+    links: map
+      .links
+      .into_iter()
+      .map(|link| PresetLink {
+        from: link.from,
+        to: link.to,
+        label: link.label,
+      })
+      .collect(),
+  })
+}
+
+/// A translated side's body with the map's diagram drawn under its own headings: each node named by the
+/// heading of the side that stands where its English one does, the subject by the side's title. A node with no
+/// such heading keeps its name, and a body without the English diagram stands as it is.
+pub fn redrawn(map: &MindMap, (english, title): (&str, &str), (side, side_title): (&str, &str)) -> String {
+  let (headings, lines): (Vec<String>, Vec<String>) = reading::sections(english)
+    .into_iter()
+    .filter_map(|(text, from, _)| Some((text, english[from..].split_inclusive('\n').next()?.to_owned())))
+    .unzip();
+  let places = structure::counterparts(english, side, &lines);
+  let mut renamed = map.clone();
+  for node in &mut renamed.nodes {
+    let heading = reading::first_heading(&format!("## {}", node.name));
+    let said = headings
+      .iter()
+      .zip(&places)
+      .find(|(text, _)| Some(*text) == heading.as_ref())
+      .and_then(|(_, place)| reading::first_heading(place.as_deref()?));
+    if let Some(said) = said {
+      node.name = said;
+    }
+  }
+  side.replace(&mermaid(map, title), &mermaid(&renamed, side_title))
+}
+
 /// The nodes of `required`, a run's map, that do not stand: a node stands once a section is marked with its
 /// key.
 pub fn missing<'a>(map: &MindMap, required: &'a PresetMap) -> Vec<&'a PresetNode> {
@@ -193,22 +292,23 @@ pub fn node_name<'a>(node: &'a PresetNode, language: &str) -> &'a str {
   if language == "ko" { &node.ko } else { &node.en }
 }
 
-/// The map as a left-to-right Mermaid flowchart with the subject in the middle: the first half of the branches
-/// under it stand to its right and the rest to its left, tree edges solid and links dotted.
+/// The map as a top-down Mermaid flowchart with the subject in the middle: the first half of the branches under
+/// it stand below it and the rest above, tree edges solid and links dotted. A link takes a rank of its own,
+/// which a page scrolls down to and would have to shrink to fit across.
 pub fn mermaid(map: &MindMap, title: &str) -> String {
   let at = |key: &str| map.nodes.iter().position(|node| node.key == key);
   let above = |node: usize| map.nodes[node].parent.as_deref().and_then(at);
   let tops: Vec<usize> = (0..map.nodes.len()).filter(|node| above(*node).is_none()).collect();
-  let right = &tops[..tops.len().div_ceil(2)];
+  let below = &tops[..tops.len().div_ceil(2)];
 
-  let mut lines = vec!["flowchart LR".to_owned(), format!("  subject([\"{}\"])", escaped(title))];
+  let mut lines = vec!["flowchart TD".to_owned(), format!("  subject([\"{}\"])", escaped(title))];
   for (n, node) in map.nodes.iter().enumerate() {
     lines.push(format!("  n{n}[\"{}\"]", escaped(&node.name)));
   }
   for n in 0..map.nodes.len() {
     let parent = above(n).map_or_else(|| "subject".to_owned(), |p| format!("n{p}"));
     let top = std::iter::successors(Some(n), |node| above(*node)).take(map.nodes.len()).last();
-    lines.push(match top.is_some_and(|top| right.contains(&top)) {
+    lines.push(match top.is_some_and(|top| below.contains(&top)) {
       true => format!("  {parent} --- n{n}"),
       false => format!("  n{n} --- {parent}"),
     });

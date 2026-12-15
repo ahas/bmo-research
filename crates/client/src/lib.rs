@@ -1024,6 +1024,31 @@ pub struct PresetPut {
   pub map: PresetMap,
 }
 
+/// A research run's mind map as its result holds it now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ResearchRunMap {
+  /// what the run is about, the middle of the map
+  pub subject: String,
+  pub nodes: Vec<RunMapNode>,
+  pub links: Vec<PresetLink>,
+}
+
+/// One node of a research run's mind map.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RunMapNode {
+  /// the preset node's key, else the section's name
+  pub key: String,
+  pub name: String,
+  /// the key of the node it hangs under; none under the subject
+  pub parent: Option<String>,
+  /// whether the run was asked with it
+  pub required: bool,
+  /// whether the result holds its section
+  pub stands: bool,
+}
+
 /// The unit's client, calling the routes `docs/api.md` states.
 #[derive(Debug, Clone)]
 pub struct ResearchClient {
@@ -1260,6 +1285,10 @@ impl ResearchClient {
 
   pub async fn research_run(&self, id: i64) -> Result<ResearchRunView, String> {
     self.call(self.req(reqwest::Method::GET, &format!("/research-runs/{id}"))).await
+  }
+
+  pub async fn research_map(&self, id: i64) -> Result<ResearchRunMap, String> {
+    self.call(self.req(reqwest::Method::GET, &format!("/research-runs/{id}/map"))).await
   }
 
   pub async fn research_log(&self, id: i64) -> Result<ResearchLog, String> {
