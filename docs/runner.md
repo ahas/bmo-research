@@ -260,14 +260,15 @@ link, because those are what the runner, and nothing else, gives a run.
   node, named `research-<run>-node-<n>`, asked the pass question (`prompts/runner.toml`, `[nodes]`) with the
   node and what it holds, then the task and the result as a round's prompt is made. Its answer is the whole
   result again, kept as what the run wrote.
-- **The order** is the run's own nodes as the preset orders them, then the nodes the passes added to the
-  result, each once, up to the key's count in `most` of `[nodes]`; a key that names none takes no pass.
+- **The order** is the nodes the passes of the runs before added and left undug, then the run's own nodes as
+  the preset orders them, then the nodes this run's passes added to the result, each once, up to the key's
+  count in `most` of `[nodes]`; a key that names none takes no pass.
 - **All passes share one session,** started as the run's seat with a page budget of `pages` of `[nodes]`,
   opening no branch and holding the rulebook reader.
 - **A pass that does not answer, or whose answer carries no section where the result had some,** leaves the
   result standing and ends the passes.
-- **Each answered pass is kept as `node:<key>`** among what the run answered (`docs/store.md`,
-  `research_runs`).
+- **Each answered pass is kept as `node:<key>`** among what the run answered, and each node it added as
+  `added:<key>` (`docs/store.md`, `research_runs`).
 - **Study material (`KIND: learning`) carries no map:** it takes no pass and lacks no node.
 
 ## The rounds
@@ -546,7 +547,10 @@ of it once the sound is attached, or without it where the sound does not come so
   takes that result as its first answer instead of asking the first turn, so nothing a run wrote is
   researched again because a later step of it failed or was cut (`docs/design.md`, 「Nothing is given up」).
 - **A node pass the runs before it answered is not taken again,** and their passes count toward the key's
-  `most`; where any round was answered, no pass is taken.
+  `most`. The nodes their passes added and never dug into are dug first; where any round was answered, those
+  alone are.
+- **A section the runner wrote for a node not established is taken out** of the result it continues from, so
+  the node is asked for again.
 - **The rounds go on after the last one the runs before it answered,** in turn; that round and those before
   it are not asked again, and a round that went out without answering is asked again. Where `final`
   answered, no round is asked; where none answered, every round is. The runs before it are the run it
@@ -661,6 +665,10 @@ daemon finishes, held first to the shape the deep dive asked for.
 - **A node of the run's map still standing in no section is a finding of the runner's the same way,** worded by
   `[review]` `node_missing` and `node_missing_why`, and holds the document back no further once the sends are
   spent.
+- **A node the document to be filed still lacks stands in it all the same,** as a section the runner writes at
+  the body's end, before the narration: marked as its node, its name ending in the mark for not established,
+  saying what was looked for (what the node holds, translated for a Korean document) and why it stands empty,
+  in the words of `prompts/search/document.toml`. So the map and the document keep every node of the run.
 - **Each finding sends the whole document back,** to a session of the run's own standing — its instructions, its
   record whole and every capability it was given — asked with the rewrite question (`prompts/runner.toml`,
   `[review]`) with the findings set in, the task and the document, and named `research-<run>-rewrite-<n>`. That

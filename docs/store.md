@@ -284,7 +284,7 @@ The runner's ledger (`docs/runner.md`): one row per research run.
 | `turns` | The names of the agency turns it went out under, a JSON list |
 | `written` | The result its writer's turns last wrote — a first answer, a round, a whole document, a rewrite or a narration, and a fill's answer only where the fill's answer became the result. A turn that judges what was written, a scope marker or a review, and a fill whose answer was not accepted, stand in `turns` and never here. Kept for a cut run's room and for a run that continues from it |
 | `continues` | The run whose result it continues from (`docs/runner.md`, 「A run that continues」), or null |
-| `answered` | The rounds that answered, and each node pass that did as `node:<key>`, in the order they were asked, a JSON list |
+| `answered` | The rounds that answered, each node pass that did as `node:<key>` and each node a pass added as `added:<key>`, in the order they were asked, a JSON list |
 | `check_asks` | How many times its page's check has been asked, which numbers that ask's turn (`docs/runner.md`, 「The page check」) |
 | `document_id`, `title`, `description`, `link` | The document it filed, its head, and its share link |
 | `preset`, `nodes` | The preset its mind map is made from and that preset's nodes and links as it was asked, a JSON object; both null for a run with no map |

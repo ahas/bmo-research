@@ -14,6 +14,7 @@ use std::time::Duration;
 use bmo_research_client::*;
 use reqwest::StatusCode;
 use research_server::document::draw;
+use research_server::mindmap;
 use research_server::runner::{Filing, PageAsk, finish_told, launch, node_order, written};
 use research_server::store::{NewResearchRun, now_ms};
 use research_server::words;
@@ -1760,13 +1761,16 @@ const USUAL: [&str; 6] =
   ["maker-claims", "maker-figures", "verification", "community", "capabilities", "purpose"];
 
 #[test]
-fn the_passes_take_the_run_s_nodes_then_the_added_ones_each_once_up_to_the_most() {
+fn the_passes_take_what_was_left_then_the_run_s_nodes_then_the_added_ones_each_once_up_to_the_most() {
   let required = keys(&["a", "b", "c"]);
   let added = keys(&["b", "x", "y", "x"]);
-  assert_eq!(node_order(&required, &added, &[], 14), keys(&["a", "b", "c", "x", "y"]));
-  assert_eq!(node_order(&required, &added, &keys(&["a", "x"]), 14), keys(&["b", "c", "y"]));
-  assert_eq!(node_order(&required, &added, &keys(&["a", "x"]), 3), keys(&["b"]));
-  assert!(node_order(&required, &added, &[], 0).is_empty());
+  let order =
+    |left: &[&str], dug: &[&str], most| node_order(&keys(left), &required, &added, &keys(dug), most);
+  assert_eq!(order(&[], &[], 14), keys(&["a", "b", "c", "x", "y"]));
+  assert_eq!(order(&[], &["a", "x"], 14), keys(&["b", "c", "y"]));
+  assert_eq!(order(&[], &["a", "x"], 3), keys(&["b"]));
+  assert_eq!(order(&["z", "x"], &["a", "x"], 4), keys(&["z", "b"]));
+  assert!(order(&["z"], &[], 0).is_empty());
 }
 
 #[tokio::test]
@@ -1791,14 +1795,21 @@ async fn a_deep_run_digs_into_each_node_and_is_asked_to_fill_the_ones_left_out()
   assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
 
   let row = ground.app.store.research_run(asked.run_id).unwrap();
-  let passes: Vec<&str> = row.answered.iter().filter_map(|name| name.strip_prefix("node:")).collect();
+  let kept: Vec<&str> = row.answered.iter().map(String::as_str).take(8).collect();
   assert_eq!(
-    passes,
-    [&USUAL[..], &["Price"]].concat(),
-    "the run's nodes, then the added one, up to seven"
+    kept,
+    [
+      "node:maker-claims",
+      "added:Price",
+      "node:maker-figures",
+      "node:verification",
+      "node:community",
+      "node:capabilities",
+      "node:purpose",
+      "node:Price",
+    ],
+    "the run's nodes, then the added one, up to seven, before the rounds"
   );
-  assert_eq!(row.answered[..passes.len()].len(), 7);
-  assert!(row.answered[7..].iter().all(|name| !name.starts_with("node:")), "the rounds come after");
 
   let asked_of = |n: usize| {
     ground.turns_named(&format!("research-1-node-{n}"))[0]["prompt"]
@@ -1868,6 +1879,59 @@ async fn a_node_still_missing_is_sent_back_and_holds_nothing_back_once_the_sends
       && line.text.contains("holds the document back no further: purpose (\"What it is for\").")),
     "{log:?}"
   );
+
+  let words = words::search_document("en");
+  let map = &words::seed_preset().map;
+  let purpose = &map.nodes[6];
+  let body = ground.run_documents()[0]["body"].as_str().unwrap().to_owned();
+  let marked = format!("{} ({})", purpose.en, words.not_established);
+  for part in [
+    format!("## {marked}"),
+    format!("- {}: {}", words.looked_for, purpose.holds),
+    format!("- {}: The document was sent back {sends} times", words.empty_why),
+  ] {
+    assert!(body.contains(&part), "{part}: {body}");
+  }
+  assert!(
+    body.find(&marked).unwrap() < body.find(&format!("## {}", words.unconfirmed)).unwrap(),
+    "{body}"
+  );
+  let written = ground.app.store.research_run(1).unwrap().written.unwrap();
+  let read = mindmap::read(&written);
+  let node = read.nodes.iter().find(|node| node.key == "purpose").unwrap();
+  assert_eq!((node.name.as_str(), node.marked), (marked.as_str(), true));
+  assert!(mindmap::lacking(&written, map).iter().all(|node| node.key == "measurement"));
+}
+
+#[tokio::test]
+async fn a_korean_document_keeps_a_node_nothing_was_established_on_in_its_language() {
+  let (ground, _base, client) = served().await;
+  let short = mapped_result(&USUAL[..5], &[]);
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.raw.insert(1, short.clone());
+    world.rewrite = Some(short);
+  }
+  let map = &words::seed_preset().map;
+  let asked = client
+    .ask_research(&ResearchRunAsk {
+      key: "search:basic".into(),
+      query: format!("{} Thing-7B?", map.nodes[0].ko),
+      preset: Some("default".into()),
+      ..basic_ask()
+    })
+    .await
+    .unwrap();
+  closed(&ground, asked.run_id).await;
+
+  let words = words::search_document("ko");
+  let body = ground.run_documents()[0]["body"].as_str().unwrap().to_owned();
+  for part in [
+    format!("## {} ({})", map.nodes[6].ko, words.not_established),
+    format!("- {}: {}", words.looked_for, support::translated(&map.nodes[6].holds).trim()),
+  ] {
+    assert!(body.contains(&part), "{part}: {body}");
+  }
 }
 
 #[tokio::test]
@@ -1893,12 +1957,13 @@ async fn study_material_is_neither_dug_into_nor_held_to_nodes() {
 }
 
 #[tokio::test]
-async fn a_continuing_run_digs_the_nodes_the_runs_before_it_left_and_none_once_a_round_answered() {
+async fn a_continuing_run_digs_the_nodes_the_runs_before_it_left_and_the_added_ones_first() {
   let (ground, _base, _client) = served().await;
   let store = &ground.app.store;
   let mut map = words::seed_preset().map.clone();
   map.nodes.retain(|node| !node.optional);
-  let earlier = |answered: &[&str]| {
+  let written = mapped_result(&USUAL, &["Price"]);
+  let earlier = |answered: &[&str], written: &str| {
     let run = store
       .open_research_run(&NewResearchRun {
         key: "search:thorough",
@@ -1917,43 +1982,78 @@ async fn a_continuing_run_digs_the_nodes_the_runs_before_it_left_and_none_once_a
         nodes: Some(&map),
       })
       .unwrap();
-    store.keep_research_written(run, &mapped_result(&USUAL, &[])).unwrap();
+    store.keep_research_written(run, written).unwrap();
     for name in answered {
       store.keep_round_answered(run, name).unwrap();
     }
     store.close_research_run(run, "failed", None, None).unwrap();
     run
   };
-  let cases: [(&[&str], usize); 2] =
-    [(&["node:maker-claims", "node:maker-figures"], 4), (&["node:maker-claims", "what"], 0)];
+  let dug_out: Vec<String> = USUAL.iter().chain(&["Other"]).map(|key| format!("node:{key}")).collect();
+  let mut spent: Vec<&str> = dug_out.iter().map(String::as_str).collect();
+  spent.push("added:Price");
+  let cases: [(&[&str], &[&str]); 5] = [
+    (
+      &["node:maker-claims", "node:maker-figures"],
+      &["verification", "community", "capabilities", "purpose"],
+    ),
+    (
+      &["node:maker-claims", "added:Price", "added:Gone", "node:maker-figures"],
+      &["Price", "verification", "community", "capabilities", "purpose"],
+    ),
+    (&["node:maker-claims", "what"], &[]),
+    (&["node:maker-claims", "added:Price", "what"], &["Price"]),
+    (&spent, &[]),
+  ];
   for (answered, passes) in cases {
-    let from = earlier(answered);
-    ground.world.lock().unwrap().raw.insert(from + 1, mapped_result(&USUAL, &[]));
-    let ask = ResearchRunAsk {
-      key: "search:thorough".into(),
-      query: "What is it?".into(),
-      ..ResearchRunAsk::default()
-    };
-    let page = PageAsk {
-      category: "manual".into(),
-      continues: Some(from),
-      ..PageAsk::default()
-    };
-    let asked = launch(ground.app.clone(), ask, Filing::Page(page), None).await.ok().unwrap();
-    closed(&ground, asked.run_id).await;
+    let from = earlier(answered, &written);
+    ground.world.lock().unwrap().raw.insert(from + 1, written.clone());
+    let run = continue_from(&ground, from).await;
 
-    let turn = |n: usize| ground.turns_named(&format!("research-{}-node-{n}", asked.run_id));
-    let dug = (1..=7).filter(|n| !turn(*n).is_empty()).count();
-    assert_eq!(dug, passes, "{answered:?}");
-    if passes > 0 {
-      assert!(
-        turn(1)[0]["prompt"]
-          .as_str()
-          .unwrap()
-          .contains("Dig into one node of the map now: verification")
-      );
+    let prompts: Vec<String> = (1..=7)
+      .flat_map(|n| ground.turns_named(&format!("research-{run}-node-{n}")))
+      .map(|turn| turn["prompt"].as_str().unwrap().to_owned())
+      .collect();
+    assert_eq!(prompts.len(), passes.len(), "{answered:?}");
+    for (prompt, node) in prompts.iter().zip(passes) {
+      let named = match map.nodes.iter().find(|held| held.key == *node) {
+        Some(held) => format!("{node} ({:?})", held.en),
+        None => format!("{node:?}"),
+      };
+      let asked = format!("Dig into one node of the map now: {named}.");
+      assert!(prompt.contains(&asked), "{answered:?}: {prompt}");
     }
   }
+
+  let mark = format!(" ({})", words::search_document("en").not_established);
+  let stubbed = mapped_result(&USUAL[..5], &[]).replace(
+    "UNCONFIRMED:",
+    &format!("SECTION: What it is for{mark}\nNODE: purpose\nNothing.\n\nUNCONFIRMED:"),
+  );
+  let from = earlier(&["what", "sources", "facts", "coverage", "establish", "final"], &stubbed);
+  ground.world.lock().unwrap().raw.insert(from + 1, written.clone());
+  let run = continue_from(&ground, from).await;
+  let fill = ground.turns_named(&format!("research-{run}-fill-1"));
+  let asked = fill[0]["prompt"].as_str().unwrap();
+  assert!(asked.contains("no section stands for the node purpose"), "{asked}");
+  assert!(!asked.contains(&mark), "{asked}");
+}
+
+/// A deep dive's run of the question continuing from run `from`, once it has closed.
+async fn continue_from(ground: &support::Ground, from: i64) -> i64 {
+  let ask = ResearchRunAsk {
+    key: "search:thorough".into(),
+    query: "What is it?".into(),
+    ..ResearchRunAsk::default()
+  };
+  let page = PageAsk {
+    category: "manual".into(),
+    continues: Some(from),
+    ..PageAsk::default()
+  };
+  let asked = launch(ground.app.clone(), ask, Filing::Page(page), None).await.ok().unwrap();
+  closed(ground, asked.run_id).await;
+  asked.run_id
 }
 
 fn basic_ask() -> ResearchRunAsk {

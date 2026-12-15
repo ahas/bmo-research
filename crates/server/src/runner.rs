@@ -27,6 +27,7 @@ use crate::references::{self, ReferenceAsk};
 use crate::review;
 use crate::store::{DEFAULT_PRESET, NewResearchRun, Refusal, ResearchRunRow, RunDocument, Store, now_ms};
 use crate::tool_host::ToolHost;
+use crate::translation;
 use crate::words::{self, FINAL, Rounds, fill};
 
 /// The research keys, in the order the settings answer them.
@@ -924,6 +925,8 @@ struct Continued {
   mapped: Option<Mapped>,
   /// The nodes the runs before already dug into by a pass that answered.
   dug: Vec<String>,
+  /// The nodes their passes added to the result, dug or not.
+  added: Vec<String>,
 }
 
 /// The index of the first of `rounds` the chain ending in `run` has left to ask: the one after the last any
@@ -946,31 +949,60 @@ pub fn rounds_left(app: &App, run: i64, rounds: &[String]) -> Result<usize, Stri
   Ok(0)
 }
 
-/// What a node pass is kept as among what a run answered, before its node's key.
+/// What a node pass is kept as among what a run answered, before its node's key, and what a node a pass added
+/// is kept as.
 const PASS_OF: &str = "node:";
+const ADDED: &str = "added:";
 
-/// The nodes the chain ending in `run` has dug into by a pass that answered.
-pub fn nodes_dug(app: &App, run: i64) -> Result<Vec<String>, String> {
+/// What the chain's node passes did: the nodes they dug into and the nodes they added, each in turn from the
+/// first run's.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Passes {
+  pub dug: Vec<String>,
+  pub added: Vec<String>,
+}
+
+/// The node passes of the chain ending in `run`.
+pub fn passes_of(app: &App, run: i64) -> Result<Passes, String> {
   let mut at = Some(run);
   let mut seen = Vec::new();
-  let mut dug = Vec::new();
+  let mut chain = Vec::new();
   while let Some(id) = at.filter(|id| !seen.contains(id)) {
     seen.push(id);
     let row = app
       .store
       .research_run(id)
       .map_err(|why| format!("research run {id}, in the chain of run {run}, was not read: {why:?}"))?;
-    dug.extend(row.answered.iter().filter_map(|name| name.strip_prefix(PASS_OF)).map(str::to_owned));
     at = row.continues;
+    chain.push(row.answered);
   }
-  Ok(dug)
+  let kept = |kind: &str| {
+    chain
+      .iter()
+      .rev()
+      .flatten()
+      .filter_map(|name| name.strip_prefix(kind))
+      .map(str::to_owned)
+      .collect()
+  };
+  Ok(Passes {
+    dug: kept(PASS_OF),
+    added: kept(ADDED),
+  })
 }
 
-/// The nodes still to be dug into, in turn (`docs/runner.md`, 「The node passes」): the run's own as its preset
-/// orders them, then those the passes added, each once, `most` passes in all with those already `dug`.
-pub fn node_order(required: &[String], added: &[String], dug: &[String], most: usize) -> Vec<String> {
+/// The nodes still to be dug into, in turn (`docs/runner.md`, 「The node passes」): those `left` by the passes of
+/// the runs before, the run's own as its preset orders them, then those its passes added, each once, `most`
+/// passes in all with those already `dug`.
+pub fn node_order(
+  left: &[String],
+  required: &[String],
+  added: &[String],
+  dug: &[String],
+  most: usize,
+) -> Vec<String> {
   let mut order: Vec<String> = Vec::new();
-  for key in required.iter().chain(added) {
+  for key in left.iter().chain(required).chain(added) {
     if !dug.contains(key) && !order.contains(key) {
       order.push(key.clone());
     }
@@ -998,13 +1030,22 @@ fn continued(app: &App, ask: &ResearchRunAsk, filing: &Filing) -> Result<Option<
     return Ok(None);
   }
   let rounds = words::runner().rounds.get(&ask.key).map(|p| p.rounds.as_slice()).unwrap_or_default();
+  let passes = passes_of(app, row.id)?;
+  // What the runner wrote for a node nothing was established on is taken out, so this run tries it again.
+  let marks = ["ko", "en"].map(unestablished);
   Ok(Some(Continued {
     from: row.id,
-    written,
+    written: mindmap::without_nodes(&written, &marks),
     round: rounds_left(app, row.id, rounds)?,
     mapped: row.preset.zip(row.nodes).map(|(preset, map)| Mapped { preset, map }),
-    dug: nodes_dug(app, row.id)?,
+    dug: passes.dug,
+    added: passes.added,
   }))
+}
+
+/// What the name of a section ends in where the runner wrote it for a node nothing was established on.
+fn unestablished(language: &str) -> String {
+  format!(" ({})", words::search_document(language).not_established)
 }
 
 /// A run under way: what it was composed of and what it holds.
@@ -1690,7 +1731,61 @@ async fn finished(
   if going.reference.is_some() {
     return Ok(document);
   }
+  let document = nodes_kept(app, going, document).await;
   Ok(narrated(app, going, sitting, &writer.bounded(), document).await)
+}
+
+/// The document with each node of the run's map it still lacks, after every ask for it, standing as a section
+/// of its own marked as not established, saying what was looked for and why it stands empty, and kept as what
+/// the run wrote (`docs/runner.md`, 「The review」).
+async fn nodes_kept(app: &App, going: &Going, document: String) -> String {
+  let lacking = going.lacking(&document);
+  if lacking.is_empty() {
+    return document;
+  }
+  let run = going.run;
+  let language = document::language_of(&going.ask.query);
+  let words = words::search_document(language);
+  let sends = words::runner().review.sends.to_string();
+  let subject = head_line(&document, "TITLE:").unwrap_or_default();
+  let mut sections = Vec::new();
+  let mut named = Vec::new();
+  for node in lacking {
+    let name = mindmap::node_name(node, language);
+    let mut holds = node.holds.clone();
+    if language == "ko" && !document::has_hangul(&holds) {
+      match translation::section(app, subject, &holds).await {
+        Ok(korean) => holds = korean,
+        Err(why) => note(
+          app,
+          run,
+          "node",
+          &format!("What the node {} holds was not translated, so it stands as written: {why}", node.key),
+        ),
+      }
+    }
+    sections.push(format!(
+      "SECTION: {name}{}\nNODE: {}\n- {}: {holds}\n- {}: {}\nPICTURES: none :: {}\n",
+      unestablished(language),
+      node.key,
+      words.looked_for,
+      words.empty_why,
+      fill(&words.empty_reason, &[("sends", &sends)]),
+      words.empty_picture,
+    ));
+    named.push(mindmap::node_label(&node.key, name));
+  }
+  let kept = mindmap::with_sections(&document, &sections.join("\n"));
+  if let Err(why) = app.store.keep_research_written(run, &kept) {
+    eprintln!("bmo-research: research {run}'s marked result was not kept: {why}");
+  }
+  note(
+    app,
+    run,
+    "node",
+    &format!("These nodes stand in the document marked as not established: {}.", named.join(", ")),
+  );
+  kept
 }
 
 /// The floor an advisory's run is judged older than before its research begins, where its scope turn answers
@@ -1819,6 +1914,7 @@ async fn first_answer(app: &App, going: &Going, sitting: &mut Sitting) -> Result
 
 /// The node passes (`docs/runner.md`, 「The node passes」): each node of the run's map dug into by a turn of its
 /// own before the rounds, all in one session with the passes' page budget, every answer the whole result again.
+/// A continuing run digs what the passes before added and left first, and once a round was answered only that.
 /// A pass that does not answer, or whose answer lost every section, leaves the result standing and ends them.
 /// Answers the result.
 async fn node_passes(
@@ -1831,27 +1927,32 @@ async fn node_passes(
   let Some(held) = &going.mapped else {
     return first;
   };
-  if going.continued.as_ref().is_some_and(|earlier| earlier.round > 0) || crate::fill::studies(&first) {
+  if crate::fill::studies(&first) {
     return first;
   }
   let run = going.run;
   let words = &words::runner().nodes;
   let most = words.most.get(&going.ask.key).copied().unwrap_or(0);
-  let required: Vec<String> = held.map.nodes.iter().map(|node| node.key.clone()).collect();
-  let stood: Vec<String> = mindmap::read(&first).nodes.into_iter().map(|node| node.key).collect();
-  let mut dug = going.continued.as_ref().map(|earlier| earlier.dug.clone()).unwrap_or_default();
+  let preset: Vec<String> = held.map.nodes.iter().map(|node| node.key.clone()).collect();
+  let keys = |result: &str| -> Vec<String> {
+    mindmap::read(result).nodes.into_iter().map(|node| node.key).collect()
+  };
+  let stood = keys(&first);
+  let earlier = going.continued.as_ref();
+  let rounded = earlier.is_some_and(|earlier| earlier.round > 0);
+  let mut dug = earlier.map(|earlier| earlier.dug.clone()).unwrap_or_default();
+  let mut left = earlier.map(|earlier| earlier.added.clone()).unwrap_or_default();
+  left.retain(|key| stood.contains(key));
   let digging = writer.bounded().paged(words.pages);
   let language = document::language_of(&going.ask.query);
   let mut last = first;
   for pass in 1.. {
-    let map = mindmap::read(&last);
-    let added: Vec<String> = map
-      .nodes
-      .iter()
-      .map(|node| node.key.clone())
-      .filter(|key| !stood.contains(key))
-      .collect();
-    let Some(key) = node_order(&required, &added, &dug, most).into_iter().next() else {
+    let standing = keys(&last);
+    let (required, added) = match rounded {
+      true => (Vec::new(), Vec::new()),
+      false => (preset.clone(), standing.iter().filter(|key| !stood.contains(key)).cloned().collect()),
+    };
+    let Some(key) = node_order(&left, &required, &added, &dug, most).into_iter().next() else {
       break;
     };
     if let Err(why) =
@@ -1877,7 +1978,8 @@ async fn node_passes(
         break;
       }
     };
-    if !map.nodes.is_empty() && mindmap::read(&answer).nodes.is_empty() {
+    let answered = keys(&answer);
+    if !standing.is_empty() && answered.is_empty() {
       note(
         app,
         run,
@@ -1891,6 +1993,9 @@ async fn node_passes(
       eprintln!("bmo-research: research {run}'s dug result was not kept: {why}");
     }
     let _ = app.store.keep_round_answered(run, &format!("{PASS_OF}{key}"));
+    for new in answered.iter().filter(|new| !standing.contains(new) && !preset.contains(new)) {
+      let _ = app.store.keep_round_answered(run, &format!("{ADDED}{new}"));
+    }
     note(app, run, "node", &format!("The pass over {node} answered."));
     dug.push(key);
   }

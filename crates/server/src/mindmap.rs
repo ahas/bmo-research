@@ -16,6 +16,9 @@ const UNDER: &str = "UNDER:";
 /// The line linking a section to another, by that one's name and the relation.
 const LINK: &str = "LINK:";
 
+/// The lines that open what follows a result's body.
+const CLOSING: [&str; 2] = ["UNCONFIRMED:", "LISTEN:"];
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MindMap {
   pub nodes: Vec<Node>,
@@ -144,6 +147,40 @@ pub fn lacking<'a>(result: &str, required: &'a PresetMap) -> Vec<&'a PresetNode>
     true => Vec::new(),
     false => missing(&read(result), required),
   }
+}
+
+/// The result with `sections` at the end of its body, before the unconfirmed part and the narration.
+pub fn with_sections(result: &str, sections: &str) -> String {
+  let lines: Vec<&str> = result.trim_end().lines().collect();
+  let at = lines
+    .iter()
+    .position(|line| CLOSING.iter().any(|closing| line.trim().starts_with(closing)))
+    .unwrap_or(lines.len());
+  let (body, closing) = lines.split_at(at);
+  format!("{}\n\n{}\n\n{}", body.join("\n").trim_end(), sections.trim_end(), closing.join("\n"))
+    .trim_end()
+    .to_owned()
+    + "\n"
+}
+
+/// The result less each node's section whose name ends with one of `marks`.
+pub fn without_nodes(result: &str, marks: &[String]) -> String {
+  let lines: Vec<&str> = result.lines().collect();
+  let dropped: Vec<(usize, usize)> = section_spans(&lines)
+    .into_iter()
+    .map(|(name, from, to)| (name, from, to.min(lines.len())))
+    .filter(|(name, from, to)| {
+      marks.iter().any(|mark| name.ends_with(mark))
+        && lines[*from..*to].iter().any(|line| after(line, NODE).is_some())
+    })
+    .map(|(_, from, to)| (from, to))
+    .collect();
+  lines
+    .iter()
+    .enumerate()
+    .filter(|(at, _)| !dropped.iter().any(|(from, to)| (*from..*to).contains(at)))
+    .map(|(_, line)| format!("{line}\n"))
+    .collect()
 }
 
 /// A node as a run's log and its writer are told of it: its key and its name.

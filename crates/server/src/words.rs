@@ -473,6 +473,14 @@ pub struct SearchDocumentWords {
   pub pictures: String,
   /// The word a `PICTURES: none` line's state is written as.
   pub pictures_none: String,
+  /// What a section the runner writes for a node of the map nothing was established on is marked with and
+  /// says: the mark its name ends in, the labels of what was looked for and of why it stands empty, that
+  /// reason with `{sends}` set to the rewrites that asked for it, and why it shows no picture.
+  pub not_established: String,
+  pub looked_for: String,
+  pub empty_why: String,
+  pub empty_reason: String,
+  pub empty_picture: String,
 }
 
 /// The words a run's document is written in, by language (`ko` or `en`, the two `document::language_of` gives).
