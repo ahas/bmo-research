@@ -1618,6 +1618,107 @@ async fn a_session_with_no_demand_of_its_own_names_the_pool_to_agency() {
   assert!(started[0].get("cardRank").is_none(), "no rank is named while the setting names none");
 }
 
+/// The keys of the nodes a run is held to, as its row keeps them, and the preset they came from.
+fn held_nodes(ground: &support::Ground, run: i64) -> (Option<String>, Vec<String>) {
+  let row = ground.app.store.research_run(run).unwrap();
+  let keys = row
+    .nodes
+    .map(|map| map.nodes.into_iter().map(|node| node.key).collect())
+    .unwrap_or_default();
+  (row.preset, keys)
+}
+
+#[tokio::test]
+async fn a_run_carries_the_map_of_its_depth_and_its_ask() {
+  let (ground, _base, client) = served().await;
+  let seeded: Vec<String> = words::seed_preset().map.nodes.iter().map(|node| node.key.clone()).collect();
+  let usual: Vec<String> = seeded.iter().filter(|key| *key != "measurement").cloned().collect();
+  let (usual, all): (&[String], &[String]) = (&usual, &seeded);
+  let none: &[&str] = &[];
+  let cases = [
+    ("search:thorough", None, none, Some(usual)),
+    ("search:exhaustive", None, none, Some(usual)),
+    ("search:basic", None, none, None),
+    ("search:basic", Some("default"), none, Some(usual)),
+    ("search:thorough", None, &["measurement"], Some(all)),
+  ];
+  for (key, preset, include, nodes) in cases {
+    let asked = client
+      .ask_research(&ResearchRunAsk {
+        key: key.into(),
+        preset: preset.map(str::to_owned),
+        include: include.iter().map(|key| (*key).to_owned()).collect(),
+        ..basic_ask()
+      })
+      .await
+      .unwrap();
+    closed(&ground, asked.run_id).await;
+    let (held, keys) = held_nodes(&ground, asked.run_id);
+    assert_eq!(held.as_deref(), nodes.map(|_| "default"), "{key} {preset:?}");
+    assert_eq!(keys, nodes.unwrap_or_default(), "{key} {preset:?} {include:?}");
+    let turn = &ground.turns_named(&format!("research-{}", asked.run_id))[0];
+    let prompt = turn["prompt"].as_str().unwrap();
+    for node in &seeded {
+      assert_eq!(prompt.contains(&format!("- {node} :: ")), keys.contains(node), "{key}: {node}");
+    }
+  }
+}
+
+#[tokio::test]
+async fn an_ask_its_map_cannot_stand_on_is_refused_before_a_run_is_opened() {
+  let (ground, base, _client) = served().await;
+  for (body, why) in [
+    (json!({"key": "references", "query": "Q", "preset": "default"}), "carries no map"),
+    (json!({"key": "references", "query": "Q", "include": ["measurement"]}), "carries no map"),
+    (
+      json!({"key": "search:thorough", "query": "Q", "preset": "nowhere"}),
+      "no preset nowhere",
+    ),
+    (
+      json!({"key": "search:thorough", "query": "Q", "include": ["purpose"]}),
+      "no optional node",
+    ),
+    (
+      json!({"key": "search:thorough", "query": "Q", "include": ["nothing"]}),
+      "no optional node",
+    ),
+    (json!({"key": "search:basic", "query": "Q", "include": ["measurement"]}), "no map"),
+  ] {
+    let (status, said) = raw(&base, reqwest::Method::POST, "/research-runs", body.clone()).await;
+    assert_eq!(
+      (status, said["code"].as_str()),
+      (StatusCode::BAD_REQUEST, Some("bad-request")),
+      "{body}"
+    );
+    assert!(said["error"].as_str().unwrap().contains(why), "{body}: {said}");
+  }
+  assert!(ground.app.store.research_run(1).is_err(), "no run was opened");
+}
+
+#[test]
+fn a_mapped_request_names_each_node_and_link_in_the_language_of_the_question() {
+  let map = &words::seed_preset().map;
+  let kept = research_server::config::ResearchDefaults::default().keys["search:thorough"];
+  let (claims, figures) = (&map.nodes[0], &map.nodes[1]);
+  let korean = format!("{} Thing-7B?", claims.ko);
+  for (query, from, to) in [
+    ("Which is fastest?", &figures.en, &claims.en),
+    (korean.as_str(), &figures.ko, &claims.ko),
+  ] {
+    let ask = ResearchRunAsk {
+      query: query.into(),
+      ..basic_ask()
+    };
+    let asked = research_server::runner::request(&ask, "The question.", kept, Some(map));
+    assert!(asked.contains(&format!("- maker-claims :: {to} :: {}", claims.holds)), "{asked}");
+    assert!(asked.contains(&format!("- {from} -> {to} :: {}", map.links[0].label)), "{asked}");
+
+    let plain = research_server::runner::request(&ask, "The question.", kept, None);
+    assert!(asked.starts_with(plain.split("Asked at").next().unwrap()), "{plain}");
+    assert!(!plain.contains(&claims.holds) && !plain.contains('{'), "{plain}");
+  }
+}
+
 fn basic_ask() -> ResearchRunAsk {
   ResearchRunAsk {
     key: "search:basic".into(),

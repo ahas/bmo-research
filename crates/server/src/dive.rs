@@ -695,6 +695,7 @@ async fn carried(app: Arc<App>, run: i64, asked: Option<i64>) {
         query,
         provider: Some(provider),
         model: Some(model),
+        preset: category.preset.clone(),
         ..ResearchRunAsk::default()
       };
       let floor = match lead.shape {

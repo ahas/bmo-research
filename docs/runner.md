@@ -87,6 +87,7 @@ link, because those are what the runner, and nothing else, gives a run.
 - **The request** is the request template filled with the ask: a search's the question, who asked, when, the
   options, the depth, the branches it may open and its budget line; a references run's the subject, its key and
   kind, who asked, when, the dossier's language, the candidate limit, the image engines and its budget line.
+  A mapped search's request also names its nodes and links (「The mind map」).
   None of them names a span of time: nothing of a run is bounded by a clock (「Nothing of a run is clocked」).
 - **The request is in English.** The question it is filled with is handed over in English, put into English
   through the gate where it holds a letter outside the Latin script (`docs/api.md`, 「Calls this unit makes」).
@@ -237,6 +238,21 @@ link, because those are what the runner, and nothing else, gives a run.
   state (`GET /sessions/{id}`) is read every two seconds until it names no run, and the turn is then sent
   again, as many times as it is answered busy. A session agency no longer holds (404) is a loss (「A cut
   run」).
+
+## The mind map
+
+- **A mapped run's result is a map around its subject:** each section a node, held to the nodes of a preset
+  (`docs/api.md`, 「presets」).
+- **Which runs carry a map:** a room's `search:thorough` or `search:exhaustive` that of the preset it names,
+  else of `default`; a `search:basic` only where it names one; a deep dive that of its category's preset, none
+  where the category names none; a `references` run never.
+- **The run keeps a snapshot** of the preset as it was asked: its nodes less the optional ones the ask does not
+  `include`, and the links between those. A run that continues another takes that run's snapshot.
+- **The request names each node** by its key, its name in the question's language and what it holds, then the
+  links.
+- **The result writes the map in map lines** under a `SECTION:` line: `NODE: <key>` marks the section as a
+  preset node, `UNDER: <section name>` hangs it under another, `LINK: <section name> :: <relation>` links it to
+  another.
 
 ## The rounds
 

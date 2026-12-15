@@ -15,6 +15,7 @@ pub mod document;
 pub mod engine;
 pub mod english;
 pub mod fill;
+pub mod mindmap;
 pub mod openapi;
 pub mod page;
 pub mod pagecheck;

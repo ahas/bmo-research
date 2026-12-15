@@ -465,7 +465,7 @@ fn sections(result: &str) -> Vec<Section> {
 }
 
 // Each `SECTION:` block of a result: its name, its line and the line that closes it.
-fn section_spans(lines: &[&str]) -> Vec<(String, usize, usize)> {
+pub(crate) fn section_spans(lines: &[&str]) -> Vec<(String, usize, usize)> {
   let mut spans: Vec<(String, usize, usize)> = Vec::new();
   for (at, line) in lines.iter().enumerate() {
     let trimmed = line.trim();

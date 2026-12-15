@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bmo_research_client::{
-  Owner, ResearchKeySettings, ResearchRun, ResearchRunAsk, ResearchRunState, ResearchSettings,
-  ResearchSettingsChange, SearchEngineState, Shape,
+  Owner, Preset, PresetMap, ResearchKeySettings, ResearchRun, ResearchRunAsk, ResearchRunState,
+  ResearchSettings, ResearchSettingsChange, SearchEngineState, Shape,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -21,10 +21,11 @@ use crate::config::KeyDefaults;
 use crate::dive::{self, Speech};
 use crate::document;
 use crate::english;
+use crate::mindmap;
 use crate::peers::{Ending, Fault, Peers};
 use crate::references::{self, ReferenceAsk};
 use crate::review;
-use crate::store::{NewResearchRun, ResearchRunRow, RunDocument, Store, now_ms};
+use crate::store::{DEFAULT_PRESET, NewResearchRun, Refusal, ResearchRunRow, RunDocument, Store, now_ms};
 use crate::tool_host::ToolHost;
 use crate::words::{self, FINAL, Rounds, fill};
 
@@ -331,8 +332,9 @@ pub fn budget_line(kept: KeyDefaults) -> String {
   )
 }
 
-/// The request a run is put to, the search request template filled with the ask.
-pub fn request(ask: &ResearchRunAsk, question: &str, kept: KeyDefaults) -> String {
+/// The request a run is put to, the search request template filled with the ask and the map the run is held
+/// to, its nodes named in the language of the question as asked.
+pub fn request(ask: &ResearchRunAsk, question: &str, kept: KeyDefaults, map: Option<&PresetMap>) -> String {
   let branches = match kept.branches {
     0 => "no branches".to_string(),
     1 => "one branch".to_string(),
@@ -340,6 +342,7 @@ pub fn request(ask: &ResearchRunAsk, question: &str, kept: KeyDefaults) -> Strin
   };
   let asked_at = chrono::Utc::now().to_rfc3339();
   let options = options_text(&ask.options).unwrap_or_else(|| "none".to_owned());
+  let nodes = map.map(|map| nodes_asked(map, document::language_of(&ask.query))).unwrap_or_default();
   fill(
     words::SEARCH_REQUEST,
     &[
@@ -350,10 +353,86 @@ pub fn request(ask: &ResearchRunAsk, question: &str, kept: KeyDefaults) -> Strin
       ("depth", depth_of(&ask.key)),
       ("branches", &branches),
       ("budget", &budget_line(kept)),
+      ("nodes", &nodes),
     ],
   )
   .trim()
   .to_string()
+}
+
+// What a mapped run's request says of its nodes and links.
+fn nodes_asked(map: &PresetMap, language: &str) -> String {
+  let words = &words::runner().nodes;
+  let name_of = |key: &str| {
+    map
+      .nodes
+      .iter()
+      .find(|node| node.key == key)
+      .map(|node| mindmap::node_name(node, language))
+  };
+  let nodes: Vec<String> = map
+    .nodes
+    .iter()
+    .map(|node| format!("- {} :: {} :: {}", node.key, mindmap::node_name(node, language), node.holds))
+    .collect();
+  let links: Vec<String> = map
+    .links
+    .iter()
+    .filter_map(|link| {
+      let (from, to) = (name_of(&link.from)?, name_of(&link.to)?);
+      Some(match link.label.is_empty() {
+        true => format!("- {from} -> {to}"),
+        false => format!("- {from} -> {to} :: {}", link.label),
+      })
+    })
+    .collect();
+  let links = match links.is_empty() {
+    true => String::new(),
+    false => fill(&words.links, &[("links", &links.join("\n"))]),
+  };
+  fill(&words.request, &[("nodes", &nodes.join("\n")), ("links", &links)])
+}
+
+// The mind map.
+
+/// The preset a run's map is made from, and the nodes and links the run is held to.
+#[derive(Debug, Clone)]
+struct Mapped {
+  preset: String,
+  map: PresetMap,
+}
+
+/// The map a run asked anew carries (`docs/runner.md`, 「The mind map」): that of the preset it names, else for
+/// a room's thorough or exhaustive search the default preset's; none for any other run.
+fn mapped(app: &App, ask: &ResearchRunAsk, filing: &Filing) -> Result<Option<Mapped>, Refused> {
+  let deep = matches!(ask.key.as_str(), "search:thorough" | "search:exhaustive");
+  let usual = (deep && *filing == Filing::Room).then_some(DEFAULT_PRESET);
+  let Some(name) = said(&ask.preset).or(usual) else {
+    return match ask.include.is_empty() {
+      true => Ok(None),
+      false => Err(Refused::Ask("a research with no map includes no node".to_string())),
+    };
+  };
+  let preset = app.store.preset(name).map_err(|why| match why {
+    Refusal::NotFound(why) => Refused::Ask(why),
+    why => Refused::Failed(format!("the preset {name} was not read: {why:?}")),
+  })?;
+  held_map(preset, &ask.include).map(Some).map_err(Refused::Ask)
+}
+
+/// A preset's map as a run is held to it: its nodes less the optional ones the ask does not include, and the
+/// links between those that stay. An included key that is no optional node of the preset is refused.
+fn held_map(preset: Preset, include: &[String]) -> Result<Mapped, String> {
+  let Preset { name, mut map, .. } = preset;
+  if let Some(unknown) = include.iter().find(|key| !map.nodes.iter().any(|n| n.optional && &n.key == *key))
+  {
+    return Err(format!("{unknown:?} is no optional node of the preset {name}"));
+  }
+  map.nodes.retain(|node| !node.optional || include.contains(&node.key));
+  map
+    .links
+    .retain(|link| [&link.from, &link.to].iter().all(|end| map.nodes.iter().any(|node| &node.key == *end)));
+  Ok(Mapped { preset: name, map })
 }
 
 /// The asker a run that names none is written as.
@@ -757,10 +836,13 @@ pub fn ask_fault(ask: &ResearchRunAsk) -> Option<String> {
   if ask.query.trim().is_empty() {
     return Some("a research asks a question".to_string());
   }
-  if ask.key == references::KEY
-    && let Err(why) = references::ask(ask)
-  {
-    return Some(why);
+  if ask.key == references::KEY {
+    if said(&ask.preset).is_some() || !ask.include.is_empty() {
+      return Some("a references research carries no map".to_string());
+    }
+    if let Err(why) = references::ask(ask) {
+      return Some(why);
+    }
   }
   (said(&ask.provider).is_some() && said(&ask.model).is_none())
     .then(|| "a research names its provider only with its model".to_string())
@@ -838,6 +920,8 @@ struct Continued {
   from: i64,
   written: String,
   round: usize,
+  /// The map the earlier run was asked with, which the run is held to in its turn.
+  mapped: Option<Mapped>,
 }
 
 /// The index of the first of `rounds` the chain ending in `run` has left to ask: the one after the last any
@@ -883,6 +967,7 @@ fn continued(app: &App, ask: &ResearchRunAsk, filing: &Filing) -> Result<Option<
     from: row.id,
     written,
     round: rounds_left(app, row.id, rounds)?,
+    mapped: row.preset.zip(row.nodes).map(|(preset, map)| Mapped { preset, map }),
   }))
 }
 
@@ -1030,6 +1115,11 @@ pub async fn launch(
     Some(_) => String::new(),
     None => review_instructions().map_err(Refused::Failed)?,
   };
+  let continued = continued(&app, &ask, &filing);
+  let mapped = match &continued {
+    Ok(Some(earlier)) => earlier.mapped.clone(),
+    Ok(None) | Err(_) => mapped(&app, &ask, &filing)?,
+  };
   // The model is handed the question in English; a room's result is written in the language it was asked in, so
   // that language follows it, while a page's and a dossier's languages are their own.
   let what = format!("the question of a {} research", ask.key);
@@ -1039,7 +1129,7 @@ pub async fn launch(
   };
   let prompt = match &reference {
     Some(reference) => references_request(&ask, &question, reference, kept),
-    None => request(&ask, &question, kept),
+    None => request(&ask, &question, kept, mapped.as_ref().map(|m| &m.map)),
   };
   let options = options_text(&ask.options);
   let run = app
@@ -1057,8 +1147,8 @@ pub async fn launch(
       branches_allowed: kept.branches,
       tells,
       owner,
-      preset: None,
-      nodes: None,
+      preset: mapped.as_ref().map(|m| m.preset.as_str()),
+      nodes: mapped.as_ref().map(|m| &m.map),
     })
     .map_err(Refused::Failed)?;
   crate::relations::own(&app, owner, &crate::relations::Object::Run(run)).await;
@@ -1068,7 +1158,7 @@ pub async fn launch(
     let _ = app.store.close_research_run(run, "failed", Some(&why), None);
     if lost { Refused::Unavailable(why) } else { Refused::Upstream(why) }
   };
-  let continued = match continued(&app, &ask, &filing) {
+  let continued = match continued {
     Ok(continued) => continued,
     Err(why) => return Err(refuse(why, false)),
   };

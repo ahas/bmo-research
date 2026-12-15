@@ -75,6 +75,18 @@ rounds = 2
 [whole]
 question = "The answer you wrote last is not the whole document: {missing}. Write the whole result again from its head, every section in order: the ANSWERED and TITLE lines and the rest of the head, the narration where the task asks for one, VERDICT with the answer, then every section the task's shape asks for, through UNCONFIRMED and the sources. Write it whole in this one answer, never as a continuation of what you wrote before: this turn's text is taken whole as the result."
 
+# What a mapped run's request says of its map (docs/runner.md, 「The mind map」): `{nodes}` set to a line per node
+# the run is held to, and `{links}` to `links` with a line per link between them, or to nothing where it holds
+# none.
+[nodes]
+request = """
+This run is mapped: its result is a mind map around the subject. Each node below stands as a section of the result, marked with the line NODE: and its key, and named in the result's language; the name here is the one to go by. The nodes, each as its key, its name and what it holds:
+{nodes}{links}"""
+links = """
+
+The links between them, each a LINK line under the first one's section, naming the second one's section:
+{links}"""
+
 # What a references run's session is asked where its answer is not the dossier JSON (docs/runner.md, 「The
 # references dossier」): the question, `{problems}` set to what the answer lacks.
 [references]

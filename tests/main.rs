@@ -14,6 +14,7 @@ mod fill;
 mod keys;
 mod layout;
 mod literals;
+mod mindmap;
 mod openapi;
 mod owners;
 mod page;

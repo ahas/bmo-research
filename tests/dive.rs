@@ -15,7 +15,8 @@
 use crate::support;
 
 use bmo_research_client::{
-  Item, ItemState, NewStackRow, Owner, RecipientKind, ResearchRunState, Running, Shape,
+  CategoryChange, Item, ItemState, NewStackRow, Owner, PresetPut, RecipientKind, ResearchRunState, Running,
+  Shape,
 };
 use research_server::App;
 use research_server::dive::{VOICE_MOST_CHARACTERS, redraw_filed, speakable, take_up, tick};
@@ -209,6 +210,7 @@ async fn a_manual_is_asked_read_filed_and_told_with_what_the_owner_s_word_needs(
   let query = ground.turns_named("research-1")[0]["prompt"].as_str().unwrap().to_string();
   assert!(query.contains("Thing-7B") && query.contains("https://example.org/thing"), "{query}");
   let run = ground.app.store.research_run(1).unwrap();
+  assert_eq!(run.preset, None, "a category naming no preset has its deep dives mapped by none");
   assert_eq!(
     (run.outcome.as_deref(), run.document_id, run.tells),
     (Some("answered"), Some(501), false)
@@ -2942,10 +2944,25 @@ async fn a_try_asked_again_continues_from_what_the_run_before_it_wrote() {
     .unwrap();
   file(&ground, 1, 501, manual_document());
   ground.world.lock().unwrap().raw.insert(1, tail_only());
+  let mapped = CategoryChange {
+    preset: Some("default".into()),
+    ..CategoryChange::default()
+  };
+  ground.app.store.change_category("it", &mapped).unwrap();
 
   settle(&ground).await;
 
-  assert_eq!(ground.app.store.research_run(1).unwrap().outcome.as_deref(), Some("failed"));
+  let first = ground.app.store.research_run(1).unwrap();
+  assert_eq!(first.outcome.as_deref(), Some("failed"));
+  assert_eq!(first.preset.as_deref(), Some("default"), "a try carries its category's preset");
+  let mut changed = ground.app.store.preset("default").unwrap().map;
+  changed.nodes.truncate(1);
+  changed.links.clear();
+  let changed = PresetPut {
+    purpose: String::new(),
+    map: changed,
+  };
+  ground.app.store.put_preset("default", &changed).unwrap();
   assert_eq!(ground.app.store.item(item.id).unwrap().state, ItemState::Waiting);
   let whole = result_text(&ground.world.lock().unwrap().filed[&1]);
   ground.world.lock().unwrap().whole = Some(whole);
@@ -2954,6 +2971,12 @@ async fn a_try_asked_again_continues_from_what_the_run_before_it_wrote() {
 
   let run = ground.app.store.research_run(2).unwrap();
   assert_eq!(run.continues, Some(1));
+  assert_eq!(
+    (run.preset, run.nodes),
+    (first.preset, first.nodes),
+    "a run that continues is held to the map the run before it was asked with"
+  );
+  let run = ground.app.store.research_run(2).unwrap();
   assert!(ground.turns_named("research-2").is_empty(), "no first turn is asked");
   let sessions = ground
     .asked_path("agency", "POST", "/sessions")

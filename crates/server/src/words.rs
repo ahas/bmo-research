@@ -518,6 +518,16 @@ pub struct RunnerWords {
   pub references: ReferencesAsk,
   pub review: ReviewAsk,
   pub check: CheckAsk,
+  pub nodes: NodesAsk,
+}
+
+/// What a mapped run's request says of its map (`docs/runner.md`, 「The mind map」): `{nodes}` set to a line
+/// per node and `{links}` to `links`, which holds a line per link, or to nothing where the map has no link.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NodesAsk {
+  pub request: String,
+  pub links: String,
 }
 
 /// What a search's result is asked where it left cells, product links or pictures unfilled

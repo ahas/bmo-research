@@ -374,9 +374,12 @@ the one to read.
   room of the account owning the run where none is named), `provider` and `model` (the road it goes out on: a `model` alone goes out on
   the provider an agent of its role holds it under, and where neither is named the run goes out on the road of
   the first of its role's seats; `docs/runner.md`, 「One run, step by step」), and `askedBy`, the supervisor whose
-  turn asked it, which the tool `research/run` alone writes (「The tools」). A key that is no research key, an
-  empty query, a `provider` named without a `model` or a `references` ask whose options do not stand is 400
-  `bad-request`. Where agency cannot be reached for its role, or answers the read of it with a failure of its
+  turn asked it, which the tool `research/run` alone writes (「The tools」), `preset`, the node preset its mind map
+  is made from, and `include`, the keys of that preset's optional nodes to take too (`docs/runner.md`, 「The
+  mind map」). A key that is no research key, an empty query, a `provider` named without a `model`, a
+  `references` ask whose options do not stand or which names a `preset` or an `include`, a `preset` that does
+  not stand, and an `include` key that is no optional node of the run's preset or comes on a run with no map
+  are 400 `bad-request`. Where agency cannot be reached for its role, or answers the read of it with a failure of its
   own (5xx), or a search's or a references run's web listing cannot be had, it is 503
   `unavailable`; where agency answers that it holds no such role, it is 502 `upstream-failed`. Either carries
   the sentence, and nothing is left standing.
