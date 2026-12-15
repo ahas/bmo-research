@@ -419,7 +419,8 @@ fn a_node_of_the_map_no_section_is_marked_as_is_a_gap_filled_once_it_stands() {
   let map = &words::seed_preset().map;
   let read = |result: &str| Reading::read(result).lacking(&mindmap::lacking(result, map), "en");
   let node = |key: &str| -> &PresetNode { map.nodes.iter().find(|node| node.key == key).unwrap() };
-  let held = "PICTURES: none :: text alone\n";
+  let held =
+    "IMAGE: https://example.org/thing.jpg :: the thing\nSOURCE [1]: https://example.org/1 :: the page\n";
   let before = read(&format!("SECTION: Claims\nNODE: maker-claims\n{held}"));
   let asked = before.gaps().to_vec();
   assert_eq!(asked.len(), map.nodes.len() - 1, "{asked:?}");

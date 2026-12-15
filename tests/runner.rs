@@ -1745,11 +1745,17 @@ fn keys(of: &[&str]) -> Vec<String> {
 
 /// A result holding a shown section per node, then one per name no preset node marks.
 fn mapped_result(nodes: &[&str], others: &[&str]) -> String {
-  let marked = nodes.iter().map(|key| format!("SECTION: About {key}\nNODE: {key}\n"));
-  let free = others.iter().map(|name| format!("SECTION: {name}\n"));
+  let marked = nodes.iter().map(|key| (format!("SECTION: About {key}\nNODE: {key}\n"), *key));
+  let free = others.iter().map(|name| (format!("SECTION: {name}\n"), *name));
   let sections: String = marked
     .chain(free)
-    .map(|head| format!("{head}{TABLE_REASON}\nIt says so [1].\n\n"))
+    .map(|(head, part)| {
+      let part = part.replace(' ', "-");
+      format!(
+        "{head}IMAGE: https://example.org/{part}.jpg :: {part}\nSOURCE [1]: https://example.org/1 :: the \
+         answer\nIt says so [1].\n\n"
+      )
+    })
     .collect();
   format!(
     "ANSWERED: yes :: the run\nTITLE: Thing-7B\nTOPIC: What it is\n\nVERDICT:\nIt serves.\n\n{sections}\
@@ -1938,7 +1944,7 @@ async fn a_korean_document_keeps_a_node_nothing_was_established_on_in_its_langua
 async fn study_material_is_neither_dug_into_nor_held_to_nodes() {
   let (ground, _base, client) = served().await;
   let lesson = "ANSWERED: yes :: the run\nTITLE: Lesson\nTOPIC: A lesson\nKIND: learning\n\nVERDICT:\nRead on.\n\
-                \n# Part\nPICTURES: none :: the pages carry text alone\nIt says so [1].\n\n# Unconfirmed\nNothing.\n\
+                \n# Part\nIMAGE: https://example.org/part.jpg :: the part\nIt says so [1].\n\n# Unconfirmed\nNothing.\n\
                 SOURCE [1]: https://example.org/1 :: the answer\n";
   ground.world.lock().unwrap().raw.insert(1, lesson.to_owned());
   let asked = client
