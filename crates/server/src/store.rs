@@ -1,15 +1,16 @@
 //! The daemon's store: the categories and their recipients, the sources, the candidates seen, the queue, the
-//! tries, the reports, the facts and the stack, the arbiter demands held, and the runner's research runs, their
-//! log, what they hold of agency and the research settings, in SQLite under the data root (`docs/store.md`).
+//! tries, the reports, the facts and the stack, the arbiter demands held, the node presets, and the runner's
+//! research runs, their log, what they hold of agency and the research settings, in SQLite under the data root
+//! (`docs/store.md`).
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use bmo_research_client::{
   CalendarTarget, Category, CategoryChange, CategoryShape, CategoryState, DaemonState, Fact, Filter, Item,
-  ItemState, NewCategory, NewSource, NewStackRow, Origin, OriginKind, Owner, Page, Recipient,
-  RecipientKind, ResearchLogLine, ResearchRunState, ResearchRunView, Run, Running, Shape, Source,
-  SourceChange, StackRow,
+  ItemState, NewCategory, NewSource, NewStackRow, Origin, OriginKind, Owner, Page, Preset, PresetMap,
+  PresetPut, Recipient, RecipientKind, ResearchLogLine, ResearchRunState, ResearchRunView, Run, Running,
+  Shape, Source, SourceChange, StackRow,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
@@ -26,9 +27,10 @@ const BASELINE: i64 = 20;
 /// the finished page's consistency check the names of its own, the review being the work over a document
 /// before it is filed; the third lets go of the agency slot requests a research run no longer holds, its
 /// sessions being all it holds; the fourth leaves the demands with the run each stands for, no try between
-/// them and the card; the fifth keeps the supervisor whose turn asked a research run; and the sixth keeps the
+/// them and the card; the fifth keeps the supervisor whose turn asked a research run; the sixth keeps the
 /// owner of a category and of a stack row, and marks each owned thing whose owner relation the account service
-/// holds (`docs/store.md`).
+/// holds; and the seventh keeps the node presets, the one a category names, and the one a research run was
+/// asked with beside its nodes as they stood then, and is seeded with the default preset (`docs/store.md`).
 const STEPS: &[&str] = &[
   "
   alter table queue add column owner_account integer;
@@ -62,7 +64,20 @@ const STEPS: &[&str] = &[
   alter table queue add column related integer not null default 0;
   alter table research_runs add column related integer not null default 0;
   ",
+  "
+  create table presets (name text primary key, purpose text not null, map text not null,
+    updated_at integer not null);
+  alter table categories add column preset text;
+  alter table research_runs add column preset text;
+  alter table research_runs add column nodes text;
+  ",
 ];
+
+/// The version whose step makes the presets, and so seeds the first of them.
+const PRESETS_VERSION: i64 = 27;
+
+/// The preset a store is seeded with, which is never removed.
+pub const DEFAULT_PRESET: &str = "default";
 
 /// The three categories the unit starts with, registered once as the baseline is laid, so a category taken
 /// away is not brought back.
@@ -133,7 +148,7 @@ pub fn now_ms() -> i64 {
 
 const CATEGORY_COLUMNS: &str =
   "name, purpose, shape, cadence_minutes, gather_minutes, provider, model, state, state_at,
-  created_at, instruction, calendar_realm, calendar_id";
+  created_at, instruction, calendar_realm, calendar_id, preset";
 
 const ITEM_COLUMNS: &str =
   "id, category, key, name, maker, address, kind, shape, source_id, asked, priority,
@@ -228,6 +243,10 @@ pub struct NewResearchRun<'a> {
   pub tells: bool,
   /// The account or the unit it is asked for; none where it names neither.
   pub owner: Option<Owner>,
+  /// The preset its mind map is made from; none for a run with no map.
+  pub preset: Option<&'a str>,
+  /// The nodes and links it was asked with, kept as they stand now.
+  pub nodes: Option<&'a PresetMap>,
 }
 
 /// A research run's row, whole (`docs/store.md`, `research_runs`).
@@ -269,6 +288,10 @@ pub struct ResearchRunRow {
   pub pending: Vec<String>,
   /// The account or the unit it is asked for; none where it names neither.
   pub owner: Option<Owner>,
+  /// The preset its mind map is made from; none for a run with no map.
+  pub preset: Option<String>,
+  /// The nodes and links it was asked with.
+  pub nodes: Option<PresetMap>,
 }
 
 impl ResearchRunRow {
@@ -312,7 +335,7 @@ const RESEARCH_RUN_COLUMNS: &str = "id, key, line, query, asker, options, room_i
   document_id, title, description, link, continues, answered,
   coalesce((select pages.narrations from pages where pages.document_id = research_runs.document_id), '[]'),
   coalesce((select pages.pending from pages where pages.document_id = research_runs.document_id), '[]'),
-  owner_account, owner_unit, asked_by";
+  owner_account, owner_unit, asked_by, preset, nodes";
 
 /// The shape an item of a category is asked in: the category's, and in a `manual-or-investigation`
 /// category the one its item kind takes.
@@ -436,8 +459,8 @@ impl Store {
     let (owner_account, owner_unit) = owner_columns(Some(owner));
     let n = self.lock().execute(
       "insert or ignore into categories (name, purpose, shape, cadence_minutes, gather_minutes, provider, model,
-         created_at, instruction, calendar_realm, calendar_id, owner_account, owner_unit)
-         values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+         created_at, instruction, calendar_realm, calendar_id, owner_account, owner_unit, preset)
+         values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
       params![
         new.name,
         new.purpose,
@@ -451,7 +474,8 @@ impl Store {
         calendar.map(|calendar| calendar.realm.clone()),
         calendar.map(|calendar| calendar.calendar_id.clone()),
         owner_account,
-        owner_unit
+        owner_unit,
+        new.preset.clone().filter(|p| !p.is_empty())
       ],
     )?;
     if n == 0 {
@@ -483,9 +507,12 @@ impl Store {
     if let Some(calendar) = &change.calendar {
       category.calendar = calendar.clone();
     }
+    if let Some(preset) = &change.preset {
+      category.preset = Some(preset.clone()).filter(|p| !p.is_empty());
+    }
     self.lock().execute(
       "update categories set purpose = ?2, cadence_minutes = ?3, gather_minutes = ?4, provider = ?5, model = ?6,
-         instruction = ?7, calendar_realm = ?8, calendar_id = ?9
+         instruction = ?7, calendar_realm = ?8, calendar_id = ?9, preset = ?10
          where name = ?1",
       params![
         name,
@@ -496,7 +523,8 @@ impl Store {
         category.model,
         category.instruction,
         category.calendar.as_ref().map(|calendar| calendar.realm.clone()),
-        category.calendar.as_ref().map(|calendar| calendar.calendar_id.clone())
+        category.calendar.as_ref().map(|calendar| calendar.calendar_id.clone()),
+        category.preset
       ],
     )?;
     self.category(name)
@@ -2203,12 +2231,13 @@ impl Store {
   /// its id.
   pub fn open_research_run(&self, new: &NewResearchRun<'_>) -> Result<i64, String> {
     let (owner_account, owner_unit) = owner_columns(new.owner);
+    let nodes = new.nodes.map(serde_json::to_string).transpose().map_err(|e| e.to_string())?;
     let conn = self.lock();
     conn
       .execute(
         "insert into research_runs (key, line, query, asker, options, room_id, provider, model, state,
-           started_at, branches_allowed, record, tells, owner_account, owner_unit, asked_by)
-         values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'waiting', ?9, ?10, '{}', ?11, ?12, ?13, ?14)",
+           started_at, branches_allowed, record, tells, owner_account, owner_unit, asked_by, preset, nodes)
+         values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'waiting', ?9, ?10, '{}', ?11, ?12, ?13, ?14, ?15, ?16)",
         params![
           new.key,
           new.line,
@@ -2223,7 +2252,9 @@ impl Store {
           new.tells,
           owner_account,
           owner_unit,
-          new.asked_by
+          new.asked_by,
+          new.preset,
+          nodes
         ],
       )
       .map_err(|e| e.to_string())?;
@@ -2589,6 +2620,62 @@ impl Store {
     Ok(())
   }
 
+  pub fn presets(&self) -> Result<Vec<Preset>, String> {
+    let conn = self.lock();
+    let mut stmt = conn
+      .prepare("select name, purpose, map, updated_at from presets order by name")
+      .map_err(|e| e.to_string())?;
+    stmt
+      .query_map([], read_preset)
+      .map_err(|e| e.to_string())?
+      .collect::<Result<Vec<_>, _>>()
+      .map_err(|e| e.to_string())
+  }
+
+  pub fn preset(&self, name: &str) -> Result<Preset, Refusal> {
+    self
+      .lock()
+      .query_row(
+        "select name, purpose, map, updated_at from presets where name = ?1",
+        params![name],
+        read_preset,
+      )
+      .optional()?
+      .ok_or_else(|| Refusal::NotFound(format!("no preset {name}")))
+  }
+
+  /// The preset under `name` made, or replaced whole.
+  pub fn put_preset(&self, name: &str, preset: &PresetPut) -> Result<Preset, Refusal> {
+    let map = serde_json::to_string(&preset.map).map_err(|e| Refusal::Failed(e.to_string()))?;
+    self.lock().execute(
+      "insert into presets (name, purpose, map, updated_at) values (?1, ?2, ?3, ?4)
+       on conflict (name) do update set purpose = excluded.purpose, map = excluded.map,
+         updated_at = excluded.updated_at",
+      params![name, preset.purpose, map, now_ms()],
+    )?;
+    self.preset(name)
+  }
+
+  /// A preset taken away; refused for the default one and for one a category names.
+  pub fn remove_preset(&self, name: &str) -> Result<(), Refusal> {
+    if name == DEFAULT_PRESET {
+      return Err(Refusal::Conflict(format!("the {DEFAULT_PRESET} preset is never removed")));
+    }
+    let conn = self.lock();
+    let named: Option<String> = conn
+      .query_row("select name from categories where preset = ?1 order by name", params![name], |r| {
+        r.get(0)
+      })
+      .optional()?;
+    if let Some(category) = named {
+      return Err(Refusal::Conflict(format!("category {category} names the preset {name}")));
+    }
+    if conn.execute("delete from presets where name = ?1", params![name])? == 0 {
+      return Err(Refusal::NotFound(format!("no preset {name}")));
+    }
+    Ok(())
+  }
+
   /// The research settings last set through the route, as kept; none where none were.
   pub fn kept_research_settings(&self) -> Result<Option<String>, String> {
     self
@@ -2646,7 +2733,34 @@ fn read_research_run(r: &rusqlite::Row<'_>) -> rusqlite::Result<ResearchRunRow> 
     pending: stored_list(r, 27, "pages.pending")?,
     owner: owner_of(r.get(28)?, r.get(29)?),
     asked_by: r.get(30)?,
+    preset: r.get(31)?,
+    nodes: r
+      .get::<_, Option<String>>(32)?
+      .map(|nodes| stored_json(32, "research_runs.nodes", &nodes))
+      .transpose()?,
   })
+}
+
+fn read_preset(r: &rusqlite::Row<'_>) -> rusqlite::Result<Preset> {
+  let map: String = r.get(2)?;
+  Ok(Preset {
+    name: r.get(0)?,
+    purpose: r.get(1)?,
+    map: stored_json(2, "presets.map", &map)?,
+    updated_at: r.get(3)?,
+  })
+}
+
+/// The default preset written once, in the step that makes the presets, so a change of it is kept.
+fn seed_presets(unit: &Transaction<'_>) -> rusqlite::Result<()> {
+  let seed = crate::words::seed_preset();
+  let map =
+    serde_json::to_string(&seed.map).map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
+  unit.execute(
+    "insert into presets (name, purpose, map, updated_at) values (?1, ?2, ?3, ?4)",
+    params![seed.name, seed.purpose, map, now_ms()],
+  )?;
+  Ok(())
 }
 
 /// Up to `free` of a category's unqueued seen rows made waiting items, oldest found first; an advisory older
@@ -2751,6 +2865,9 @@ fn migrate(conn: &Connection) -> Result<(), String> {
     let stepped = || -> rusqlite::Result<()> {
       let unit = conn.unchecked_transaction()?;
       unit.execute_batch(step)?;
+      if to == PRESETS_VERSION {
+        seed_presets(&unit)?;
+      }
       unit.pragma_update(None, "user_version", to)?;
       unit.commit()
     };
@@ -2822,6 +2939,7 @@ fn read_category(r: &rusqlite::Row<'_>) -> rusqlite::Result<Category> {
       (Some(realm), Some(calendar_id)) => Some(CalendarTarget { realm, calendar_id }),
       _ => None,
     },
+    preset: r.get(13)?,
   })
 }
 

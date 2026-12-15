@@ -53,7 +53,7 @@ fn a_store_with_no_schema_takes_the_baseline_whole_with_its_first_categories() {
   installed(&install, 20);
   drop(Store::open(&install).unwrap());
 
-  assert_eq!(schema_version(), 26);
+  assert_eq!(schema_version(), 27);
   assert_eq!(shape(&dir.join("research.db")), shape(&install.join("research.db")));
   let queue = columns(&dir.join("research.db"), "queue");
   assert!(
@@ -62,13 +62,13 @@ fn a_store_with_no_schema_takes_the_baseline_whole_with_its_first_categories() {
   );
   let runs = columns(&dir.join("research.db"), "research_runs");
   assert!(
-    runs.ends_with(&["owner_account".into(), "owner_unit".into(), "asked_by".into(), "related".into()]),
+    runs.ends_with(&["asked_by".into(), "related".into(), "preset".into(), "nodes".into()]),
     "{runs:?}"
   );
-  for table in ["categories", "stack"] {
+  for (table, last) in [("categories", "preset"), ("stack", "related")] {
     let owned = columns(&dir.join("research.db"), table);
     assert!(
-      owned.ends_with(&["owner_account".into(), "owner_unit".into(), "related".into()]),
+      owned.contains(&"owner_account".into()) && owned.last().is_some_and(|c| c == last),
       "{table}: {owned:?}"
     );
   }
@@ -93,8 +93,9 @@ fn an_install_at_the_last_release_before_the_baseline_takes_the_steps_after_it_o
 
   for _ in 0..2 {
     let store = Store::open(&dir).unwrap();
-    assert_eq!(store.version().unwrap(), 26);
+    assert_eq!(store.version().unwrap(), 27);
     assert!(store.categories().unwrap().is_empty(), "no category is seeded into an install");
+    assert_eq!(store.presets().unwrap().len(), 1, "an install is seeded with the default preset, once");
     assert_eq!(store.item_owner(1).unwrap(), None, "an item standing before the step names no owner");
     drop(store);
     assert_eq!(shape(&path), stepped);

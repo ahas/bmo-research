@@ -1,7 +1,7 @@
 # The store
 
 One SQLite file, `research.db`, in the folder the settings' `store` names under the data root. Its schema
-starts at the 1.0.0 baseline, version 20 in the file's own `user_version`, and is at version 26 now: the
+starts at the 1.0.0 baseline, version 20 in the file's own `user_version`, and is at version 27 now: the
 daemon, and `bmo-research migrate`, make the baseline's tables as they start where the file has none, with
 the three first categories (`docs/api.md`, 「categories」), and then take each step after the baseline, each in
 a transaction of its own that records its version. Version 21 keeps the owner an item and a research run are
@@ -14,7 +14,9 @@ takes `try_id` off `demands`: a demand stands for the research run that asked it
 `asked_by` on `research_runs`, the supervisor whose turn asked the run. Version 26 gives `categories` and
 `stack` an owner, and every owned table a `related` mark: whether the owner's tuple stands in the account
 service (`docs/design.md`, 「Who reaches what」). A row standing before it owns nothing until
-`bmo-research own` settles it.
+`bmo-research own` settles it. Version 27 adds `presets`, seeded with `default` from
+`prompts/presets.toml` in that step alone, `preset` on `categories`, and `preset` and `nodes` on
+`research_runs`.
 An install from the last release before 1.0.0 holds version 20 and the baseline's schema,
 and takes the steps after it. A store of an older version is refused, with its version named: the last
 release before 1.0.0 brings it up first. One newer than the binary is refused too. A write that finds
@@ -38,6 +40,18 @@ read, refuse the read, naming the column and what it holds.
 | `owner_account`, `owner_unit` | The account or the organisation unit that owns it, at most one of them; both null until settled, and a category nobody owns is not worked |
 | `related` | 1 once its owner's tuple is written to the account service, 0 while it waits to be |
 | `created_at` | When it was registered |
+| `preset` | The node preset its deep dives are mapped by, or null |
+
+## `presets`
+
+The node sets a research's mind map starts from (`docs/api.md`, 「presets」).
+
+| Column | Holds |
+|---|---|
+| `name` | The preset's name; the primary key |
+| `purpose` | What it is for, a line |
+| `map` | Its nodes and links, a JSON object |
+| `updated_at` | When it was last put |
 
 ## `sources`
 
@@ -273,6 +287,7 @@ The runner's ledger (`docs/runner.md`): one row per research run.
 | `answered` | The rounds that answered, in the order they were asked, a JSON list |
 | `check_asks` | How many times its page's check has been asked, which numbers that ask's turn (`docs/runner.md`, 「The page check」) |
 | `document_id`, `title`, `description`, `link` | The document it filed, its head, and its share link |
+| `preset`, `nodes` | The preset its mind map is made from and that preset's nodes and links as it was asked, a JSON object; both null for a run with no map |
 
 ## `research_log`
 

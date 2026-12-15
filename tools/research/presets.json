@@ -1,0 +1,93 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "action": {
+      "enum": [
+        "list",
+        "show",
+        "put",
+        "remove"
+      ],
+      "type": "string"
+    },
+    "links": {
+      "description": "A put's links between its nodes; none where left out.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      }
+    },
+    "name": {
+      "description": "The preset's name: lower-case letters, digits and -.",
+      "type": "string"
+    },
+    "nodes": {
+      "description": "A put's nodes, all of them, in the order a research digs into them.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "ko": {
+            "description": "The node's Korean name.",
+            "type": "string"
+          },
+          "en": {
+            "description": "The node's English name.",
+            "type": "string"
+          },
+          "holds": {
+            "description": "What the node holds, a line in English.",
+            "type": "string"
+          },
+          "optional": {
+            "description": "True for a node a research takes only where its ask includes it.",
+            "type": "boolean"
+          },
+          "x": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "y": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "ko",
+          "en",
+          "holds"
+        ]
+      }
+    },
+    "purpose": {
+      "description": "What the preset is for; left out on a put, it keeps what it holds.",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}

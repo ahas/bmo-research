@@ -181,3 +181,16 @@ capabilities = ["research.ask"]
 [entry.listing]
 line = "- skill — read the research skill a kind of request is held to, with the asker's own rule"
 order = 13
+
+[[entry]]
+namespace = "research"
+name = "presets"
+title = "Research node presets"
+description = "List, read, make, replace or remove the node presets a research's mind map is made from."
+input = "presets.json"
+manual = "manual.md"
+capabilities = ["research.ask"]
+
+[entry.listing]
+line = "- presets — the node presets of the research mind map; changing one takes the editor relation on the research settings"
+order = 14

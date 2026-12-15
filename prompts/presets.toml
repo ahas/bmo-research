@@ -1,0 +1,80 @@
+# The node preset a store is seeded with (docs/store.md, "presets"): the nodes every research's mind map holds,
+# in the order a run digs into them, and the links between them. A node's `ko` and `en` are its names in a
+# Korean and an English document, `holds` is what a run is told the node holds. An optional node is taken only
+# where the ask includes it.
+
+name = "default"
+purpose = "The nodes any research of a thing somebody made is mapped by."
+
+[[map.nodes]]
+key = "maker-claims"
+ko = "제조사 주장"
+en = "Maker's claims"
+holds = "What the maker says the thing is and does, in the maker's own words, from the maker's own pages."
+
+[[map.nodes]]
+key = "maker-figures"
+ko = "제조사 주장 수치"
+en = "Maker's figures"
+holds = "Every number the maker states for it, each with its unit, its conditions and the page it stands on."
+
+[[map.nodes]]
+key = "verification"
+ko = "주장 검증 (과장인가 객관적인가)"
+en = "Verification: overstated or objective"
+holds = "For each claim and figure, what sources other than the maker show, and whether it is overstated or objective."
+
+[[map.nodes]]
+key = "community"
+ko = "커뮤니티 후기와 반응"
+en = "Community reviews and reactions"
+holds = "What the people who used it report and how the community took it, from forums, issues and reviews."
+
+[[map.nodes]]
+key = "measurement"
+ko = "우리쪽 실측"
+en = "Our own measurement"
+holds = "What our own lab measured of it: the machine, the settings and the numbers."
+optional = true
+
+[[map.nodes]]
+key = "capabilities"
+ko = "할 수 있는 것"
+en = "What it can do"
+holds = "What the thing can actually do, and where it stops."
+
+[[map.nodes]]
+key = "purpose"
+ko = "대상의 목적"
+en = "What it is for"
+holds = "What the thing is for: the problem it is made to solve and whom it is made for."
+
+[[map.links]]
+from = "maker-figures"
+to = "maker-claims"
+label = "뒷받침"
+
+[[map.links]]
+from = "verification"
+to = "maker-claims"
+label = "검증"
+
+[[map.links]]
+from = "verification"
+to = "maker-figures"
+label = "검증"
+
+[[map.links]]
+from = "community"
+to = "verification"
+label = "반응"
+
+[[map.links]]
+from = "measurement"
+to = "verification"
+label = "실측"
+
+[[map.links]]
+from = "capabilities"
+to = "purpose"
+label = "목적"

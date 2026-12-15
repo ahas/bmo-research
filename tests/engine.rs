@@ -235,6 +235,8 @@ async fn a_branch_of_a_run_holding_a_card_asks_its_own_within_the_run_s() {
       model: "flash-next",
       branches_allowed: 2,
       tells: false,
+      preset: None,
+      nodes: None,
     })
     .unwrap();
   let record =
@@ -291,6 +293,8 @@ async fn a_branch_s_card_granted_late_still_opens_the_branch() {
       model: "flash-next",
       branches_allowed: 2,
       tells: false,
+      preset: None,
+      nodes: None,
     })
     .unwrap();
   let record =

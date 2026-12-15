@@ -1057,6 +1057,8 @@ pub async fn launch(
       branches_allowed: kept.branches,
       tells,
       owner,
+      preset: None,
+      nodes: None,
     })
     .map_err(Refused::Failed)?;
   crate::relations::own(&app, owner, &crate::relations::Object::Run(run)).await;

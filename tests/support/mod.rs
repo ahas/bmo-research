@@ -2184,6 +2184,8 @@ pub fn running(ground: &Ground, branches: i64) -> i64 {
       model: "flash-next",
       branches_allowed: branches,
       tells: true,
+      preset: None,
+      nodes: None,
     })
     .unwrap();
   let record = json!({"run": run, "source": "search", "role": "voyager", "branches": branches, "pages": 8, "branchPages": 4, "branchesAt": "http://x", "branchesToken": "t"});

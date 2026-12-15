@@ -1,6 +1,6 @@
 //! The routes `docs/api.md` states.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use axum::body::Bytes;
@@ -49,6 +49,8 @@ pub fn router(app: Arc<App>) -> Router {
     .route("/research-runs/{runId}/log-lines", get(get_research_log))
     .route("/branches", post(create_branch))
     .route("/research-settings", get(get_research_settings).put(put_research_settings))
+    .route("/presets", get(list_presets))
+    .route("/presets/{name}", get(get_preset).put(put_preset).delete(delete_preset))
     .fallback(no_route)
     .layer(axum::middleware::from_fn_with_state(app.clone(), auth))
     .with_state(app)
@@ -386,6 +388,9 @@ async fn create_category(State(app): Shared, headers: HeaderMap, bytes: Bytes) -
   if let Some(why) = new.calendar.as_ref().and_then(calendar_fault) {
     return bad(why);
   }
+  if let Some(answer) = unknown_preset(&app, new.preset.as_deref()) {
+    return answer;
+  }
   let category = match app.store.add_category(&new, owner) {
     Ok(c) => c,
     Err(refusal) => return refused(refusal),
@@ -411,6 +416,16 @@ fn calendar_fault(calendar: &CalendarTarget) -> Option<&'static str> {
     return Some("a calendar's realm is mine or organization");
   }
   calendar.calendar_id.trim().is_empty().then_some("a calendar names its calendarId")
+}
+
+// The answer refusing a category that names a preset which does not stand; an empty name names none.
+fn unknown_preset(app: &App, name: Option<&str>) -> Option<Response> {
+  let name = name.filter(|name| !name.is_empty())?;
+  match app.store.preset(name) {
+    Ok(_) => None,
+    Err(Refusal::NotFound(why)) => Some(bad(why)),
+    Err(refusal) => Some(refused(refusal)),
+  }
 }
 
 /// The category the caller holds `relation` on, or the answer refusing the call.
@@ -464,6 +479,9 @@ async fn patch_category(
     change.calendar.as_ref().and_then(|calendar| calendar.as_ref()).and_then(calendar_fault)
   {
     return bad(why);
+  }
+  if let Some(answer) = unknown_preset(&app, change.preset.as_deref()) {
+    return answer;
   }
   let changed = app.store.change_category(&name, &change);
   app.places.wake();
@@ -1109,4 +1127,84 @@ async fn put_research_settings(State(app): Shared, headers: HeaderMap, bytes: By
     return failed(why);
   }
   Json(crate::runner::view(&app, &held, true).await).into_response()
+}
+
+// presets, reached as the research settings are
+
+async fn list_presets(State(app): Shared, headers: HeaderMap) -> Response {
+  if let Err(answer) = settings_reached(&app, &headers, VIEWER).await {
+    return *answer;
+  }
+  listed(app.store.presets().map(|items| Page { items, more: false }))
+}
+
+async fn get_preset(State(app): Shared, headers: HeaderMap, Path(name): Path<String>) -> Response {
+  if let Err(answer) = settings_reached(&app, &headers, VIEWER).await {
+    return *answer;
+  }
+  answered(app.store.preset(&name), StatusCode::OK)
+}
+
+async fn put_preset(
+  State(app): Shared,
+  headers: HeaderMap,
+  Path(name): Path<String>,
+  bytes: Bytes,
+) -> Response {
+  let preset: PresetPut = match body(&bytes) {
+    Ok(p) => p,
+    Err(r) => return bad(r),
+  };
+  if let Err(answer) = settings_reached(&app, &headers, EDITOR).await {
+    return *answer;
+  }
+  if let Some(why) = preset_fault(&name, &preset.map) {
+    return bad(why);
+  }
+  answered(app.store.put_preset(&name, &preset), StatusCode::OK)
+}
+
+async fn delete_preset(State(app): Shared, headers: HeaderMap, Path(name): Path<String>) -> Response {
+  if let Err(answer) = settings_reached(&app, &headers, EDITOR).await {
+    return *answer;
+  }
+  match app.store.remove_preset(&name) {
+    Ok(()) => StatusCode::NO_CONTENT.into_response(),
+    Err(refusal) => refused(refusal),
+  }
+}
+
+// Why a preset does not stand as asked, or none where it does.
+fn preset_fault(name: &str, map: &PresetMap) -> Option<String> {
+  let slug = |word: &str| {
+    !word.is_empty() && word.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+  };
+  if !slug(name) {
+    return Some("a preset's name is lower-case letters, digits and -".into());
+  }
+  if map.nodes.is_empty() {
+    return Some("a preset needs a node".into());
+  }
+  let mut keys = BTreeSet::new();
+  for node in &map.nodes {
+    let key = node.key.as_str();
+    if !slug(key) {
+      return Some(format!("a node's key is lower-case letters, digits and -, not {key:?}"));
+    }
+    if !keys.insert(key) {
+      return Some(format!("the key {key} stands on two nodes"));
+    }
+    if [&node.ko, &node.en, &node.holds].iter().any(|text| text.trim().is_empty()) {
+      return Some(format!("node {key} needs its ko and en names and what it holds"));
+    }
+  }
+  for link in &map.links {
+    if let Some(unknown) = [&link.from, &link.to].into_iter().find(|end| !keys.contains(end.as_str())) {
+      return Some(format!("a link names {unknown:?}, which is no node of the preset"));
+    }
+    if link.from == link.to {
+      return Some(format!("node {} is linked to itself", link.from));
+    }
+  }
+  None
 }

@@ -266,6 +266,13 @@
           "name": {
             "type": "string"
           },
+          "preset": {
+            "description": "the node preset its deep dives are mapped by; null where it names none",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "provider": {
             "description": "its road; null where the settings' stands",
             "type": [
@@ -300,6 +307,7 @@
           "model",
           "instruction",
           "calendar",
+          "preset",
           "state",
           "stateAt",
           "createdAt"
@@ -307,7 +315,7 @@
         "type": "object"
       },
       "CategoryChange": {
-        "description": "A change of a category; a field left out keeps what it holds, an empty road gives the settings' back, and\na calendar given as null stops a topic writing to one.",
+        "description": "A change of a category; a field left out keeps what it holds, an empty road gives the settings' back, an\nempty preset names none, and a calendar given as null stops a topic writing to one.",
         "properties": {
           "cadenceMinutes": {
             "format": "int64",
@@ -341,6 +349,12 @@
             ]
           },
           "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "preset": {
             "type": [
               "string",
               "null"
@@ -967,6 +981,13 @@
           "name": {
             "type": "string"
           },
+          "preset": {
+            "description": "the node preset its deep dives are mapped by",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "provider": {
             "type": [
               "string",
@@ -1318,6 +1339,162 @@
         ],
         "type": "object"
       },
+      "Page8": {
+        "description": "A list, one page of it: the items and whether more stand past the last.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Preset"
+            },
+            "type": "array"
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "more"
+        ],
+        "type": "object"
+      },
+      "Preset": {
+        "description": "A named set of nodes a research's mind map starts from.",
+        "properties": {
+          "map": {
+            "$ref": "#/components/schemas/PresetMap"
+          },
+          "name": {
+            "type": "string"
+          },
+          "purpose": {
+            "description": "what the preset is for, a line; may be empty",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "purpose",
+          "map",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "PresetLink": {
+        "description": "A link from one of a preset's nodes to another, by their keys.",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "label": {
+            "default": "",
+            "description": "what the link says of the two; empty where it says nothing",
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "label"
+        ],
+        "type": "object"
+      },
+      "PresetMap": {
+        "description": "The nodes and links of a preset, the nodes in the order a run digs into them.",
+        "properties": {
+          "links": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PresetLink"
+            },
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/PresetNode"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "nodes",
+          "links"
+        ],
+        "type": "object"
+      },
+      "PresetNode": {
+        "description": "A node every mind map of its preset holds.",
+        "properties": {
+          "en": {
+            "description": "its English name",
+            "type": "string"
+          },
+          "holds": {
+            "description": "what the node holds, a line",
+            "type": "string"
+          },
+          "key": {
+            "description": "lower-case letters, digits and -, once in its map",
+            "type": "string"
+          },
+          "ko": {
+            "description": "its Korean name",
+            "type": "string"
+          },
+          "optional": {
+            "default": false,
+            "description": "true for a node a run takes only where its ask includes it",
+            "type": "boolean"
+          },
+          "x": {
+            "description": "where the editor drew it; null where it was never placed",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "y": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "ko",
+          "en",
+          "holds",
+          "optional"
+        ],
+        "type": "object"
+      },
+      "PresetPut": {
+        "description": "A preset asked to stand under its name, made or replaced whole.",
+        "properties": {
+          "map": {
+            "$ref": "#/components/schemas/PresetMap"
+          },
+          "purpose": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "purpose",
+          "map"
+        ],
+        "type": "object"
+      },
       "Recipient": {
         "description": "Who hears a category's notices.",
         "properties": {
@@ -1502,6 +1679,13 @@
               "null"
             ]
           },
+          "include": {
+            "description": "the keys of the preset's optional nodes this run takes",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "key": {
             "description": "`search:basic`, `search:thorough`, `search:exhaustive` or `references`",
             "type": "string"
@@ -1515,6 +1699,13 @@
           },
           "options": {
             "description": "the search's options as text, or a `references` run's as an object (or the same JSON as a string)"
+          },
+          "preset": {
+            "description": "the node preset the run's mind map is made from",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "provider": {
             "description": "the provider the run goes out on, named only with its model; where a model alone is named, the one an\nagent of its role holds that model under; its role's first seat's where neither is named",
@@ -2830,6 +3021,230 @@
         ]
       }
     },
+    "/presets": {
+      "get": {
+        "operationId": "listPresets",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page8"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
+          }
+        },
+        "summary": "The node presets by name.",
+        "tags": [
+          "presets"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "upstream-failed",
+          "bad-request",
+          "not-found",
+          "failed"
+        ]
+      }
+    },
+    "/presets/{name}": {
+      "delete": {
+        "operationId": "deletePreset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "the preset's name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
+          }
+        },
+        "summary": "Take a node preset away; the default one and one a category names stay.",
+        "tags": [
+          "presets"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "upstream-failed",
+          "bad-request",
+          "not-found",
+          "conflict",
+          "failed"
+        ]
+      },
+      "get": {
+        "operationId": "getPreset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "the preset's name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preset"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
+          }
+        },
+        "summary": "One node preset.",
+        "tags": [
+          "presets"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "upstream-failed",
+          "bad-request",
+          "not-found",
+          "failed"
+        ]
+      },
+      "put": {
+        "operationId": "putPreset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "the preset's name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresetPut"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preset"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
+          }
+        },
+        "summary": "Make a node preset, or replace it whole.",
+        "tags": [
+          "presets"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "upstream-failed",
+          "bad-request",
+          "not-found",
+          "failed"
+        ]
+      }
+    },
     "/queue": {
       "get": {
         "operationId": "listQueue",
@@ -4140,6 +4555,9 @@
     },
     {
       "name": "research settings"
+    },
+    {
+      "name": "presets"
     }
   ],
   "x-calls": [

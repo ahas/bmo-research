@@ -70,6 +70,7 @@ const OWNER_HEADERS: [Param; 2] = [
 
 const CATEGORY: Param = path("categoryName", "the category's name");
 const RUN: Param = path("runId", "the research run's id");
+const PRESET: Param = path("name", "the preset's name");
 const LIMIT: Param = query("limit", "integer", "50 where none is named, at most 200");
 
 /// Every operation, in the order the document lists them.
@@ -444,6 +445,50 @@ pub const OPERATIONS: &[Operation] = &[
     answer: (200, Some("ResearchSettings")),
     codes: &["bad-request", "forbidden", "not-found", "failed", "upstream-failed"],
   },
+  Operation {
+    method: "GET",
+    path: "/presets",
+    id: "listPresets",
+    tag: "presets",
+    summary: "The node presets by name.",
+    params: &[],
+    body: None,
+    answer: (200, Some("PresetPage")),
+    codes: &["bad-request", "not-found", "failed", "upstream-failed"],
+  },
+  Operation {
+    method: "GET",
+    path: "/presets/{name}",
+    id: "getPreset",
+    tag: "presets",
+    summary: "One node preset.",
+    params: &[PRESET],
+    body: None,
+    answer: (200, Some("Preset")),
+    codes: &["bad-request", "not-found", "failed", "upstream-failed"],
+  },
+  Operation {
+    method: "PUT",
+    path: "/presets/{name}",
+    id: "putPreset",
+    tag: "presets",
+    summary: "Make a node preset, or replace it whole.",
+    params: &[PRESET],
+    body: Some("PresetPut"),
+    answer: (200, Some("Preset")),
+    codes: &["bad-request", "forbidden", "not-found", "failed", "upstream-failed"],
+  },
+  Operation {
+    method: "DELETE",
+    path: "/presets/{name}",
+    id: "deletePreset",
+    tag: "presets",
+    summary: "Take a node preset away; the default one and one a category names stay.",
+    params: &[PRESET],
+    body: None,
+    answer: (204, None),
+    codes: &["bad-request", "forbidden", "not-found", "conflict", "failed", "upstream-failed"],
+  },
 ];
 
 fn schema(g: &mut SchemaGenerator, name: &str) -> Schema {
@@ -480,6 +525,9 @@ fn schema(g: &mut SchemaGenerator, name: &str) -> Schema {
     "BranchEnd" => g.subschema_for::<BranchEnd>(),
     "ResearchSettings" => g.subschema_for::<ResearchSettings>(),
     "ResearchSettingsChange" => g.subschema_for::<ResearchSettingsChange>(),
+    "Preset" => g.subschema_for::<Preset>(),
+    "PresetPage" => g.subschema_for::<Page<Preset>>(),
+    "PresetPut" => g.subschema_for::<PresetPut>(),
     other => panic!("the document names no type {other}"),
   }
 }

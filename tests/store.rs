@@ -5,7 +5,8 @@
 use crate::support;
 
 use bmo_research_client::{
-  CategoryShape, ItemState, NewCategory, NewSource, OriginKind, RecipientKind, Running, Shape,
+  CategoryChange, CategoryShape, ItemState, NewCategory, NewSource, OriginKind, RecipientKind, Running,
+  Shape,
 };
 use research_server::relations::Object;
 use research_server::sources::{Candidate, ItemKind};
@@ -309,6 +310,7 @@ fn a_category_with_sources_is_not_taken_away_and_stopping_one_leaves_the_others(
         model: None,
         instruction: None,
         calendar: None,
+        preset: None,
       },
       support::account(),
     )
@@ -451,6 +453,76 @@ fn an_item_keeps_where_it_came_from_a_source_an_ask_or_the_document_it_follows()
 }
 
 #[test]
+fn a_new_store_holds_the_default_preset_and_keeps_what_a_category_and_a_run_name_of_it() {
+  let dir = support::scratch().join("research");
+  let store = Store::open(&dir).unwrap();
+  let seeded = store.preset("default").unwrap();
+  let keys: Vec<(&str, bool)> = seeded.map.nodes.iter().map(|n| (n.key.as_str(), n.optional)).collect();
+  assert_eq!(
+    keys,
+    [
+      ("maker-claims", false),
+      ("maker-figures", false),
+      ("verification", false),
+      ("community", false),
+      ("measurement", true),
+      ("capabilities", false),
+      ("purpose", false),
+    ]
+  );
+  let links: Vec<(&str, &str)> =
+    seeded.map.links.iter().map(|l| (l.from.as_str(), l.to.as_str())).collect();
+  assert_eq!(
+    links,
+    [
+      ("maker-figures", "maker-claims"),
+      ("verification", "maker-claims"),
+      ("verification", "maker-figures"),
+      ("community", "verification"),
+      ("measurement", "verification"),
+      ("capabilities", "purpose"),
+    ]
+  );
+
+  let named = CategoryChange {
+    preset: Some("default".into()),
+    ..CategoryChange::default()
+  };
+  store.change_category("it", &named).unwrap();
+  let run = store
+    .open_research_run(&NewResearchRun {
+      owner: None,
+      key: "search:thorough",
+      line: "search",
+      query: "R1",
+      asker: None,
+      asked_by: None,
+      options: None,
+      room_id: None,
+      provider: "registered",
+      model: "flash-next",
+      branches_allowed: 0,
+      tells: false,
+      preset: Some("default"),
+      nodes: Some(&seeded.map),
+    })
+    .unwrap();
+  drop(store);
+
+  let again = Store::open(&dir).unwrap();
+  assert_eq!(again.category("it").unwrap().preset.as_deref(), Some("default"));
+  assert_eq!(again.category("economy").unwrap().preset, None);
+  let row = again.research_run(run).unwrap();
+  assert_eq!((row.preset.as_deref(), row.nodes), (Some("default"), Some(seeded.map.clone())));
+  assert_eq!(again.preset("default").unwrap(), seeded, "a store opened again is not seeded again");
+  let none = CategoryChange {
+    preset: Some(String::new()),
+    ..CategoryChange::default()
+  };
+  assert_eq!(again.change_category("it", &none).unwrap().preset, None);
+}
+
+#[test]
 fn each_check_ask_of_a_run_is_counted_anew_from_one() {
   let store = store();
   let open = || {
@@ -468,6 +540,8 @@ fn each_check_ask_of_a_run_is_counted_anew_from_one() {
         model: "flash-next",
         branches_allowed: 0,
         tells: false,
+        preset: None,
+        nodes: None,
       })
       .unwrap()
   };
@@ -504,6 +578,7 @@ fn a_category_takes_a_topic_beside_the_first_three() {
           realm: "organization".into(),
           calendar_id: "shared".into(),
         }),
+        preset: None,
       },
       support::account(),
     )

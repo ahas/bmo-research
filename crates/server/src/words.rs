@@ -13,7 +13,7 @@ use std::sync::{LazyLock, OnceLock};
 
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
-use bmo_research_client::Shape;
+use bmo_research_client::{PresetMap, Shape};
 use serde::Deserialize;
 
 const MANUAL: &str = include_str!("../../../prompts/manual.md");
@@ -32,6 +32,7 @@ pub const REFERENCE_TASK: &str = include_str!("../../../prompts/references/task.
 pub const REFERENCE_REQUEST: &str = include_str!("../../../prompts/references/request.md");
 const SEARCH_DOCUMENT: &str = include_str!("../../../prompts/search/document.toml");
 const RUNNER: &str = include_str!("../../../prompts/runner.toml");
+const PRESET: &str = include_str!("../../../prompts/presets.toml");
 const REPAIR: &str = include_str!("../../../prompts/repair.toml");
 
 /// The platform's rule against destroying the system, which every run's instructions end with.
@@ -39,6 +40,21 @@ pub const SELF_PRESERVATION: &str = include_str!("../../../prompts/rules/self-pr
 
 /// The folder the deployment places the skills in, under the deploy tree.
 pub const SKILLS: &str = "prompts/skills";
+
+/// The node preset a store is seeded with.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SeedPreset {
+  pub name: String,
+  pub purpose: String,
+  pub map: PresetMap,
+}
+
+pub fn seed_preset() -> &'static SeedPreset {
+  static SEED: LazyLock<SeedPreset> =
+    LazyLock::new(|| toml::from_str(PRESET).expect("prompts/presets.toml reads"));
+  &SEED
+}
 
 /// The words of the notices.
 #[derive(Debug, Clone, Deserialize)]

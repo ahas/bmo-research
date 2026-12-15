@@ -51,6 +51,9 @@ research runs.
 - `asker`: who asked, as the room knows them; default: the person who asked. `options`: such as a brief, a table or the
   full document.
 - `model`, `provider`: pass them only where the owner named a model for this research; default: the role's own.
+- `preset`: the node preset the mind map is made from (`research/presets`); leave it out for the usual one.
+  `include`: the keys of its optional nodes to take too, such as `["measurement"]` where the owner asked for our
+  own measurement.
 - The supervisor whose turn makes the call is read from this session itself and kept on the run, so the
   research follows it where the role's agents follow their asker; no argument names it.
 - Answer: `Research run <id> on <key> is <state> on <provider> · <model>.` That is all this call answers: the
@@ -112,6 +115,24 @@ Read one rulebook this search run was handed, whole, once its deciding section s
 - `recipients` and `rooms`: `category` is required. `add` and `remove` take `room` (a receiver room id) or, for
   `recipients` alone, `agent` (an agent that answers no room); pass exactly one.
 
+`categories` takes `preset` on `add` and `change`, the node preset its deep dives are mapped by; an empty one
+on a `change` names none.
+
+## research/presets
+
+A preset is the set of nodes and links a research's mind map starts from. `action` is `list`, `show`, `put` or
+`remove`; default: `list`.
+
+    bmo use research/presets --json '{"action": "show", "name": "default"}'
+    bmo use research/presets --json '{"action": "put", "name": "gpu", "purpose": "Graphics cards.", "nodes": [{"key": "power", "ko": "<Korean name>", "en": "Power draw", "holds": "What the card draws under load."}]}'
+
+- `show` answers the preset as JSON, in the fields `put` takes.
+- `put` makes the preset or replaces it whole, so change one by putting back what `show` answered with the change
+  made. `nodes` (required): each `key` (lower-case letters, digits and -), `ko`, `en` and `holds`, with
+  `optional` for a node taken only where a research includes it. `links`: each `from` and `to` by key, with a
+  `label`. `x` and `y` are where the console drew a node: keep them.
+- `remove` needs `name`; `default` and a preset a category names are not removed.
+
 ## research/stop and research/resume
 
     bmo use research/stop --json '{"category": "it"}'
@@ -132,7 +153,7 @@ Read one rulebook this search run was handed, whole, once its deciding section s
 | `this run was handed no rulebook` | go on without one |
 | `400 bad-request: ...` (such as `category x does not take the shape y`, `item N filed no document M`) | fix what the sentence names |
 | `404 not-found: ...` | the item, category or source does not exist, or is not this owner's to view: read the ids with `research/queue` or the entry's `list` |
-| `409 conflict: ...` | the item's state does not allow it, or the name is taken: read it back with `research/queue` or `list` |
+| `409 conflict: ...` | the item's state does not allow it, the name is taken, or the preset is the default one or a category names it: read it back with `research/queue` or `list` |
 | `503 unavailable: ...` from `research/run` | the run cannot go out now: tell the room and try again later |
 | `the record's ownerAccount: ...`, `the record's labels.unit: ...`, `the session record names no owner: ...` | the session's record is broken: do not retry; tell the room what failed, with the sentence |
 | `401`, `500 failed`, `502 upstream-failed`, the daemon's settings or `BMO_DATA_DIR` not read, no `prompts/skills`, a connection error | the research unit is broken: tell the room what failed, with the sentence |

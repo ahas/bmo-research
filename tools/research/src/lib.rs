@@ -33,6 +33,7 @@ pub const ENTRIES: &[&str] = &[
   "run",
   "rulebook",
   "skill",
+  "presets",
 ];
 
 /// The folder under which a skill is read: `prompts/skills` under the tool's working folder or the nearest
@@ -328,6 +329,7 @@ pub async fn call(client: &ResearchClient, name: &str, arguments: &Value) -> Res
       Ok(format!("#{} {} is dismissed.", item.id, item.name))
     }
     "categories" => categories(client, arguments).await,
+    "presets" => presets(client, arguments).await,
     "sources" => sources(client, arguments).await,
     "recipients" => recipients(client, arguments, false).await,
     "rooms" => recipients(client, arguments, true).await,
@@ -356,6 +358,8 @@ pub async fn call(client: &ResearchClient, name: &str, arguments: &Value) -> Res
         provider: text(arguments, "provider"),
         model: text(arguments, "model"),
         asked_by: text(arguments, "askedBy"),
+        preset: text(arguments, "preset"),
+        include: words(arguments, "include"),
       };
       let run = client.ask_research(&ask).await?;
       Ok(format!(
@@ -571,7 +575,10 @@ async fn categories(client: &ResearchClient, arguments: &Value) -> Result<String
       let lines: Vec<String> = page
         .items
         .iter()
-        .map(|c| format!("{} ({}, {}): {}", c.name, c.shape.as_str(), c.state.as_str(), c.purpose))
+        .map(|c| {
+          let preset = c.preset.as_ref().map(|preset| format!(" [preset {preset}]")).unwrap_or_default();
+          format!("{} ({}, {}): {}{preset}", c.name, c.shape.as_str(), c.state.as_str(), c.purpose)
+        })
         .collect();
       Ok(lines.join("\n"))
     }
@@ -589,6 +596,7 @@ async fn categories(client: &ResearchClient, arguments: &Value) -> Result<String
           model: text(arguments, "model"),
           instruction: text(arguments, "instruction"),
           calendar: calendar_of(arguments),
+          preset: text(arguments, "preset"),
         })
         .await?;
       Ok(format!("Category {} stands, as {}.", category.name, category.shape.as_str()))
@@ -607,6 +615,7 @@ async fn categories(client: &ResearchClient, arguments: &Value) -> Result<String
           Value::Null if arguments.get("calendar").is_some() => Some(None),
           _ => calendar_of(arguments).map(Some),
         },
+        preset: arguments["preset"].as_str().map(String::from),
       };
       let category = client.change_category(&name, &change).await?;
       Ok(format!(
@@ -620,6 +629,56 @@ async fn categories(client: &ResearchClient, arguments: &Value) -> Result<String
       Ok(format!("Category {name} is taken away."))
     }
     other => Err(format!("{other} is no action of research/categories")),
+  }
+}
+
+async fn presets(client: &ResearchClient, arguments: &Value) -> Result<String, String> {
+  match text(arguments, "action").as_deref().unwrap_or("list") {
+    "list" => {
+      let page = client.presets().await?;
+      let lines: Vec<String> = page
+        .items
+        .iter()
+        .map(|p| {
+          let keys: Vec<&str> = p.map.nodes.iter().map(|node| node.key.as_str()).collect();
+          format!("{} ({}): {}", p.name, keys.join(", "), p.purpose)
+        })
+        .collect();
+      Ok(lines.join("\n"))
+    }
+    // The preset as `put` takes it, so it is read, changed and put back whole.
+    "show" => {
+      let preset = client.preset(&need_text(arguments, "name")?).await?;
+      let shown = json!({
+        "name": preset.name,
+        "purpose": preset.purpose,
+        "nodes": preset.map.nodes,
+        "links": preset.map.links,
+      });
+      serde_json::to_string_pretty(&shown).map_err(|e| e.to_string())
+    }
+    "put" => {
+      let name = need_text(arguments, "name")?;
+      let nodes = arguments.get("nodes").ok_or("the call names no nodes")?;
+      let links = arguments.get("links").cloned().unwrap_or_else(|| json!([]));
+      let map: PresetMap = serde_json::from_value(json!({ "nodes": nodes, "links": links }))
+        .map_err(|e| format!("the preset's nodes and links do not read: {e}"))?;
+      let purpose = match arguments["purpose"].as_str() {
+        Some(purpose) => purpose.to_owned(),
+        None => {
+          let held = client.presets().await?.items.into_iter().find(|preset| preset.name == name);
+          held.map(|preset| preset.purpose).unwrap_or_default()
+        }
+      };
+      let preset = client.put_preset(&name, &PresetPut { purpose, map }).await?;
+      Ok(format!("Preset {} stands, with {} nodes.", preset.name, preset.map.nodes.len()))
+    }
+    "remove" => {
+      let name = need_text(arguments, "name")?;
+      client.remove_preset(&name).await?;
+      Ok(format!("Preset {name} is taken away."))
+    }
+    other => Err(format!("{other} is no action of research/presets")),
   }
 }
 

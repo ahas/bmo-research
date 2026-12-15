@@ -56,6 +56,7 @@ async fn categories_are_listed_added_with_the_owner_s_room_changed_and_taken_awa
     model: None,
     instruction: None,
     calendar: None,
+    preset: None,
   };
   let made = client.add_category(&new).await.unwrap();
   assert_eq!((made.cadence_minutes, made.provider.as_deref()), (30, Some("claude-code")));
@@ -495,6 +496,7 @@ async fn a_topic_is_registered_with_its_instruction_and_its_calendar_and_changed
       realm: "mine".into(),
       calendar_id: "work".into(),
     }),
+    preset: None,
   };
   let made = client.add_category(&topic).await.unwrap();
   assert_eq!((made.shape, made.gather_minutes), (CategoryShape::Topic, Some(30)));
@@ -598,4 +600,114 @@ async fn a_topic_is_registered_with_its_instruction_and_its_calendar_and_changed
   )
   .await;
   assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+fn preset_of(keys: &[&str], links: &[(&str, &str)]) -> PresetPut {
+  let node = |key: &&str| PresetNode {
+    key: (*key).into(),
+    ko: "name".into(),
+    en: "Name".into(),
+    holds: "What it holds.".into(),
+    optional: false,
+    x: None,
+    y: None,
+  };
+  let link = |(from, to): &(&str, &str)| PresetLink {
+    from: (*from).into(),
+    to: (*to).into(),
+    label: String::new(),
+  };
+  PresetPut {
+    purpose: "A test's.".into(),
+    map: PresetMap {
+      nodes: keys.iter().map(node).collect(),
+      links: links.iter().map(link).collect(),
+    },
+  }
+}
+
+#[tokio::test]
+async fn presets_are_made_replaced_and_taken_away_and_refused_when_malformed_or_in_use() {
+  let (_ground, base, client) = served().await;
+  let seeded = client.preset("default").await.unwrap();
+  let whole = PresetPut {
+    purpose: seeded.purpose.clone(),
+    map: seeded.map.clone(),
+  };
+  assert_eq!(client.put_preset("default", &whole).await.unwrap().map, seeded.map);
+
+  let mut made = preset_of(&["power", "noise"], &[("noise", "power")]);
+  (made.map.nodes[0].x, made.map.nodes[0].y) = (Some(12.5), Some(-4.0));
+  let stands = client.put_preset("gpu", &made).await.unwrap();
+  assert_eq!((stands.name.as_str(), &stands.map), ("gpu", &made.map));
+  let replaced = client.put_preset("gpu", &preset_of(&["power"], &[])).await.unwrap();
+  assert_eq!(replaced.map.nodes.len(), 1);
+  let names: Vec<String> = client.presets().await.unwrap().items.into_iter().map(|p| p.name).collect();
+  assert_eq!(names, ["default", "gpu"]);
+
+  let mut unnamed = preset_of(&["power"], &[]);
+  unnamed.map.nodes[0].ko = " ".into();
+  let mut empty_holds = preset_of(&["power"], &[]);
+  empty_holds.map.nodes[0].holds = String::new();
+  for (name, bad) in [
+    ("gpu", preset_of(&[], &[])),
+    ("Gpu", preset_of(&["power"], &[])),
+    ("gpu", preset_of(&["Power"], &[])),
+    ("gpu", preset_of(&["power", "power"], &[])),
+    ("gpu", unnamed),
+    ("gpu", empty_holds),
+    ("gpu", preset_of(&["power"], &[("power", "noise")])),
+    ("gpu", preset_of(&["power"], &[("power", "power")])),
+  ] {
+    let refused = client.put_preset(name, &bad).await.unwrap_err();
+    assert!(refused.starts_with("400 bad-request"), "{refused}");
+  }
+  assert_eq!(client.preset("gpu").await.unwrap().map, replaced.map, "a refused put changes nothing");
+
+  let (status, _) =
+    raw(&base, reqwest::Method::PATCH, "/categories/it", Some(json!({"preset": "nothing"}))).await;
+  assert_eq!(status, StatusCode::BAD_REQUEST);
+  let topic = NewCategory {
+    name: "cards".into(),
+    purpose: "Cards.".into(),
+    shape: CategoryShape::ManualOrInvestigation,
+    cadence_minutes: None,
+    gather_minutes: None,
+    provider: None,
+    model: None,
+    instruction: None,
+    calendar: None,
+    preset: Some("nothing".into()),
+  };
+  assert!(client.add_category(&topic).await.unwrap_err().starts_with("400 bad-request"));
+  let named = NewCategory {
+    preset: Some("gpu".into()),
+    ..topic
+  };
+  assert_eq!(client.add_category(&named).await.unwrap().preset.as_deref(), Some("gpu"));
+
+  for name in ["default", "gpu"] {
+    let refused = client.remove_preset(name).await.unwrap_err();
+    assert!(refused.starts_with("409 conflict"), "{refused}");
+  }
+  let none = CategoryChange {
+    preset: Some(String::new()),
+    ..CategoryChange::default()
+  };
+  assert_eq!(client.change_category("cards", &none).await.unwrap().preset, None);
+  client.remove_preset("gpu").await.unwrap();
+  assert!(client.preset("gpu").await.unwrap_err().starts_with("404 not-found"));
+  assert!(client.remove_preset("gpu").await.unwrap_err().starts_with("404 not-found"));
+}
+
+#[tokio::test]
+async fn presets_are_reached_as_the_research_settings_are() {
+  let (ground, base, _client) = served().await;
+  let other = ResearchClient::new(&base).with_token("test-token").for_owner(Some(Owner::Account(12)));
+  assert!(other.presets().await.unwrap_err().starts_with("404 not-found"));
+  ground.world.lock().unwrap().relate("user:12", "viewer", "research/settings:research");
+  assert_eq!(other.preset("default").await.unwrap().name, "default");
+  let refused = other.put_preset("gpu", &preset_of(&["power"], &[])).await.unwrap_err();
+  assert!(refused.starts_with("403 forbidden"), "{refused}");
+  assert!(other.remove_preset("default").await.unwrap_err().starts_with("403 forbidden"));
 }

@@ -135,7 +135,7 @@ the one to read.
 | GET | `/categories` | The categories by name. |
 | POST | `/categories` | Register a category; 201 with the category, its first recipient the owner's private room. |
 | GET | `/categories/{categoryName}` | One category. |
-| PATCH | `/categories/{categoryName}` | Change `purpose`, `cadenceMinutes`, `gatherMinutes`, `provider`, `model`, `instruction` or `calendar`. |
+| PATCH | `/categories/{categoryName}` | Change `purpose`, `cadenceMinutes`, `gatherMinutes`, `provider`, `model`, `instruction`, `calendar` or `preset`. |
 | DELETE | `/categories/{categoryName}` | Take a category away with its recipients; 204. |
 
 - **A category** (`docs/design.md`, 「Categories」) is `name`, `purpose` (a line), `shape`,
@@ -144,7 +144,8 @@ the one to read.
   others), `provider` and `model` (its road, null where the settings' `road` stands), `instruction` (a
   `topic` category's own question, null for another shape), `calendar` (the calendar a `topic` category's
   dated findings are written to, `realm` — `mine` or `organization` — and `calendarId`; null where it
-  writes none), `state` (`running` or `stopped`), `stateAt` and `createdAt`.
+  writes none), `preset` (the node preset its deep dives are mapped by, 「presets」; null where it names none),
+  `state` (`running` or `stopped`), `stateAt` and `createdAt`.
 - **Its shape** says what a run of its items is asked for (「The questions」): `manual-or-investigation`,
   each item as a manual or an investigation by its kind; `advisory`, each item as a security advisory
   judged against the stack (「stack」); `brief`, every waiting item of the category gathered into one brief
@@ -158,13 +159,14 @@ the one to read.
   minutes, on the settings' road, with no source. A category taken away is not brought back.
 - **A new category** names `name` (a lower-case letter, then lower-case letters, digits and `-`, at most 32),
   `purpose` and `shape`, and may name `cadenceMinutes` (60), `gatherMinutes`
-  (1440 for a `brief` or a `topic` category, refused for another), `provider` and `model`. A `topic`
+  (1440 for a `brief` or a `topic` category, refused for another), `provider`, `model` and `preset`. A `topic`
   category names its `instruction` and may name its `calendar`; either named for another shape, a `topic`
   with no instruction, or a `calendar` whose realm is neither `mine` nor `organization` or whose
   `calendarId` is empty, is 400 `bad-request`. A name taken is 409
   `conflict`; a shape outside the four, or a number below 1, is 400 `bad-request`.
-- **A change** leaves out what it keeps; an empty `provider` or `model` gives the settings' road back, and
-  a `calendar` given as null stops a topic writing to one. A topic's instruction is never emptied.
+- **A change** leaves out what it keeps; an empty `provider` or `model` gives the settings' road back, an
+  empty `preset` names none, and a `calendar` given as null stops a topic writing to one. A topic's
+  instruction is never emptied. A `preset` that does not stand is 400 `bad-request`, on a new category too.
 - **A category a source or an item waiting or running still names** is not taken away: 409 `conflict`.
 
 ### sources
@@ -462,6 +464,26 @@ the one to read.
   agency's `GET /roles` does not list, a strategy outside the three, a gap below 0, a key that is no research
   key, branches below 0 or a budget under a page is 400 `bad-request`; it is answered
   with the settings as they now stand.
+
+### presets
+
+| Method | Path | Does |
+|---|---|---|
+| GET | `/presets` | The node presets by name. |
+| GET | `/presets/{name}` | One preset. |
+| PUT | `/presets/{name}` | Make the preset, or replace it whole; 200 with it. |
+| DELETE | `/presets/{name}` | Take a preset away; 204. |
+
+- **A preset** is `name`, `purpose` (a line, may be empty), `map` and `updatedAt`. Its `map` holds `nodes`,
+  each `key`, `ko` and `en` (its names), `holds` (what it holds), `optional` (taken only where a research
+  includes it) and `x` and `y` (where an editor drew it, left out where it was never placed), and `links`,
+  each `from` and `to` (node keys) and `label`.
+- **A put** names `map` and may name `purpose`. A map with no node, a name or a key that is not lower-case
+  letters, digits and `-`, a key on two nodes, an empty `ko`, `en` or `holds`, a link naming no node of the
+  map, or a link from a node to itself is 400 `bad-request`.
+- **Presets are reached as the research settings are:** reading takes `viewer` on them, changing `editor`.
+- **`default` stands from the store's first start** and is changed like any other but never removed. Removing
+  it, or a preset a category names, is 409 `conflict`.
 
 ## The deep dive
 
@@ -921,12 +943,13 @@ names none is refused, for every entry, the skill readers among them.
 | `research/taken` | `item`, `job` | `PATCH /queue/{itemId}` | `research.ask` |
 | `research/dismiss` | `item` | `PATCH /queue/{itemId}` | `research.ask` |
 | `research/categories` | `action` (`list`, `add`, `remove`, `change`) and the category's fields | `GET`, `POST`, `PATCH`, `DELETE /categories` | `research.ask` |
+| `research/presets` | `action` (`list`, `show`, `put`, `remove`), `name`, `purpose?`, `nodes`, `links?` | `GET`, `PUT`, `DELETE /presets` | `research.ask` |
 | `research/sources` | `action` (`list`, `add`, `remove`) and the source's fields | `GET`, `POST`, `DELETE /sources` | `research.ask` |
 | `research/recipients` | `action` (`list`, `add`, `remove`), `category`, `room?` or `agent?` | `GET`, `POST`, `DELETE /categories/{categoryName}/recipients` | `research.ask` |
 | `research/rooms` | `action` (`list`, `add`, `remove`), `category`, `room?` | the same, for the recipients that are rooms | `research.ask` |
 | `research/stop` | `category?` | `PATCH /state` | `research.ask` |
 | `research/resume` | `category?` | `PATCH /state` | `research.ask` |
-| `research/run` | `key`, `query`, `options?`, `roomId?`, `provider?`, `model?`, `asker?` | `POST /research-runs` | `research.ask` |
+| `research/run` | `key`, `query`, `options?`, `roomId?`, `provider?`, `model?`, `asker?`, `preset?`, `include?` | `POST /research-runs` | `research.ask` |
 | `research/rulebook` | `name` | none: it reads the skill from the deploy tree, and the asker's own rule from the data root | `web.rulebooks` |
 | `research/skill` | `name`, `asker?` | none: it reads the skill from the deploy tree, and the asker's own rule from the data root | `research.ask` |
 

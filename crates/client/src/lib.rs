@@ -262,6 +262,8 @@ pub struct Category {
   pub instruction: Option<String>,
   /// the calendar a `topic` category's dated findings are written to; null where it writes none
   pub calendar: Option<CalendarTarget>,
+  /// the node preset its deep dives are mapped by; null where it names none
+  pub preset: Option<String>,
   pub state: Running,
   pub state_at: Option<i64>,
   pub created_at: i64,
@@ -286,10 +288,13 @@ pub struct NewCategory {
   pub instruction: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub calendar: Option<CalendarTarget>,
+  /// the node preset its deep dives are mapped by
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub preset: Option<String>,
 }
 
-/// A change of a category; a field left out keeps what it holds, an empty road gives the settings' back, and
-/// a calendar given as null stops a topic writing to one.
+/// A change of a category; a field left out keeps what it holds, an empty road gives the settings' back, an
+/// empty preset names none, and a calendar given as null stops a topic writing to one.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CategoryChange {
@@ -309,6 +314,8 @@ pub struct CategoryChange {
   #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "named_or_null")]
   #[schemars(with = "Option<CalendarTarget>")]
   pub calendar: Option<Option<CalendarTarget>>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub preset: Option<String>,
 }
 
 // A field a change may name as null: left out is none, null is `Some(None)`.
@@ -751,6 +758,12 @@ pub struct ResearchRunAsk {
   /// record and never off what the model wrote; none for a research no supervisor asked
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub asked_by: Option<String>,
+  /// the node preset the run's mind map is made from
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub preset: Option<String>,
+  /// the keys of the preset's optional nodes this run takes
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub include: Vec<String>,
 }
 
 /// Where a research run stands: `waiting` while no road of its role can carry it, or its card is not granted
@@ -947,6 +960,68 @@ pub struct ResearchSettingsChange {
   pub engine_interval_ms: Option<Option<i64>>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub keys: Option<Vec<ResearchKeySettings>>,
+}
+
+/// A node every mind map of its preset holds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetNode {
+  /// lower-case letters, digits and -, once in its map
+  pub key: String,
+  /// its Korean name
+  pub ko: String,
+  /// its English name
+  pub en: String,
+  /// what the node holds, a line
+  pub holds: String,
+  /// true for a node a run takes only where its ask includes it
+  #[serde(default)]
+  pub optional: bool,
+  /// where the editor drew it; null where it was never placed
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub x: Option<f64>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub y: Option<f64>,
+}
+
+/// A link from one of a preset's nodes to another, by their keys.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetLink {
+  pub from: String,
+  pub to: String,
+  /// what the link says of the two; empty where it says nothing
+  #[serde(default)]
+  pub label: String,
+}
+
+/// The nodes and links of a preset, the nodes in the order a run digs into them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetMap {
+  pub nodes: Vec<PresetNode>,
+  #[serde(default)]
+  pub links: Vec<PresetLink>,
+}
+
+/// A named set of nodes a research's mind map starts from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Preset {
+  pub name: String,
+  /// what the preset is for, a line; may be empty
+  pub purpose: String,
+  pub map: PresetMap,
+  pub updated_at: i64,
+}
+
+/// A preset asked to stand under its name, made or replaced whole.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetPut {
+  #[serde(default)]
+  pub purpose: String,
+  pub map: PresetMap,
 }
 
 /// The unit's client, calling the routes `docs/api.md` states.
@@ -1206,6 +1281,24 @@ impl ResearchClient {
     change: &ResearchSettingsChange,
   ) -> Result<ResearchSettings, String> {
     self.call(self.req(reqwest::Method::PUT, "/research-settings").json(change)).await
+  }
+
+  pub async fn presets(&self) -> Result<Page<Preset>, String> {
+    self.call(self.req(reqwest::Method::GET, "/presets")).await
+  }
+
+  pub async fn preset(&self, name: &str) -> Result<Preset, String> {
+    self.call(self.req(reqwest::Method::GET, &format!("/presets/{name}"))).await
+  }
+
+  pub async fn put_preset(&self, name: &str, preset: &PresetPut) -> Result<Preset, String> {
+    self
+      .call(self.req(reqwest::Method::PUT, &format!("/presets/{name}")).json(preset))
+      .await
+  }
+
+  pub async fn remove_preset(&self, name: &str) -> Result<(), String> {
+    self.empty(self.req(reqwest::Method::DELETE, &format!("/presets/{name}"))).await
   }
 
   // The request under the first bearer where there is one, and under the token where there is none or it is

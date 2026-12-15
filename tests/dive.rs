@@ -2381,6 +2381,8 @@ async fn a_restarted_daemon_cuts_the_runs_it_left_open_and_takes_up_its_tries() 
         model: "flash-next",
         branches_allowed: 0,
         tells,
+        preset: None,
+        nodes: None,
       })
       .unwrap()
   };
@@ -3003,6 +3005,8 @@ async fn a_continuing_run_asks_the_rounds_after_the_last_its_chain_answered() {
         model: "flash-next",
         branches_allowed: 0,
         tells: false,
+        preset: None,
+        nodes: None,
       })
       .unwrap()
   };
@@ -3478,6 +3482,7 @@ fn topic(store: &Store, name: &str, calendar: bool) {
           realm: "mine".into(),
           calendar_id: "work".into(),
         }),
+        preset: None,
       },
       support::account(),
     )

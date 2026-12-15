@@ -214,6 +214,39 @@ async fn a_change_reaches_only_what_the_record_s_owner_holds_a_relation_on() {
 }
 
 #[tokio::test]
+async fn a_preset_is_shown_in_the_fields_a_put_takes_and_named_by_a_category() {
+  let (ground, root) = daemon().await;
+  let asking = ["research.ask"];
+  let call = async |entry: &str, arguments: Value| {
+    let answer = research_tool::answer(handed(&root, entry, arguments, &asking)).await;
+    (answer["isError"] == true, text(&answer).to_owned())
+  };
+  let (_, shown) = call("research/presets", json!({"action": "show", "name": "default"})).await;
+  let mut preset: Value = serde_json::from_str(&shown).unwrap();
+  preset["action"] = json!("put");
+  preset["name"] = json!("gpu");
+  preset.as_object_mut().unwrap().remove("purpose");
+  let (refused, said) = call("research/presets", preset).await;
+  assert!(!refused, "{said}");
+  assert_eq!(said, "Preset gpu stands, with 7 nodes.");
+  let stored = |name: &str| ground.app.store.preset(name).unwrap().map;
+  assert_eq!(stored("gpu"), stored("default"));
+  let (_, listed) = call("research/presets", json!({})).await;
+  assert!(listed.contains("gpu (maker-claims, "), "{listed}");
+
+  let (refused, said) =
+    call("research/categories", json!({"action": "change", "name": "it", "preset": "gpu"})).await;
+  assert!(!refused, "{said}");
+  let (_, categories) = call("research/categories", json!({})).await;
+  assert!(categories.contains("[preset gpu]"), "{categories}");
+  let (refused, said) = call("research/presets", json!({"action": "remove", "name": "gpu"})).await;
+  assert!(refused && said.contains("409 conflict"), "{said}");
+  call("research/categories", json!({"action": "change", "name": "it", "preset": ""})).await;
+  let (refused, said) = call("research/presets", json!({"action": "remove", "name": "gpu"})).await;
+  assert!(!refused, "{said}");
+}
+
+#[tokio::test]
 async fn a_request_that_is_no_call_or_names_no_entry_is_refused() {
   let (_ground, root) = daemon().await;
   let mut other = handed(&root, "research/ask", json!({}), &[]);

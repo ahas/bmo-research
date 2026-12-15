@@ -50,6 +50,10 @@
     "name": {
       "type": "string"
     },
+    "preset": {
+      "description": "The node preset its deep dives are mapped by; empty on a change names none.",
+      "type": "string"
+    },
     "provider": {
       "description": "Empty gives the settings' road back.",
       "type": "string"

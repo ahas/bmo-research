@@ -477,7 +477,7 @@ take; so its own area stays the research and the measurement, however many categ
 - **The store** (`docs/store.md`): SQLite under the data root's `research/` folder: `categories`,
   `sources`, `seen`, `queue`, `runs`, `reports`, `rooms`, `pages` (what each filed page and room's document
   holds and still lacks), `facts` (the economy category's figures),
-  `stack` (the security category's inventory), `demands` (the arbiter demands held), and the runner's `research_runs`, `research_log`,
+  `stack` (the security category's inventory), `presets` (the node sets a mind map starts from), `demands` (the arbiter demands held), and the runner's `research_runs`, `research_log`,
   `research_holds` and `research_settings`. The schema starts at the 1.0.0 baseline, laid at start where none is.
 
 ## Who reaches what
@@ -486,7 +486,8 @@ take; so its own area stays the research and the measurement, however many categ
   store answers it; the unit keeps no permission rule of its own and treats no account apart.
 - **Each thing kept is a relation object:** `research/category:<name>`, `research/item:<id>`,
   `research/run:<id>`, `research/stack:<id>` and `research/settings:research`. A source and a recipient are
-  reached through their category, a try through its item, a fact and a run's log through their run.
+  reached through their category, a try through its item, a fact and a run's log through their run. A node
+  preset is reached through the settings' object.
 - **What is made is its maker's:** a category, an ask, a stack row and a research run are written with the
   caller's `owner` relation as they are made; an item the scan takes in is its category's owner's, and a
   deep dive's run its item's. A relation not written at once is written on the daemon's next pass.
@@ -502,9 +503,9 @@ take; so its own area stays the research and the measurement, however many categ
 `docs/api.md` is the contract: `/health`, `/categories`, `/sources`, `/queue` and `/queue/{item}` (ask,
 dismiss, taken, reorder), `/runs`, `/rooms`, `/facts`, `/stack`, `/state` (running or stopped, whole or by
 category, with `PATCH` to stop and resume, and what holds the queue while a run's engine is not granted), and the runner's
-`/research-runs`, `/research-settings` and `/branches`. The tools the tool host places under the namespace
+`/research-runs`, `/research-settings`, `/presets` and `/branches`. The tools the tool host places under the namespace
 `research` are the chat agent's doors to the same: `research/ask`, `research/queue`, `research/taken`,
-`research/dismiss`, `research/categories`, `research/sources`, `research/rooms`, `research/stop`,
+`research/dismiss`, `research/categories`, `research/presets`, `research/sources`, `research/rooms`, `research/stop`,
 `research/resume` and `research/run`, each calling for the session's owner and reaching what that owner
 holds a relation on. A search run is shown `research/rulebook`, the reader of the rulebooks its record names, and the chat line
 `research/skill`, the reader of every research skill, each with the asker's own rule for its kind where
