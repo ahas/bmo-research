@@ -522,12 +522,21 @@ pub struct RunnerWords {
 }
 
 /// What a mapped run's request says of its map (`docs/runner.md`, 「The mind map」): `{nodes}` set to a line
-/// per node and `{links}` to `links`, which holds a line per link, or to nothing where the map has no link.
+/// per node and `{links}` to `links`, which holds a line per link, or to nothing where the map has no link;
+/// and the node passes' question (「The node passes」).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NodesAsk {
   pub request: String,
   pub links: String,
+  /// `{node}` set to the node, `{holds}` to what it holds and `{pages}` to the passes' page budget.
+  pub question: String,
+  /// What a node a pass added is said to hold, since no preset says it.
+  pub added: String,
+  /// The page budget all of a run's passes share.
+  pub pages: u64,
+  /// How many passes a run of each research key may take; a key left out takes none.
+  pub most: BTreeMap<String, usize>,
 }
 
 /// What a search's result is asked where it left cells, product links or pictures unfilled
@@ -540,6 +549,7 @@ pub struct FillAsk {
   pub question: String,
   pub section: String,
   pub product: String,
+  pub node: String,
   pub pages: u64,
   pub rounds: usize,
 }
@@ -599,6 +609,10 @@ pub struct ReviewAsk {
   /// looked for, `{section}` set to its name, and what makes it one.
   pub unshown: String,
   pub unshown_why: String,
+  /// The fault the runner adds of its own for a node of the run's map no section stands for, `{node}` set to
+  /// it, and what makes it one.
+  pub node_missing: String,
+  pub node_missing_why: String,
   pub rulebook: String,
   pub section: String,
   pub sends: usize,

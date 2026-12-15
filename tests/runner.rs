@@ -14,8 +14,8 @@ use std::time::Duration;
 use bmo_research_client::*;
 use reqwest::StatusCode;
 use research_server::document::draw;
-use research_server::runner::{finish_told, written};
-use research_server::store::now_ms;
+use research_server::runner::{Filing, PageAsk, finish_told, launch, node_order, written};
+use research_server::store::{NewResearchRun, now_ms};
 use research_server::words;
 use serde_json::{Value, json};
 
@@ -68,6 +68,10 @@ fn sessions(ground: &support::Ground) -> Vec<Value> {
 #[tokio::test]
 async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
   let (ground, _base, client) = served().await;
+  let every_node = mapped_result(&USUAL, &[])
+    .replace("TITLE: Thing-7B", "TITLE: Research 1")
+    .replace("It serves.", "Run 1 answered.");
+  ground.world.lock().unwrap().raw.insert(1, every_node);
   let asked = client
     .ask_research(&ResearchRunAsk {
       key: "search:thorough".into(),
@@ -89,6 +93,7 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
   assert_eq!(run.link.as_deref(), Some("https://share.example/d901"));
   let rounds = &words::runner().rounds["search:thorough"].rounds;
   let mut turns = vec!["research-1".to_string()];
+  turns.extend((1..=USUAL.len()).map(|pass| format!("research-1-node-{pass}")));
   turns.extend(rounds.iter().map(|round| format!("research-1-{round}")));
   turns.push("research-1-review-1".to_string());
   turns.push("research-1-narration".to_string());
@@ -101,7 +106,11 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
   assert!(ground.run_slots().is_empty(), "a run asks no slot and stands in no role's line");
 
   let started = sessions(&ground);
-  assert_eq!(started.len(), 4, "the first answer's, the rounds', the review's and the narration's");
+  assert_eq!(
+    started.len(),
+    5,
+    "the first answer's, the node passes', the rounds', the review's and the narration's"
+  );
   let first = &started[0];
   assert_eq!(
     (
@@ -116,7 +125,7 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
   for field in ["slot", "provider", "model", "cwd"] {
     assert!(first.get(field).is_none(), "a seat names its own road, so a start names no {field}");
   }
-  assert_eq!(started[1]["agent"], "seat-01", "the rounds' session goes out as the run's seat too");
+  assert_eq!(started[2]["agent"], "seat-01", "the rounds' session goes out as the run's seat too");
   assert!(first.get("boundMs").is_none(), "no turn of a run is cut");
   let system = first["systemPrompt"].as_str().unwrap();
   assert!(
@@ -163,7 +172,13 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
     first["toolsAllowed"].as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
   assert!(allowed.contains(&"web.branches") && allowed.contains(&"web.rulebooks"), "{allowed:?}");
 
-  let rounds_session = &started[1];
+  let passes = &started[1]["labels"]["research"];
+  assert_eq!(
+    (&passes["pages"], &passes["branches"]),
+    (&json!(words::runner().nodes.pages), &json!(0))
+  );
+  assert!(started[1]["toolsAllowed"].as_array().unwrap().contains(&json!("web.rulebooks")));
+  let rounds_session = &started[2];
   assert_eq!(rounds_session["labels"]["research"]["branches"], 0);
   assert!(rounds_session["labels"]["research"].get("branchesAt").is_none());
   assert!(rounds_session["labels"]["research"].get("branchesToken").is_none());
@@ -207,7 +222,7 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
     .into_iter()
     .map(|a| a.path)
     .collect();
-  assert_eq!(ended.len(), 4, "every session the run sat through was ended");
+  assert_eq!(ended.len(), 5, "every session the run sat through was ended");
   let started: Vec<Value> = ground
     .asked_path("agency", "POST", "/sessions")
     .into_iter()
@@ -216,7 +231,7 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
     .collect();
   assert_eq!(
     started.iter().map(|s| s["agent"].clone()).collect::<Vec<_>>(),
-    [json!("seat-01"), json!("seat-01"), json!("seat-01"), json!("seat-01")],
+    vec![json!("seat-01"); 5],
     "every session the run sits through goes out as its one seat"
   );
   let order: Vec<String> = ground
@@ -238,7 +253,9 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
       "DELETE /sessions/voyager@run:2",
       "POST /sessions",
       "DELETE /sessions/voyager@run:3",
+      "POST /sessions",
       "DELETE /sessions/voyager@run:4",
+      "DELETE /sessions/voyager@run:5",
     ],
     "each session starts before the one it replaces is ended, and none is left standing when the run ends"
   );
@@ -1716,6 +1733,226 @@ fn a_mapped_request_names_each_node_and_link_in_the_language_of_the_question() {
     let plain = research_server::runner::request(&ask, "The question.", kept, None);
     assert!(asked.starts_with(plain.split("Asked at").next().unwrap()), "{plain}");
     assert!(!plain.contains(&claims.holds) && !plain.contains('{'), "{plain}");
+  }
+}
+
+// The node passes and the missing nodes of a mapped run (`docs/runner.md`, 「The node passes」 and 「The fill」).
+
+fn keys(of: &[&str]) -> Vec<String> {
+  of.iter().map(|key| (*key).to_owned()).collect()
+}
+
+/// A result holding a shown section per node, then one per name no preset node marks.
+fn mapped_result(nodes: &[&str], others: &[&str]) -> String {
+  let marked = nodes.iter().map(|key| format!("SECTION: About {key}\nNODE: {key}\n"));
+  let free = others.iter().map(|name| format!("SECTION: {name}\n"));
+  let sections: String = marked
+    .chain(free)
+    .map(|head| format!("{head}{TABLE_REASON}\nIt says so [1].\n\n"))
+    .collect();
+  format!(
+    "ANSWERED: yes :: the run\nTITLE: Thing-7B\nTOPIC: What it is\n\nVERDICT:\nIt serves.\n\n{sections}\
+     UNCONFIRMED:\n1. Nothing.\nSOURCE [1]: https://example.org/1 :: the answer\n"
+  )
+}
+
+const USUAL: [&str; 6] =
+  ["maker-claims", "maker-figures", "verification", "community", "capabilities", "purpose"];
+
+#[test]
+fn the_passes_take_the_run_s_nodes_then_the_added_ones_each_once_up_to_the_most() {
+  let required = keys(&["a", "b", "c"]);
+  let added = keys(&["b", "x", "y", "x"]);
+  assert_eq!(node_order(&required, &added, &[], 14), keys(&["a", "b", "c", "x", "y"]));
+  assert_eq!(node_order(&required, &added, &keys(&["a", "x"]), 14), keys(&["b", "c", "y"]));
+  assert_eq!(node_order(&required, &added, &keys(&["a", "x"]), 3), keys(&["b"]));
+  assert!(node_order(&required, &added, &[], 0).is_empty());
+}
+
+#[tokio::test]
+async fn a_deep_run_digs_into_each_node_and_is_asked_to_fill_the_ones_left_out() {
+  let (ground, _base, client) = served().await;
+  let first = mapped_result(&["maker-claims"], &[]);
+  let whole = mapped_result(&USUAL, &["Price"]);
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.raw.insert(1, first.clone());
+    world.node = std::iter::repeat_n(whole.clone(), 7).collect();
+    world.fill = std::collections::VecDeque::from(vec![whole.clone()]);
+  }
+  let asked = client
+    .ask_research(&ResearchRunAsk {
+      key: "search:thorough".into(),
+      ..basic_ask()
+    })
+    .await
+    .unwrap();
+  let run = closed(&ground, asked.run_id).await;
+  assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
+
+  let row = ground.app.store.research_run(asked.run_id).unwrap();
+  let passes: Vec<&str> = row.answered.iter().filter_map(|name| name.strip_prefix("node:")).collect();
+  assert_eq!(
+    passes,
+    [&USUAL[..], &["Price"]].concat(),
+    "the run's nodes, then the added one, up to seven"
+  );
+  assert_eq!(row.answered[..passes.len()].len(), 7);
+  assert!(row.answered[7..].iter().all(|name| !name.starts_with("node:")), "the rounds come after");
+
+  let asked_of = |n: usize| {
+    ground.turns_named(&format!("research-1-node-{n}"))[0]["prompt"]
+      .as_str()
+      .unwrap()
+      .to_owned()
+  };
+  let claims = &words::seed_preset().map.nodes[0];
+  assert!(asked_of(1).contains(&format!("maker-claims ({:?}). It holds: {}", claims.en, claims.holds)));
+  assert!(
+    asked_of(7).contains("\"Price\". It holds: what its section says so far."),
+    "{}",
+    asked_of(7)
+  );
+  assert!(asked_of(2).contains("SECTION: Price"), "each pass is handed what the one before wrote");
+  assert!(ground.turns_named("research-1-node-8").is_empty());
+
+  let digging: Vec<Value> = sessions(&ground)
+    .into_iter()
+    .filter(|s| s["labels"]["research"]["pages"] == json!(words::runner().nodes.pages))
+    .collect();
+  assert_eq!(digging.len(), 1, "the passes share one session: {digging:?}");
+
+  let fill = ground.turns_named("research-1-fill-1")[0]["prompt"].as_str().unwrap().to_owned();
+  assert!(
+    fill.contains("no section stands for the node maker-figures (\"Maker's figures\")"),
+    "{fill}"
+  );
+  assert!(fill.contains(&words::runner().fill.node), "{fill}");
+  assert!(!fill.contains(&words::runner().fill.product), "{fill}");
+  assert!(!fill.contains("for the node maker-claims"), "{fill}");
+  assert!(ground.turns_named("research-1-rewrite-1").is_empty(), "the fill left no node missing");
+}
+
+#[tokio::test]
+async fn a_node_still_missing_is_sent_back_and_holds_nothing_back_once_the_sends_are_spent() {
+  let (ground, _base, client) = served().await;
+  let short = mapped_result(&USUAL[..5], &[]);
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.raw.insert(1, short.clone());
+    world.rewrite = Some(short.clone());
+  }
+  let asked = client
+    .ask_research(&ResearchRunAsk {
+      key: "search:basic".into(),
+      preset: Some("default".into()),
+      ..basic_ask()
+    })
+    .await
+    .unwrap();
+  let run = closed(&ground, asked.run_id).await;
+
+  assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
+  assert!(ground.turns_named("research-1-node-1").is_empty(), "a basic run takes no pass");
+  let sends = words::runner().review.sends;
+  let rewrite = ground.turns_named("research-1-rewrite-1")[0]["prompt"].as_str().unwrap().to_owned();
+  assert!(
+    rewrite.contains("The node purpose (\"What it is for\") of the map stands in no section."),
+    "{rewrite}"
+  );
+  assert_eq!(ground.turns_named(&format!("research-1-rewrite-{sends}")).len(), 1);
+  assert!(ground.turns_named("research-1-settle").is_empty());
+  let log = ground.app.store.research_log(1).unwrap();
+  assert!(
+    log.iter().any(|line| line.kind == "review"
+      && line.text.contains("holds the document back no further: purpose (\"What it is for\").")),
+    "{log:?}"
+  );
+}
+
+#[tokio::test]
+async fn study_material_is_neither_dug_into_nor_held_to_nodes() {
+  let (ground, _base, client) = served().await;
+  let lesson = "ANSWERED: yes :: the run\nTITLE: Lesson\nTOPIC: A lesson\nKIND: learning\n\nVERDICT:\nRead on.\n\
+                \n# Part\nPICTURES: none :: the pages carry text alone\nIt says so [1].\n\n# Unconfirmed\nNothing.\n\
+                SOURCE [1]: https://example.org/1 :: the answer\n";
+  ground.world.lock().unwrap().raw.insert(1, lesson.to_owned());
+  let asked = client
+    .ask_research(&ResearchRunAsk {
+      key: "search:thorough".into(),
+      ..basic_ask()
+    })
+    .await
+    .unwrap();
+  let run = closed(&ground, asked.run_id).await;
+
+  assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
+  for turn in ["research-1-node-1", "research-1-fill-1", "research-1-rewrite-1"] {
+    assert!(ground.turns_named(turn).is_empty(), "{turn}");
+  }
+}
+
+#[tokio::test]
+async fn a_continuing_run_digs_the_nodes_the_runs_before_it_left_and_none_once_a_round_answered() {
+  let (ground, _base, _client) = served().await;
+  let store = &ground.app.store;
+  let mut map = words::seed_preset().map.clone();
+  map.nodes.retain(|node| !node.optional);
+  let earlier = |answered: &[&str]| {
+    let run = store
+      .open_research_run(&NewResearchRun {
+        key: "search:thorough",
+        line: "search",
+        query: "What is it?",
+        asker: None,
+        asked_by: None,
+        options: None,
+        room_id: None,
+        provider: "",
+        model: "",
+        branches_allowed: 0,
+        tells: false,
+        owner: None,
+        preset: Some("default"),
+        nodes: Some(&map),
+      })
+      .unwrap();
+    store.keep_research_written(run, &mapped_result(&USUAL, &[])).unwrap();
+    for name in answered {
+      store.keep_round_answered(run, name).unwrap();
+    }
+    store.close_research_run(run, "failed", None, None).unwrap();
+    run
+  };
+  let cases: [(&[&str], usize); 2] =
+    [(&["node:maker-claims", "node:maker-figures"], 4), (&["node:maker-claims", "what"], 0)];
+  for (answered, passes) in cases {
+    let from = earlier(answered);
+    ground.world.lock().unwrap().raw.insert(from + 1, mapped_result(&USUAL, &[]));
+    let ask = ResearchRunAsk {
+      key: "search:thorough".into(),
+      query: "What is it?".into(),
+      ..ResearchRunAsk::default()
+    };
+    let page = PageAsk {
+      category: "manual".into(),
+      continues: Some(from),
+      ..PageAsk::default()
+    };
+    let asked = launch(ground.app.clone(), ask, Filing::Page(page), None).await.ok().unwrap();
+    closed(&ground, asked.run_id).await;
+
+    let turn = |n: usize| ground.turns_named(&format!("research-{}-node-{n}", asked.run_id));
+    let dug = (1..=7).filter(|n| !turn(*n).is_empty()).count();
+    assert_eq!(dug, passes, "{answered:?}");
+    if passes > 0 {
+      assert!(
+        turn(1)[0]["prompt"]
+          .as_str()
+          .unwrap()
+          .contains("Dig into one node of the map now: verification")
+      );
+    }
   }
 }
 

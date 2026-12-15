@@ -2965,7 +2965,15 @@ async fn a_try_asked_again_continues_from_what_the_run_before_it_wrote() {
   ground.app.store.put_preset("default", &changed).unwrap();
   assert_eq!(ground.app.store.item(item.id).unwrap().state, ItemState::Waiting);
   let whole = result_text(&ground.world.lock().unwrap().filed[&1]);
-  ground.world.lock().unwrap().whole = Some(whole);
+  let nodes: String = first
+    .nodes
+    .iter()
+    .flat_map(|map| &map.nodes)
+    .map(|node| {
+      format!("SECTION: About {}\nNODE: {}\n{}\n\n", node.key, node.key, support::OPENING_PICTURES)
+    })
+    .collect();
+  ground.world.lock().unwrap().whole = Some(whole.replacen("SECTION:", &format!("{nodes}SECTION:"), 1));
 
   settle(&ground).await;
 
@@ -2986,8 +2994,8 @@ async fn a_try_asked_again_continues_from_what_the_run_before_it_wrote() {
     .count();
   assert_eq!(
     sessions, 4,
-    "the rounds' session, the fill's, the review's and the narration's: no session is started for a first turn \
-     it does not ask"
+    "the rounds' session, the fill's for the nodes run 1 left out, the review's and the narration's: no session is \
+     started for a first turn it does not ask"
   );
   for round in &words::runner().rounds["search:exhaustive"].rounds {
     assert!(ground.turns_named(&format!("research-2-{round}")).is_empty(), "run 1 answered {round}");

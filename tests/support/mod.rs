@@ -222,6 +222,9 @@ pub struct World {
   /// What each fill turn of a run writes, in the order they are asked; once they run out the writes the run's
   /// result again, which fills nothing of what it was asked.
   pub fill: VecDeque<String>,
+  /// What each node pass of a run writes, in the order they are asked; once they run out the run's
+  /// result again.
+  pub node: VecDeque<String>,
   /// What a deep dive's page-check turn writes; none writes `PASS`.
   pub check: Option<String>,
   /// While set, a page-check turn writes nothing.
@@ -1075,6 +1078,10 @@ async fn research_turn(w: &Shared, name: &str) -> Response {
   if name.contains("-fill-") && world.fill.front().is_some() {
     let filled = world.fill.pop_front().unwrap_or_default();
     return axum::Json(json!({"outcome": "answered", "answer": filled})).into_response();
+  }
+  if name.contains("-node-") && world.node.front().is_some() {
+    let dug = world.node.pop_front().unwrap_or_default();
+    return axum::Json(json!({"outcome": "answered", "answer": dug})).into_response();
   }
   if world.turns_lost.contains(&run) {
     return (

@@ -207,9 +207,9 @@ link, because those are what the runner, and nothing else, gives a run.
   arbiter's grant of a card where its road is an engine the watch stands, a road of its role that can answer
   now, and, for the daemon's deep dives, the machine's room for one more launch (`docs/design.md`, 「A node
   pulls」).
-- **The run's sessions stand one after another:** the first answer's, then the rounds', which also asks the
-  whole document and the fill, then the review's, then the document writer's again for each rewrite and for the
-  narration. Each is started before the session the run stood in is ended, and every session is ended once its
+- **The run's sessions stand one after another:** the first answer's, then the node passes' where the run is
+  mapped, then the rounds', which also asks the whole document and the fill, then the review's, then the
+  document writer's again for each rewrite and for the narration. Each is started before the session the run stood in is ended, and every session is ended once its
   work is over, so no session stands open for nothing. The run never asks a second seat for its review: the
   reviewer goes out on the same road as the writer, on a session of its own, and costs the run one session
   start apiece. Each session is started with the instructions, the record and the capabilities of its own
@@ -254,6 +254,22 @@ link, because those are what the runner, and nothing else, gives a run.
   preset node, `UNDER: <section name>` hangs it under another, `LINK: <section name> :: <relation>` links it to
   another.
 
+## The node passes
+
+- **A mapped run digs into its map node by node,** after its first answer and before its rounds: one turn per
+  node, named `research-<run>-node-<n>`, asked the pass question (`prompts/runner.toml`, `[nodes]`) with the
+  node and what it holds, then the task and the result as a round's prompt is made. Its answer is the whole
+  result again, kept as what the run wrote.
+- **The order** is the run's own nodes as the preset orders them, then the nodes the passes added to the
+  result, each once, up to the key's count in `most` of `[nodes]`; a key that names none takes no pass.
+- **All passes share one session,** started as the run's seat with a page budget of `pages` of `[nodes]`,
+  opening no branch and holding the rulebook reader.
+- **A pass that does not answer, or whose answer carries no section where the result had some,** leaves the
+  result standing and ends the passes.
+- **Each answered pass is kept as `node:<key>`** among what the run answered (`docs/store.md`,
+  `research_runs`).
+- **Study material (`KIND: learning`) carries no map:** it takes no pass and lacks no node.
+
 ## The rounds
 
 - **Each key's list** stands in `prompts/runner.toml`: at the basic depth only the final question, at the
@@ -276,6 +292,8 @@ link, because those are what the runner, and nothing else, gives a run.
     markdown headings, each up to the next heading, leaving out a heading with no text of its own and the last
     top-level heading, its unconfirmed list. A section that states why it stands without a picture, on a
     `PICTURES: none :: <where it was looked for>` line, is unfilled all the same, as a product is (below);
+  - every node of the run's map that no section is marked as (「The mind map」), judged filled once a section
+    is marked with its key;
   - every cell of its tables that reads `unchecked`, named by its row's first cell and its column's head;
   - every row of its tables whose first cell names no page, a markdown link to the product's own page;
   - every product it carries, by its table row or the `NAME:` of its entry, that has no picture of its own,
@@ -292,8 +310,9 @@ link, because those are what the runner, and nothing else, gives a run.
   with a page budget of its own, `pages` of `[fill]` in `prompts/runner.toml`, opening no branch and holding
   the rulebook reader: it read nothing of what the task turn read, and it is held to what the products and
   pictures rulebooks set. The fill's question with the list of what is unfilled and the orders for what it lists,
-  the section order where a section is asked to be shown and the product order where a product is asked
-  about (`section` and `product` of `[fill]`), then the task and the result as a round's prompt is made.
+  the section order where a section is asked to be shown, the product order where a product is asked about
+  and the node order where a node is missing (`section`, `product` and `node` of `[fill]`), then the task and
+  the result as a round's prompt is made.
 - **What the answer filled is read off what it was asked, not off how many gaps it counts,** since the answer
   is held to the result's shape at the same time and may change the products it carries. The turn's text is
   read again the same way, and a gap of the list still stands where the answer carries the same product row
@@ -526,6 +545,8 @@ of it once the sound is attached, or without it where the sound does not come so
   keeps as `written` — and was asked the same question: the try hands the runner that run, and the new run
   takes that result as its first answer instead of asking the first turn, so nothing a run wrote is
   researched again because a later step of it failed or was cut (`docs/design.md`, 「Nothing is given up」).
+- **A node pass the runs before it answered is not taken again,** and their passes count toward the key's
+  `most`; where any round was answered, no pass is taken.
 - **The rounds go on after the last one the runs before it answered,** in turn; that round and those before
   it are not asked again, and a round that went out without answering is asked again. Where `final`
   answered, no round is asked; where none answered, every round is. The runs before it are the run it
@@ -637,6 +658,9 @@ daemon finishes, held first to the shape the deep dive asked for.
   and giving no reason (「The fill」), worded by `[review]` `unshown` and `unshown_why`, so such a section is sent
   back even where the reviewer passed the document. Once the sends are spent these findings hold the document
   back no further: the log names the sections, and the document goes on as the reviewer's own findings decide.
+- **A node of the run's map still standing in no section is a finding of the runner's the same way,** worded by
+  `[review]` `node_missing` and `node_missing_why`, and holds the document back no further once the sends are
+  spent.
 - **Each finding sends the whole document back,** to a session of the run's own standing — its instructions, its
   record whole and every capability it was given — asked with the rewrite question (`prompts/runner.toml`,
   `[review]`) with the findings set in, the task and the document, and named `research-<run>-rewrite-<n>`. That

@@ -425,8 +425,8 @@ the one to read.
   `pending` names it: for a run told to its room, `narration-<code>` until its sound is attached, its room
   told once it lacks nothing, `docs/runner.md`, 「The narration's sound」; empty where it lacks nothing or no
   document was filed).
-- **Its log** answers `items`, each `id`, `runId`, `at`, `kind` (`asked`, `admitted`, `answer`, `round`,
-  `branch`, `whole`, `review`, `narration`, `filed`, `check`, `told` or `ended`) and `text`, the run's own
+- **Its log** answers `items`, each `id`, `runId`, `at`, `kind` (`asked`, `admitted`, `answer`, `node`,
+  `round`, `branch`, `whole`, `review`, `narration`, `filed`, `check`, `told` or `ended`) and `text`, the run's own
   notes from the ask to its end, and how its document was finished after it (「The page」): every narration sound the
   document was given or not, and why, under `narration`; why a deep dive's Korean side is pending, and what
   its report or its room's telling waits on each time that changes, under `filed`; what each review of the

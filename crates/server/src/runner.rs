@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bmo_research_client::{
-  Owner, Preset, PresetMap, ResearchKeySettings, ResearchRun, ResearchRunAsk, ResearchRunState,
+  Owner, Preset, PresetMap, PresetNode, ResearchKeySettings, ResearchRun, ResearchRunAsk, ResearchRunState,
   ResearchSettings, ResearchSettingsChange, SearchEngineState, Shape,
 };
 use serde::{Deserialize, Serialize};
@@ -922,6 +922,8 @@ struct Continued {
   round: usize,
   /// The map the earlier run was asked with, which the run is held to in its turn.
   mapped: Option<Mapped>,
+  /// The nodes the runs before already dug into by a pass that answered.
+  dug: Vec<String>,
 }
 
 /// The index of the first of `rounds` the chain ending in `run` has left to ask: the one after the last any
@@ -942,6 +944,39 @@ pub fn rounds_left(app: &App, run: i64, rounds: &[String]) -> Result<usize, Stri
     at = row.continues;
   }
   Ok(0)
+}
+
+/// What a node pass is kept as among what a run answered, before its node's key.
+const PASS_OF: &str = "node:";
+
+/// The nodes the chain ending in `run` has dug into by a pass that answered.
+pub fn nodes_dug(app: &App, run: i64) -> Result<Vec<String>, String> {
+  let mut at = Some(run);
+  let mut seen = Vec::new();
+  let mut dug = Vec::new();
+  while let Some(id) = at.filter(|id| !seen.contains(id)) {
+    seen.push(id);
+    let row = app
+      .store
+      .research_run(id)
+      .map_err(|why| format!("research run {id}, in the chain of run {run}, was not read: {why:?}"))?;
+    dug.extend(row.answered.iter().filter_map(|name| name.strip_prefix(PASS_OF)).map(str::to_owned));
+    at = row.continues;
+  }
+  Ok(dug)
+}
+
+/// The nodes still to be dug into, in turn (`docs/runner.md`, 「The node passes」): the run's own as its preset
+/// orders them, then those the passes added, each once, `most` passes in all with those already `dug`.
+pub fn node_order(required: &[String], added: &[String], dug: &[String], most: usize) -> Vec<String> {
+  let mut order: Vec<String> = Vec::new();
+  for key in required.iter().chain(added) {
+    if !dug.contains(key) && !order.contains(key) {
+      order.push(key.clone());
+    }
+  }
+  order.truncate(most.saturating_sub(dug.len()));
+  order
 }
 
 /// What a deep dive's run continues from, where the run it names wrote a result to the same question.
@@ -968,6 +1003,7 @@ fn continued(app: &App, ask: &ResearchRunAsk, filing: &Filing) -> Result<Option<
     written,
     round: rounds_left(app, row.id, rounds)?,
     mapped: row.preset.zip(row.nodes).map(|(preset, map)| Mapped { preset, map }),
+    dug: nodes_dug(app, row.id)?,
   }))
 }
 
@@ -997,6 +1033,8 @@ struct Going {
   reference: Option<ReferenceAsk>,
   /// The earlier result the run continues from, or none.
   continued: Option<Continued>,
+  /// The map the run is held to, or none.
+  mapped: Option<Mapped>,
   /// The first loss the run met, what it stands on going away (「A cut run」), or none.
   lost: Mutex<Option<String>>,
   /// The account or the unit the run is asked for, its document filed for; none files nothing.
@@ -1004,6 +1042,17 @@ struct Going {
 }
 
 impl Going {
+  /// The nodes of the run's map `result` lacks.
+  fn lacking(&self, result: &str) -> Vec<&PresetNode> {
+    self.mapped.as_ref().map_or_else(Vec::new, |held| mindmap::lacking(result, &held.map))
+  }
+
+  /// A result as the fill reads it, the nodes of the run's map it lacks among its gaps.
+  fn reading(&self, result: &str) -> crate::fill::Reading {
+    let language = document::language_of(&self.ask.query);
+    crate::fill::Reading::read(result).lacking(&self.lacking(result), language)
+  }
+
   /// A loss the run met, kept where it is the first.
   fn lose(&self, why: &str) {
     let mut lost = self.lost.lock().unwrap_or_else(|e| e.into_inner());
@@ -1212,6 +1261,7 @@ pub async fn launch(
     capabilities,
     reference,
     continued,
+    mapped,
     lost: Mutex::new(None),
     owner,
   };
@@ -1453,18 +1503,18 @@ impl Seating {
     }
   }
 
-  /// The fill's standing: the rounds', with the fill's own page budget and the rulebook reader kept. The fill
-  /// goes out in a session of its own, which read none of what the task turn read, and it is held to what the
-  /// products and pictures rulebooks set (`docs/runner.md`, 「The fill」).
-  fn filling(&self) -> Seating {
-    let mut filling = self.clone();
-    if let Some(fields) = filling.record.as_object_mut() {
-      fields.insert("pages".into(), json!(words::runner().fill.pages));
+  /// The standing of the node passes and of the fill: this one with a page budget of `pages` and the rulebook
+  /// reader kept. Each goes out in a session of its own, which read none of what the task turn read, and it is
+  /// held to what the products and pictures rulebooks set (`docs/runner.md`, 「The fill」).
+  fn paged(&self, pages: u64) -> Seating {
+    let mut paged = self.clone();
+    if let Some(fields) = paged.record.as_object_mut() {
+      fields.insert("pages".into(), json!(pages));
     }
-    if !filling.capabilities.iter().any(|c| c == RULEBOOKS) {
-      filling.capabilities.push(RULEBOOKS.to_owned());
+    if !paged.capabilities.iter().any(|c| c == RULEBOOKS) {
+      paged.capabilities.push(RULEBOOKS.to_owned());
     }
-    filling
+    paged
   }
 
   /// A review's standing: the review's instructions, the run's record opening no branch, and the reading
@@ -1597,8 +1647,8 @@ enum Finished {
 
 /// The run's work on its seat, each session started before the one before is ended: the scope check an
 /// advisory's deep dive gets before any research, the first answer, or the earlier result a continuing run
-/// takes as its own, then the rounds, the whole document, the review and the narration. Answers the run's
-/// outcome.
+/// takes as its own, then the node passes, the rounds, the whole document, the review and the narration.
+/// Answers the run's outcome.
 async fn carried(app: &App, going: &Going, road: &Road, sitting: &mut Sitting) -> Result<Finished, String> {
   let writer = Seating::of(road, going);
   let first = match &going.continued {
@@ -1611,6 +1661,7 @@ async fn carried(app: &App, going: &Going, road: &Road, sitting: &mut Sitting) -
       first_answer(app, going, sitting).await?
     }
   };
+  let first = node_passes(app, going, &writer, sitting, first).await;
   let result = match words::runner().rounds.get(&going.ask.key) {
     Some(process) => rounds(app, going, &writer, process, first, sitting).await?,
     None => {
@@ -1766,6 +1817,86 @@ async fn first_answer(app: &App, going: &Going, sitting: &mut Sitting) -> Result
   answer
 }
 
+/// The node passes (`docs/runner.md`, 「The node passes」): each node of the run's map dug into by a turn of its
+/// own before the rounds, all in one session with the passes' page budget, every answer the whole result again.
+/// A pass that does not answer, or whose answer lost every section, leaves the result standing and ends them.
+/// Answers the result.
+async fn node_passes(
+  app: &App,
+  going: &Going,
+  writer: &Seating,
+  sitting: &mut Sitting,
+  first: String,
+) -> String {
+  let Some(held) = &going.mapped else {
+    return first;
+  };
+  if going.continued.as_ref().is_some_and(|earlier| earlier.round > 0) || crate::fill::studies(&first) {
+    return first;
+  }
+  let run = going.run;
+  let words = &words::runner().nodes;
+  let most = words.most.get(&going.ask.key).copied().unwrap_or(0);
+  let required: Vec<String> = held.map.nodes.iter().map(|node| node.key.clone()).collect();
+  let stood: Vec<String> = mindmap::read(&first).nodes.into_iter().map(|node| node.key).collect();
+  let mut dug = going.continued.as_ref().map(|earlier| earlier.dug.clone()).unwrap_or_default();
+  let digging = writer.bounded().paged(words.pages);
+  let language = document::language_of(&going.ask.query);
+  let mut last = first;
+  for pass in 1.. {
+    let map = mindmap::read(&last);
+    let added: Vec<String> = map
+      .nodes
+      .iter()
+      .map(|node| node.key.clone())
+      .filter(|key| !stood.contains(key))
+      .collect();
+    let Some(key) = node_order(&required, &added, &dug, most).into_iter().next() else {
+      break;
+    };
+    if let Err(why) =
+      seated(app, going, sitting, &digging, "agency started no session for the passes").await
+    {
+      note(app, run, "node", &format!("The node passes' session did not start: {why}"));
+      break;
+    }
+    let (node, holds) = match held.map.nodes.iter().find(|node| node.key == key) {
+      Some(node) => (mindmap::node_label(&key, mindmap::node_name(node, language)), node.holds.as_str()),
+      None => (format!("{key:?}"), words.added.as_str()),
+    };
+    let question = fill(
+      &words.question,
+      &[("node", &node), ("holds", holds), ("pages", &words.pages.to_string())],
+    );
+    let prompt = round_prompt(&question, &going.prompt, &last);
+    let name = format!("research-{run}-node-{pass}");
+    let answer = match turn(app, going, sitting, &name, &prompt, Kept::Named).await {
+      Ok(answer) => answer,
+      Err(why) => {
+        note(app, run, "node", &format!("The pass over {node} did not answer: {why}"));
+        break;
+      }
+    };
+    if !map.nodes.is_empty() && mindmap::read(&answer).nodes.is_empty() {
+      note(
+        app,
+        run,
+        "node",
+        &format!("The pass over {node} answered with no sections, so the result before it stands."),
+      );
+      break;
+    }
+    last = answer;
+    if let Err(why) = app.store.keep_research_written(run, &last) {
+      eprintln!("bmo-research: research {run}'s dug result was not kept: {why}");
+    }
+    let _ = app.store.keep_round_answered(run, &format!("{PASS_OF}{key}"));
+    note(app, run, "node", &format!("The pass over {node} answered."));
+    dug.push(key);
+  }
+  last
+}
+
 /// The prompt one round is asked with: the question, the task as the run was given it, and the answer the
 /// run wrote last.
 pub fn round_prompt(question: &str, task: &str, last: &str) -> String {
@@ -1880,12 +2011,12 @@ fn sections_said(reading: &crate::fill::Reading) -> String {
   said
 }
 
-/// The fill's rounds: where the result leaves a section with no picture, whatever reason it states, or carries
-/// product entries and leaves cells `unchecked`, rows without their product's page or products with no picture
-/// of their own, a session of its own started as the run's seat, with the fill's page budget and the rulebook
-/// reader, is asked to fill them. What its answer filled is read off the list it was asked, and the answer
-/// stands while it fills at least one of them; it is then asked again, of what that answer itself leaves, at
-/// most the fill's rounds.
+/// The fill's rounds: where the result lacks a node of the run's map, leaves a section with no picture, whatever
+/// reason it states, or carries product entries and leaves cells `unchecked`, rows without their product's page or
+/// products with no picture of their own, a session of its own started as the run's seat, with the fill's page
+/// budget and the rulebook reader, is asked to fill them. What its answer filled is read off the list it was
+/// asked, and the answer stands while it fills at least one of them; it is then asked again, of what that answer
+/// itself leaves, at most the fill's rounds.
 async fn fill_rounds(
   app: &App,
   going: &Going,
@@ -1896,12 +2027,12 @@ async fn fill_rounds(
   let run = going.run;
   let ask = &words::runner().fill;
   let mut best = result;
-  let mut before = crate::fill::Reading::read(&best);
+  let mut before = going.reading(&best);
   let mut asked = before.gaps().to_vec();
   if asked.is_empty() {
     return best;
   }
-  let filler = rounds.filling();
+  let filler = rounds.paged(ask.pages);
   for times in 1..=ask.rounds {
     note(
       app,
@@ -1943,7 +2074,7 @@ async fn fill_rounds(
         break;
       }
     };
-    let reading = crate::fill::Reading::read(&answer);
+    let reading = going.reading(&answer);
     let lost = match (
       before.holds_entries() && !reading.holds_entries(),
       before.holds_sections() && !reading.holds_sections(),
@@ -2270,6 +2401,26 @@ async fn reviewed(
     } else {
       found.extend(unshown_findings(&unshown));
     }
+    let lacking = going.lacking(&document);
+    let language = document::language_of(&going.ask.query);
+    if ask > sends && !lacking.is_empty() {
+      let named: Vec<String> = lacking
+        .iter()
+        .map(|node| mindmap::node_label(&node.key, mindmap::node_name(node, language)))
+        .collect();
+      note(
+        app,
+        run,
+        "review",
+        &format!(
+          "After {sends} rewrites these nodes of the map still stand in no section, which holds the document \
+           back no further: {}.",
+          named.join(", ")
+        ),
+      );
+    } else {
+      found.extend(node_findings(&lacking, language));
+    }
     if found.is_empty() {
       return Ok(document);
     }
@@ -2300,16 +2451,37 @@ async fn reviewed(
   }
 }
 
-/// The faults the runner names of its own beside the review's (`docs/runner.md`, 「The review」): each section
-/// of the document that shows no picture and says nowhere where one was looked for.
 /// The orders a fill is given for what it is asked: the section order where a section is to be shown, the
-/// product order where a product's cells, link or pictures are asked for.
+/// product order where a product's cells, link or pictures are asked for, the node order where a node of the
+/// map stands in no section.
 fn fill_orders(ask: &words::FillAsk, asked: &[crate::fill::Gap]) -> String {
   let sections = asked.iter().any(|gap| gap.is_section()).then_some(ask.section.as_str());
-  let products = asked.iter().any(|gap| !gap.is_section()).then_some(ask.product.as_str());
-  [sections, products].into_iter().flatten().collect::<Vec<_>>().join(" ")
+  let products = asked
+    .iter()
+    .any(|gap| !gap.is_section() && !gap.is_node())
+    .then_some(ask.product.as_str());
+  let nodes = asked.iter().any(|gap| gap.is_node()).then_some(ask.node.as_str());
+  [sections, products, nodes].into_iter().flatten().collect::<Vec<_>>().join(" ")
 }
 
+/// The faults the runner names for the nodes of the map a document lacks, each named as `language` names it.
+fn node_findings(nodes: &[&PresetNode], language: &str) -> Vec<review::Finding> {
+  let ask = &words::runner().review;
+  nodes
+    .iter()
+    .map(|node| {
+      let node = mindmap::node_label(&node.key, mindmap::node_name(node, language));
+      review::Finding {
+        fault: fill(&ask.node_missing, &[("node", &node)]),
+        detail: format!("WHY: {}", ask.node_missing_why),
+        fatal: false,
+      }
+    })
+    .collect()
+}
+
+/// The faults the runner names of its own beside the review's (`docs/runner.md`, 「The review」): each section
+/// of the document that shows no picture and says nowhere where one was looked for.
 fn unshown_findings(sections: &[String]) -> Vec<review::Finding> {
   let ask = &words::runner().review;
   sections

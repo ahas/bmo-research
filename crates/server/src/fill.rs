@@ -4,9 +4,10 @@
 //! pictures by the rule the document keeps them by, so that what counts as a section's or a product's own
 //! picture is what its reader is actually shown.
 
+use bmo_research_client::PresetNode;
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
-use crate::document;
+use crate::{document, mindmap};
 
 /// The word a result writes in a cell it could not check.
 const UNCHECKED: &str = "unchecked";
@@ -40,8 +41,8 @@ pub struct Gap {
   pub short: Short,
 }
 
-/// Which thing the gap is: one of a product's table cells, the page its row names or its picture, or a
-/// section's pictures.
+/// Which thing the gap is: one of a product's table cells, the page its row names or its picture, a
+/// section's pictures, or a node of the run's map.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Short {
   /// The cell at this place in the table, whose column's head reads as this.
@@ -54,6 +55,8 @@ pub enum Short {
   /// No picture the document keeps stands in the section. A reason it gives for standing without one
   /// (`reasoned`) is said with it, and the picture is asked for all the same, as a product's is.
   Unshown { reasoned: bool },
+  /// No section is marked as this node of the run's map.
+  NoNode { key: String },
 }
 
 impl Gap {
@@ -72,6 +75,11 @@ impl Gap {
     matches!(self.short, Short::NoPicture { reasoned: true })
   }
 
+  /// Whether this is a node of the run's map no section stands for.
+  pub fn is_node(&self) -> bool {
+    matches!(self.short, Short::NoNode { .. })
+  }
+
   /// What the gap is called in the fill's question and in the run's log.
   pub fn says(&self) -> String {
     match &self.short {
@@ -88,6 +96,9 @@ impl Gap {
       Short::Unshown { reasoned: true } => {
         format!("the section {:?} has no picture, only a reason it has none", self.subject)
       }
+      Short::NoNode { key } => {
+        format!("no section stands for the node {}", mindmap::node_label(key, &self.subject))
+      }
     }
   }
 
@@ -95,6 +106,9 @@ impl Gap {
   /// same thing short of it. A row whose name the fill made more complete is the same product, and a column
   /// whose head it shortened is the same column only where it stands in the same place.
   pub fn asked_as(&self, asked: &Gap) -> bool {
+    if self.is_node() || asked.is_node() {
+      return self.short == asked.short;
+    }
     if self.is_section() || asked.is_section() {
       return self.is_section() && asked.is_section() && same_name(&self.subject, &asked.subject);
     }
@@ -271,6 +285,18 @@ impl Reading {
     }
   }
 
+  /// The reading with a gap for each of `nodes`, the ones of the run's map the result lacks, each named as
+  /// `language` names it.
+  pub fn lacking(mut self, nodes: &[&PresetNode], language: &str) -> Reading {
+    self.gaps.extend(nodes.iter().map(|node| Gap {
+      subject: mindmap::node_name(node, language).to_owned(),
+      short: Short::NoNode {
+        key: node.key.clone(),
+      },
+    }));
+    self
+  }
+
   /// Whether the result carries product entries at all.
   pub fn holds_entries(&self) -> bool {
     self.entries
@@ -349,13 +375,15 @@ impl Reading {
   }
 
   // Whether the answer still carries the product or the section a gap is about: the row of one its table
-  // names, the entry of one only its entries carry, the section of that name.
+  // names, the entry of one only its entries carry, the section of that name. A node of the run's map is
+  // never left out, since a result cannot drop what the run is held to.
   fn carries(&self, gap: &Gap) -> bool {
     match &gap.short {
       Short::Unshown { .. } => self.sections.iter().any(|section| same_name(&section.name, &gap.subject)),
       Short::NoPicture { .. } => {
         self.products.iter().any(|product| same_product(&product.name, &gap.subject))
       }
+      Short::NoNode { .. } => true,
       _ => self.rows.iter().any(|row| same_product(row, &gap.subject)),
     }
   }
@@ -430,13 +458,18 @@ fn seen(result: &str, rows: &[String]) -> Vec<Product> {
   names.into_iter().zip(states).map(|(name, seen)| Product { name, seen }).collect()
 }
 
+/// Whether a result is study material, whose parts are its headings and which carries no map.
+pub fn studies(result: &str) -> bool {
+  result.lines().any(|line| line.trim() == LEARNING)
+}
+
 /// The sections a result carries, in order, each read for what it can be seen by: a picture the document
 /// keeps standing within the section, or else a line there saying why none is shown and where one was looked
 /// for. A block the document draws, a chart or a diagram, is no picture. A result's sections are its
 /// `SECTION:` blocks; study material's are its markdown headings (「The fill」 in `docs/runner.md`).
 fn sections(result: &str) -> Vec<Section> {
   let lines: Vec<&str> = result.lines().collect();
-  let spans = match lines.iter().any(|line| line.trim() == LEARNING) {
+  let spans = match studies(result) {
     true => headed_spans(&lines, &headings(result)),
     false => section_spans(&lines),
   };

@@ -5,7 +5,7 @@
 use bmo_research_client::{PresetMap, PresetNode};
 
 use crate::document::{after, parts};
-use crate::fill::section_spans;
+use crate::fill::{section_spans, studies};
 
 /// The line marking a section as one of the preset's nodes, by its key.
 const NODE: &str = "NODE:";
@@ -136,6 +136,19 @@ pub fn missing<'a>(map: &MindMap, required: &'a PresetMap) -> Vec<&'a PresetNode
     .iter()
     .filter(|node| !map.nodes.iter().any(|stood| stood.marked && stood.key == node.key))
     .collect()
+}
+
+/// The nodes of `required` a result lacks: none for study material, which carries no map.
+pub fn lacking<'a>(result: &str, required: &'a PresetMap) -> Vec<&'a PresetNode> {
+  match studies(result) {
+    true => Vec::new(),
+    false => missing(&read(result), required),
+  }
+}
+
+/// A node as a run's log and its writer are told of it: its key and its name.
+pub fn node_label(key: &str, name: &str) -> String {
+  format!("{key} ({name:?})")
 }
 
 /// A preset node's name in a document of this language, `ko` or `en`.

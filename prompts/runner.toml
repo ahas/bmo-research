@@ -59,16 +59,18 @@ tell_after_minutes = 3
 
 # What a deep dive's session is asked where its result is short of its shape (docs/runner.md, 「The deep
 # dive's page」): the question, `{missing}` set to what the result lacks.
-# What a search's result is asked where the runner finds it left cells, product links, product pictures or a
-# section's pictures unfilled
+# What a search's result is asked where the runner finds it left cells, product links, product pictures, a
+# section's pictures or a node of its map unfilled
 # (docs/runner.md, 「The fill」): the question, `{gaps}` set to the list; the fill's own page budget; and how many
 # times it is asked again while each answer leaves fewer unfilled.
 # The fill's question is composed of `{gaps}` and `{orders}`: the section order where a section is asked to be
-# shown, the product order where a product's cells, link or pictures are asked for.
+# shown, the product order where a product's cells, link or pictures are asked for, the node order where a node
+# of the run's map stands in no section.
 [fill]
 question = "The result below leaves these unfilled: {gaps}. Fill each one now: search for it and open the page that settles it. {orders} Write `unchecked` again only where the page you opened does not say, and name that page. Then write the whole result again from its head, every section in order, with what you filled in place; this turn's text is taken whole as the result."
 section = "Give every section it names one to three pictures of its own that fit what that section says, the thing, the place, the person, the screen, the design, the drawing, the cutaway or the scene it is about, as the rulebooks set them: IMAGE lines with their SOURCE lines written inside that section, before the next SECTION line (in study material, before the next heading), each picture looked at first, and no picture standing for two sections. A chart or a diagram is no picture. Look on the pages the section cites, on the makers' own pages and with web_search's images category (Openverse, Wikimedia Commons, Unsplash). A section said to have only a reason for having no picture is asked for its picture all the same, since a reason alone fills nothing. Only where you looked and nothing that fits passes, write inside that section the line `PICTURES: none :: <where you looked and what each page lacked>`."
 product = "For a product, open the product's own listing first, then a review or a spec sheet. In every table, write each product's name as a markdown link to the page it is sold on. Give every product it is asked about its own pictures, as the rulebooks set them: IMAGE lines with their SOURCE lines written inside that product's entry, each picture looked at first. A picture written in one product's entry stands for that product alone and fills nothing else. Where a product a table names carries no entry of its own, write that entry too. A product said to have only a reason for having no picture is asked for its picture all the same, since a reason alone fills nothing: open the pages its reason does not name, the product's own listing in every store that sells it, its maker's page and the photos buyers and reviewers posted, and give its pictures. Only where you have opened the pages its pictures could come from and none of them passes, write in its entry the line `PICTURES: none :: <the pages you opened and what each lacked>` in place of its pictures. Keep every product the result carries, and keep each row asked about named so it is read as that row, adding to its name what you learn; leave a product out only where you name the page that says it is no longer sold."
+node = "For each node named as standing in no section, search for what it holds as the task says it, and write it as a section of its own, marked with the line NODE: and its key, with the LINK lines the task sets between the nodes. Where nothing is to be found, the section still stands and says what was looked for."
 pages = 8
 rounds = 2
 
@@ -77,8 +79,15 @@ question = "The answer you wrote last is not the whole document: {missing}. Writ
 
 # What a mapped run's request says of its map (docs/runner.md, 「The mind map」): `{nodes}` set to a line per node
 # the run is held to, and `{links}` to `links` with a line per link between them, or to nothing where it holds
-# none.
+# none. And the node passes (「The node passes」): the question each is asked with, `{node}` set to the node,
+# `{holds}` to what it holds and `{pages}` to the page budget all of a run's passes share; what a node a pass
+# added is said to hold; and how many passes a run of each research key may take.
 [nodes]
+question = """
+Dig into one node of the map now: {node}. It holds: {holds} Search for what its section still lacks and open the pages that settle it, write in it what you found, add a section of its own under it, with an UNDER line, for each part that deserves one, and link the sections that bear on each other with LINK lines. Change nothing else the result says unless what you read proves it wrong. The passes over the map's nodes share one budget of {pages} pages, so spend a few of them on this one. Then write the whole result again from its head, every section in order with its NODE, UNDER and LINK lines; this turn's text is taken whole as the result."""
+added = "what its section says so far."
+pages = 40
+most = { "search:thorough" = 7, "search:exhaustive" = 14 }
 request = """
 This run is mapped: its result is a mind map around the subject. Each node below stands as a section of the result, marked with the line NODE: and its key, and named in the result's language; the name here is the one to go by. The nodes, each as its key, its name and what it holds:
 {nodes}{links}"""
@@ -102,6 +111,8 @@ rewrite = "The review sent the document below back without filing it. It found t
 settle = "The review still names these faults after the last rewrite it was allowed: {findings}. Search nothing more and open no page. Settle each named statement with what the document already holds: take it out, or move it into UNCONFIRMED saying what could not be confirmed and why. Change nothing the faults do not touch and add nothing. Then write the whole document again from its head, every section in order: the ANSWERED and TITLE lines and the rest of the head, VERDICT with the answer, then every section, through UNCONFIRMED and the sources. Write it whole in this one answer, never as a continuation of what you wrote before: this turn's text is taken whole as the result."
 unshown = "The section {section} shows no picture and says nowhere where one was looked for."
 unshown_why = "Every section carries one to three pictures that fit what it says, IMAGE lines with their SOURCE lines inside it, or a line PICTURES: none :: <where you looked and what each page lacked> in their place, and a chart or a diagram is no picture (the rulebook bmo-research-kinds, 「Pictures」)."
+node_missing = "The node {node} of the map stands in no section."
+node_missing_why = "Every node the task names stands as a section of its own, marked with the line NODE: and its key, saying what was found or, where nothing was, what was looked for."
 rulebook = "bmo-research-kinds"
 section = "The shape of the body"
 sends = 2

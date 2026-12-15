@@ -280,7 +280,7 @@ pub struct ResearchRunRow {
   pub link: Option<String>,
   /// The run whose result it continues from, or none.
   pub continues: Option<i64>,
-  /// The rounds that answered, in the order they were asked.
+  /// The rounds and node passes that answered, in the order they were asked.
   pub answered: Vec<String>,
   /// The languages whose narration its document plays, from its document's page.
   pub narrations: Vec<String>,
@@ -2358,7 +2358,7 @@ impl Store {
     Ok(())
   }
 
-  /// A round the run asked counted as answered.
+  /// A round or a node pass the run asked counted as answered.
   pub fn keep_round_answered(&self, id: i64, round: &str) -> Result<(), String> {
     let mut conn = self.lock();
     let tx = conn.transaction().map_err(|e| e.to_string())?;

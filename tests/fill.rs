@@ -3,7 +3,10 @@
 //! cells read `unchecked`, the product rows naming no page and the products with no picture of their own; and
 //! the answer read against the list it was asked.
 
+use bmo_research_client::PresetNode;
 use research_server::fill::{Gap, Pictures, Reading, Short};
+use research_server::mindmap;
+use research_server::words;
 
 const TABLE: &str = "| Product | Price | Latency |\n|---|---|---|\n| [Speaker A](https://shop.example/a) | 9 USD | unchecked |\n| Receiver B | unchecked | 40 ms |\n";
 
@@ -409,4 +412,36 @@ fn a_section_s_reason_is_filled_by_a_picture_alone() {
     reason_only_section("History").says(),
     "the section \"History\" has no picture, only a reason it has none"
   );
+}
+
+#[test]
+fn a_node_of_the_map_no_section_is_marked_as_is_a_gap_filled_once_it_stands() {
+  let map = &words::seed_preset().map;
+  let read = |result: &str| Reading::read(result).lacking(&mindmap::lacking(result, map), "en");
+  let node = |key: &str| -> &PresetNode { map.nodes.iter().find(|node| node.key == key).unwrap() };
+  let held = "PICTURES: none :: text alone\n";
+  let before = read(&format!("SECTION: Claims\nNODE: maker-claims\n{held}"));
+  let asked = before.gaps().to_vec();
+  assert_eq!(asked.len(), map.nodes.len() - 1, "{asked:?}");
+  assert_eq!(
+    asked[0],
+    Gap {
+      subject: node("maker-figures").en.clone(),
+      short: Short::NoNode {
+        key: "maker-figures".into()
+      },
+    }
+  );
+  assert_eq!(asked[0].says(), "no section stands for the node maker-figures (\"Maker's figures\")");
+
+  let judged = read(&format!("SECTION: Figures\nNODE: maker-figures\n{held}")).judged(&asked);
+  assert_eq!(judged.filled, [asked[0].clone()]);
+  assert_eq!(judged.unfilled, asked[1..]);
+  assert!(judged.left_out.is_empty());
+  assert_eq!(
+    judged.added.iter().map(Gap::says).collect::<Vec<_>>(),
+    ["no section stands for the node maker-claims (\"Maker's claims\")"]
+  );
+
+  assert!(read("KIND: learning\n# Part\nIMAGE: x\n").gaps().iter().all(|gap| !gap.is_node()));
 }
