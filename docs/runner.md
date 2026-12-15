@@ -255,11 +255,11 @@ link, because those are what the runner, and nothing else, gives a run.
   is held to its shape (「What a result holds」): every result is read for its sections, and one that carries
   product entries (`===ITEM===`) for its products as well, for what it left unfilled —
   - every section, from its `SECTION:` line to the next section, the first entry, the verdict, the unconfirmed
-    part or the narration, that shows no picture the document keeps and no diagram it draws (a `mermaid` block)
-    and holds no `PICTURES: none :: <where it was looked for>` line. Study material (`KIND: learning`) has no
-    `SECTION:` lines; its sections are its markdown headings, each up to the next heading, leaving out a
-    heading with no text of its own and the last top-level heading, its unconfirmed list. For a section that reason fills the gap, since what a
-    section is about may have nothing worth showing; a `PICTURES:` line naming no reason fills nothing;
+    part or the narration, that shows no picture the document keeps, a block the document draws (a chart or a
+    diagram) being none. Study material (`KIND: learning`) has no `SECTION:` lines; its sections are its
+    markdown headings, each up to the next heading, leaving out a heading with no text of its own and the last
+    top-level heading, its unconfirmed list. A section that states why it stands without a picture, on a
+    `PICTURES: none :: <where it was looked for>` line, is unfilled all the same, as a product is (below);
   - every cell of its tables that reads `unchecked`, named by its row's first cell and its column's head;
   - every row of its tables whose first cell names no page, a markdown link to the product's own page;
   - every product it carries, by its table row or the `NAME:` of its entry, that has no picture of its own,
@@ -283,7 +283,7 @@ link, because those are what the runner, and nothing else, gives a run.
   read again the same way, and a gap of the list still stands where the answer carries the same product row
   (one whose name the other's name contains) with that cell reading `unchecked` again, or naming no page
   still, or where a product it was asked to show keeps no picture the document keeps, whatever reason it states,
-  or a section of the same name still shows nothing and gives no reason. Of
+  or a section of the same name still shows no picture, whatever reason it states. Of
   what it was asked: what no longer stands is *filled*; what stands is *unfilled*; a gap whose product the
   answer carries no more, neither the row of its table nor, for a picture, the entry of it, nor the section of
   that name, is *left out*,
@@ -365,6 +365,13 @@ link, because those are what the runner, and nothing else, gives a run.
     drawn from its address and the body set again with `PATCH /documents/{id}`. A picture not answered is
     drawn from its address. Its caption is the result's caption and the source entry's title,
     so a reader sees what the picture shows and where it came from.
+  - **its marked pictures:** the `MARK: <x> <y> :: <label>` lines directly under an `IMAGE:` line mark places on
+    that picture, `x` and `y` shares from 0 to 1 of its width and height from its top left; a line placing its
+    mark off the picture or giving it no label marks nothing. A picture with marks stands in the body as a
+    fenced `figure` block instead of a markdown image: JSON holding `image` (the name or address the image
+    would have carried), `caption` and `marks`, each `x`, `y` and `label`.
+  - **its charts and diagrams:** a fenced `chart` block (a Vega-Lite spec as JSON) and a fenced `mermaid` block
+    stand in the body as the result wrote them.
   - **its word on a picture that could not be had:** an entry's or a section's `PICTURES:` line stands as a
     line of that entry or section itself, the state it gives and the reason after it written in the question's language, under the
     pictures label of `prompts/search/document.toml` (「The fill」 reads it as the entry's answer to the
@@ -596,9 +603,10 @@ daemon finishes, held first to the shape the deep dive asked for.
   belongs in the document's unconfirmed part; a verdict the document's own sections do not deliver; and a
   candidate the reader is asked to pick between (a product, a place) whose own part of the document shows it in
   no picture and says nowhere that none was to be found, which a part stating it looked for a picture and found
-  none to show is not; and a section that carries no picture or drawn diagram fitting what it says and no `PICTURES: none`
-  line saying where its pictures were looked for. It judges the document a reader is shown and not the lines behind it, so it reads a
-  picture's absence where the reader would, once the fill has already been asked what it could fill
+  none to show is not; and a section that carries no picture fitting what it says, a chart or a diagram not being
+  one, and no `PICTURES: none` line saying where its pictures were looked for. It judges the document a reader
+  is shown and not the lines behind it, so it reads a picture's absence where the reader would, once the fill
+  has already been asked what it could fill
   (「The fill」). Taste is
   never a fault: a sentence that could be shorter, an order another writer would have chosen and a section
   split another way all stay as they are.
@@ -724,7 +732,21 @@ daemon finishes, held first to the shape the deep dive asked for.
   text escaped, and drawn by the page itself: Mermaid, at the exact version the archive's reader draws with,
   loaded once over https and started on the page's load, strict, in the dark theme under a dark colour scheme
   and the neutral one otherwise. Both sides' diagrams stand in the page, so the switch draws nothing again. A
-  diagram that does not parse stays as its text. A page with no diagram loads nothing.
+  diagram that does not parse stays as its text. A page with no diagram loads no Mermaid.
+- **Charts** are a body's fenced `chart` blocks, each a JSON object with no `url` outside its rows, written as
+  a place holding its source and drawn by the page itself with Vega-Lite: Vega, Vega-Lite, Vega-Embed and the
+  expression interpreter, at the exact versions the archive's reader draws with, loaded over https by a page
+  holding a chart and run without `eval`, loading nothing the spec names. The page's theme, the archive
+  reader's, stands in place of the spec's `config` and `background`, follows the colour scheme the page opened
+  in and takes the colour of the text around the chart for its words and rules. A chart's title and subtitle
+  stand over it as words of the page, and a chart of one view takes its column's width. A chart is drawn once
+  it is laid out and again when its width changes, so the hidden side's is drawn as it is shown. A block that
+  cannot be drawn stays as code.
+- **Figures** are a body's fenced `figure` blocks, written as plain HTML with no script: the picture, from the
+  copy attached beside the document or its https address, with a point at each mark and the mark's label
+  beside it, to the right of a point in the left half and to the left otherwise, and the caption under it, in a
+  style marked `data-archive`. A block that writes no such figure or names a picture the page has no address
+  for stays as code.
 - **A citation mark is a footnote.** A body's sources list (「The document」) is a list whose items each open
   with a mark, `[n]`, or `[n†]` for a value read only in a search result's snippet, then the link to the page
   titled by what it supports. Each such item is a target named by its side's language and its mark, and a
