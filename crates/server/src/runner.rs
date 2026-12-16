@@ -3067,8 +3067,15 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
   let mut told_early = false;
   if let (true, Some(script)) = (lacking, script.as_deref()) {
     let name = dive::sound_name(code);
-    let narrate =
-      dive::narration(app, owner, (run, document_id), (code, Speech::Written(script)), &name, Some("head"));
+    let narrate = dive::narration(
+      app,
+      owner,
+      (run, document_id),
+      (code, Speech::Written(script)),
+      &name,
+      Some("head"),
+      row.asked_by.as_deref(),
+    );
     tokio::pin!(narrate);
     let patience = Duration::from_secs(words::runner().narration.tell_after_minutes * 60);
     let made = tokio::select! {

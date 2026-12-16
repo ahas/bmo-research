@@ -982,6 +982,11 @@ async fn a_room_s_document_carries_its_narration_at_its_head_and_its_room_is_tol
   let asked = ground.asked_path("voice", "POST", "/syntheses");
   assert_eq!(asked[0].body["language"], "en");
   assert!(
+    asked[0].body.get("askedBy").is_none(),
+    "no supervisor asked the run, so no askedBy is sent: {:?}",
+    asked[0].body
+  );
+  assert!(
     ground.asked_path("agency", "POST", "/translation-runs").is_empty(),
     "nothing is translated"
   );
@@ -1008,6 +1013,31 @@ async fn a_room_s_document_carries_its_narration_at_its_head_and_its_room_is_tol
     ground.app.store.run_pages_due(now_ms() + 3_600_000_000).unwrap().is_empty(),
     "nothing is pending"
   );
+}
+
+#[tokio::test]
+async fn the_voice_is_asked_as_the_supervisor_whose_turn_asked_the_run() {
+  let (ground, _base, client) = served().await;
+  asker_world(&ground);
+  let script = "Thing-7B serves fastest on the second engine, and that is the one thing to know.";
+  ground.world.lock().unwrap().raw.insert(1, narrated_result(1, script));
+  client
+    .ask_research(&ResearchRunAsk {
+      key: "search:basic".into(),
+      query: "Which engine serves Thing-7B fastest?".into(),
+      asked_by: Some("sup-a".into()),
+      room_id: Some(5),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+
+  let run = closed(&ground, 1).await;
+  assert_eq!(run.asked_by.as_deref(), Some("sup-a"));
+  let asked = ground.asked_path("voice", "POST", "/syntheses");
+  assert_eq!(asked.len(), 1, "the narration is asked once");
+  assert_eq!(asked[0].body["askedBy"], "sup-a", "the voice asks its seats as the run's supervisor");
+  assert_eq!(ground.spoken(), [script]);
 }
 
 #[tokio::test]

@@ -746,8 +746,15 @@ impl Peers {
   }
 
   /// One text asked of the voice unit to speak in the settings' voice, else the first it lists, as a line of
-  /// `language`: the synthesis's id, answered at once while it waits for its card.
-  pub async fn ask_synthesis(&self, text: &str, language: &str, key: &str) -> Result<i64, String> {
+  /// `language`: the synthesis's id, answered at once while it waits for its card. `asked_by`, where a
+  /// supervisor's turn asked the run, is sent as `askedBy`.
+  pub async fn ask_synthesis(
+    &self,
+    text: &str,
+    language: &str,
+    key: &str,
+    asked_by: Option<&str>,
+  ) -> Result<i64, String> {
     let voice = self.voice()?;
     let name = match self.settings.voice.name.trim() {
       "" => {
@@ -761,12 +768,14 @@ impl Peers {
       }
       named => named.to_owned(),
     };
+    let mut body = json!({ "voiceName": name, "text": text, "language": language, "key": key });
+    if let Some(supervisor) = asked_by {
+      body["askedBy"] = json!(supervisor);
+    }
     let made = self
       .call(
         &voice,
-        self
-          .request(&voice, reqwest::Method::POST, "/syntheses")
-          .json(&json!({ "voiceName": name, "text": text, "language": language, "key": key })),
+        self.request(&voice, reqwest::Method::POST, "/syntheses").json(&body),
         "POST /syntheses",
       )
       .await?;

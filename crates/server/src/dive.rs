@@ -981,7 +981,8 @@ pub enum Speech<'a> {
 /// one synthesis living at a time. A kept synthesis that has failed or is gone is set aside and another asked;
 /// the one followed is followed however long it waits, the run's log saying what on whenever that changes, and
 /// attached under `role`, `head` for the sound heard at the document's head. The archive is called for
-/// `owner`, the run's.
+/// `owner`, the run's, and the synthesis names `asked_by`, the supervisor whose turn asked the run, where
+/// one did.
 pub async fn narration(
   app: &App,
   owner: Owner,
@@ -989,6 +990,7 @@ pub async fn narration(
   (code, speech): (&str, Speech<'_>),
   name: &str,
   role: Option<&str>,
+  asked_by: Option<&str>,
 ) -> Result<(), String> {
   if app.peers.attached(owner, document_id, name).await? {
     let _ = app.store.forget_synthesis(document_id, code);
@@ -1026,7 +1028,7 @@ pub async fn narration(
         let _ = app.store.log_research(run, "narration", &said);
       }
       let key = synthesis_key(document_id, code, app.store.narration_renewed(document_id, code)?);
-      let id = app.peers.ask_synthesis(spoken, code, &key).await?;
+      let id = app.peers.ask_synthesis(spoken, code, &key, asked_by).await?;
       app.store.keep_synthesis(document_id, code, id, kept as i64)?;
       (id, kept as i64)
     }
@@ -1354,6 +1356,7 @@ async fn make_sounds(
   let Some(script) = script else {
     return false;
   };
+  let asked_by = app.store.research_run(run).ok().and_then(|row| row.asked_by);
   let mut heard = false;
   let lacking: Vec<&str> =
     asked.iter().copied().filter(|code| !sounds.iter().any(|had| had == code)).collect();
@@ -1370,7 +1373,8 @@ async fn make_sounds(
         Some("head"),
       ),
     };
-    match narration(app, owner, (run, document_id), (code, speech), &name, role).await {
+    match narration(app, owner, (run, document_id), (code, speech), &name, role, asked_by.as_deref()).await
+    {
       Ok(()) => {
         heard = true;
         sounds.push(code.to_owned());

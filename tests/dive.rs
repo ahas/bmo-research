@@ -769,6 +769,11 @@ async fn a_narration_goes_to_the_voice_as_its_written_words_and_a_refusal_leaves
       "the voice unit derives the spoken words: {:?}",
       synthesis.body
     );
+    assert!(
+      synthesis.body.get("askedBy").is_none(),
+      "a daemon deep dive's run names no supervisor: {:?}",
+      synthesis.body
+    );
   }
   let languages: Vec<&str> =
     asked.iter().filter_map(|synthesis| synthesis.body["language"].as_str()).collect();
@@ -3116,7 +3121,7 @@ async fn a_narration_s_synthesis_is_asked_under_its_key_and_under_a_new_one_once
   );
 
   // A repeat of a key whose synthesis is done is answered with it, and makes none.
-  let voice = ground.app.peers.ask_synthesis("again", "en", "research:501:en").await.unwrap();
+  let voice = ground.app.peers.ask_synthesis("again", "en", "research:501:en", None).await.unwrap();
   assert_eq!(voice, 2);
   assert_eq!(ground.world.lock().unwrap().syntheses.len(), 3);
 }

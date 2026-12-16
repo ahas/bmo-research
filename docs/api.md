@@ -1112,8 +1112,9 @@ token stands below: a record is issued, read and taken back under the key, else 
   (`docs/settings.md`, 「Peers」): `GET /voices`, the first voice where the settings name none;
   `POST /syntheses` with `voiceName`, `text`, the narration's written words, `language`, the narration's own
   (`ko` or `en`), `key`, the narration's (「The page」), so a repeat while that synthesis is waiting, speaking
-  or done is answered with it and one after it failed makes a new one, and no `spoken`, so the voice unit
-  derives the spoken words in that language, a narration spoken; `GET /syntheses/{synthesisId}` read every
+  or done is answered with it and one after it failed makes a new one, `askedBy`, the supervisor whose turn
+  asked the run where one did, so the voice unit asks agency's transliterator seats as that supervisor, and no
+  `spoken`, so the voice unit derives the spoken words in that language, a narration spoken; `GET /syntheses/{synthesisId}` read every
   second until its `state` is `done` or `failed`, however long that takes, its `waitingOn` read as it
   stands, a 404 the synthesis gone, an unanswered read or a 5xx read again; and
   `GET /syntheses/{synthesisId}/sound`, the sound, OGG/Opus.
