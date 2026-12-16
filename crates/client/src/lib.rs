@@ -739,6 +739,10 @@ pub struct ResearchRunAsk {
   /// `search:basic`, `search:thorough`, `search:exhaustive` or `references`
   pub key: String,
   pub query: String,
+  /// the language a room's research is written and narrated in: `ko` or `en`, the question's script where
+  /// none is named
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub language: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub asker: Option<String>,
   /// the search's options as text, or a `references` run's as an object (or the same JSON as a string)

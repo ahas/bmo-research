@@ -45,6 +45,12 @@ pub fn language_of(question: &str) -> &'static str {
   if has_hangul(question) { "ko" } else { "en" }
 }
 
+/// The language a run's document is written and narrated in: the language its ask named where it named one,
+/// else the language of the question's script, which older rows and other callers keep to.
+pub fn run_language<'a>(language: Option<&'a str>, question: &'a str) -> &'a str {
+  language.unwrap_or_else(|| language_of(question))
+}
+
 /// Whether a text holds Hangul, the mark of the Korean a document is written in.
 pub fn has_hangul(text: &str) -> bool {
   text
@@ -584,19 +590,26 @@ pub fn labels(drawn: &Drawn, run: i64, key: &str, query: &str) -> Value {
 }
 
 /// What a room's document lacks as it is filed (`docs/runner.md`, 「The narration's sound」): its narration's
-/// sound in the question's language, where the result has a script; nothing where it has none.
-pub fn room_pending(drawn: &Drawn, query: &str) -> Vec<String> {
+/// sound in the run's language, where the result has a script; nothing where it has none.
+pub fn room_pending(drawn: &Drawn, language: &str) -> Vec<String> {
   match drawn.narration.as_deref().map(str::trim).filter(|script| !script.is_empty()) {
-    Some(_) => vec![format!("narration-{}", language_of(query))],
+    Some(_) => vec![format!("narration-{language}")],
     None => Vec::new(),
   }
 }
 
 /// The labels a room's document carries: a run's document's, with the language it is written in as
 /// `languages`, and what it still lacks as `pending`, left out where it lacks nothing.
-pub fn room_labels(drawn: &Drawn, run: i64, key: &str, query: &str, pending: &[String]) -> Value {
+pub fn room_labels(
+  drawn: &Drawn,
+  run: i64,
+  key: &str,
+  query: &str,
+  language: &str,
+  pending: &[String],
+) -> Value {
   let mut labels = labels(drawn, run, key, query);
-  labels["languages"] = language_of(query).into();
+  labels["languages"] = language.into();
   if !pending.is_empty() {
     labels["pending"] = pending.join(",").into();
   }
@@ -606,13 +619,20 @@ pub fn room_labels(drawn: &Drawn, run: i64, key: &str, query: &str, pending: &[S
 /// The document as the artifact service files it: its kind — `search`, or `learning` for study material —
 /// title, description (the topic), body, scope and labels, its narration's sound pending where it has a
 /// script; refused where the result has no `TITLE:` line.
-pub fn filing(drawn: &Drawn, run: i64, key: &str, query: &str, room: Option<i64>) -> Result<Value, String> {
+pub fn filing(
+  drawn: &Drawn,
+  run: i64,
+  key: &str,
+  query: &str,
+  language: &str,
+  room: Option<i64>,
+) -> Result<Value, String> {
   let title = drawn
     .title
     .clone()
     .filter(|title| !title.trim().is_empty())
     .ok_or("it has no TITLE: line")?;
-  let labels = room_labels(drawn, run, key, query, &room_pending(drawn, query));
+  let labels = room_labels(drawn, run, key, query, language, &room_pending(drawn, language));
   Ok(json!({
     "kind": if drawn.learning { "learning" } else { "search" },
     "title": title,

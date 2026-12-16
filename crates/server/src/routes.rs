@@ -14,6 +14,7 @@ use serde::de::DeserializeOwned;
 
 use crate::App;
 use crate::branches::Refusal as Branching;
+use crate::document;
 use crate::mindmap;
 use crate::relations::{self, EDITOR, Object, VIEWER};
 use crate::runner::Refused as Launch;
@@ -1028,6 +1029,12 @@ async fn create_research_run(State(app): Shared, headers: HeaderMap, bytes: Byte
     (Err(r), _) => return bad(r),
     (_, Err(answer)) => return *answer,
   };
+  if let Some(code) = ask.language.as_deref()
+    && code != "ko"
+    && code != "en"
+  {
+    return bad(format!("{code} is no research language: ko or en"));
+  }
   let filing = if ask.key == crate::references::KEY {
     crate::runner::Filing::References
   } else {
@@ -1081,9 +1088,10 @@ async fn get_research_map(State(app): Shared, headers: HeaderMap, Path(id): Path
     Err(refusal) => return refused(refusal),
   };
   let written = row.written.as_deref().filter(|written| !written.trim().is_empty());
+  let language = document::run_language(row.language.as_deref(), &row.query);
   match written
     .zip(row.nodes.as_ref())
-    .and_then(|(written, nodes)| mindmap::of_run(written, nodes, &row.query))
+    .and_then(|(written, nodes)| mindmap::of_run(written, nodes, &row.query, language))
   {
     Some(map) => Json(map).into_response(),
     None => failure(StatusCode::NOT_FOUND, "not-found", format!("research run {id} has no map written")),

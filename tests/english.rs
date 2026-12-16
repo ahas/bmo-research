@@ -82,6 +82,16 @@ async fn a_korean_question_reaches_the_model_in_english_and_the_run_keeps_it_as_
 }
 
 #[tokio::test]
+async fn an_english_question_asked_in_korean_carries_the_language_line() {
+  let (ground, asked) = with_gate().await;
+  let question = research_server::english::question(&ground.app.peers, ENGLISH, "the question", "ko").await;
+  assert_eq!(question, format!("{ENGLISH}\n\n(The question was asked in Korean.)"));
+  assert!(asked.lock().unwrap().is_empty(), "an English text asks no gate");
+  let english = research_server::english::question(&ground.app.peers, ENGLISH, "the question", "en").await;
+  assert_eq!(english, ENGLISH);
+}
+
+#[tokio::test]
 async fn a_korean_angle_reaches_the_branch_in_english() {
   let (ground, asked) = with_gate().await;
   let base = support::serve(research_server::routes::router(ground.app.clone())).await;

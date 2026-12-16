@@ -389,10 +389,9 @@ take; so its own area stays the research and the measurement, however many categ
 
 ## Language
 
-- **Every research is asked and answered in English.** The question templates under `prompts/` are English, so
-  the runner's search writes its document in English, as its rules say a result follows the question's
-  language; the rulebooks, the brain rows a run writes and every record of the unit are English as the
-  platform's are.
+- **Every research is asked in English.** The question templates under `prompts/` are English and a question
+  in another language is put into English before a run's model reads it; the rulebooks, the brain rows a run
+  writes and every record of the unit are English as the platform's are.
 - **What reaches the owner is Korean, rendered by the platform's translator, in the same document.** A deep
   dive's document is one HTML page (`docs/runner.md`, 「The page」) holding every language it has: filed in
   English, then drawn again with its Korean side once the daemon has it translated through agency's
@@ -411,10 +410,11 @@ take; so its own area stays the research and the measurement, however many categ
   archive plays at the document's head, and in English as it was written, kept beside it; the page's listen
   band plays the sound of the language shown, which is the language the page opened on until the reader
   switches it.
-- **A research asked for a room is heard too.** It is written in its question's language, the owner's
-  Korean when he asks in Korean, and its narration script is spoken as written in that language, as the
-  sound the archive plays at the document's head; the room is told of the document only once that sound is
-  attached (`docs/runner.md`, 「The narration's sound」).
+- **A research asked for a room is written and narrated in its ask's language.** Its ask names `language`,
+  `ko` or `en`, else the language of the question's script follows, the owner's Korean when he asks in
+  Korean; its narration script is spoken as written in that language, as the sound the archive plays at the
+  document's head, and the room is told of the document only once that sound is attached (`docs/runner.md`,
+  「The narration's sound」).
 - **A narration handed to the voice is its written words.** Each is the transcript the voice unit keeps, with
   names, acronyms and figures as written; the voice unit derives the spoken words from it, the same words as a
   Korean reader says them aloud, and checks them before it speaks. Spoken words it refuses, or a synthesis that

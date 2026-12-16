@@ -158,7 +158,7 @@ fn a_mapped_result_s_document_draws_the_map_after_the_answer_and_names_each_node
 
 #[test]
 fn a_run_s_map_is_its_sections_and_then_the_nodes_it_still_lacks() {
-  let map = mindmap::of_run(RESULT, &required(&["maker-claims", "purpose"]), "Is it fast?").unwrap();
+  let map = mindmap::of_run(RESULT, &required(&["maker-claims", "purpose"]), "Is it fast?", "en").unwrap();
   let nodes: Vec<(&str, Option<&str>, bool, bool)> = map
     .nodes
     .iter()
@@ -174,5 +174,8 @@ fn a_run_s_map_is_its_sections_and_then_the_nodes_it_still_lacks() {
     ]
   );
   assert_eq!((map.subject.as_str(), map.links.len()), ("Thing-7B", 2));
-  assert_eq!(mindmap::of_run("KIND: learning\n# Part\n", &required(&["purpose"]), "Teach it"), None);
+  assert_eq!(
+    mindmap::of_run("KIND: learning\n# Part\n", &required(&["purpose"]), "Teach it", "en"),
+    None
+  );
 }

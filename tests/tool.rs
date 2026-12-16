@@ -268,7 +268,7 @@ async fn a_research_is_sent_out_through_the_runner() {
   let mut call = handed(
     &root,
     "research/run",
-    json!({"key": "search:basic", "query": "What does Thing-7B cost?", "roomId": 5, "askedBy": "someone"}),
+    json!({"key": "search:basic", "query": "What does Thing-7B cost?", "language": "en", "roomId": 5, "askedBy": "someone"}),
     &["research.ask"],
   );
   call["session"]["ownerAccount"] = json!(12);
@@ -283,6 +283,11 @@ async fn a_research_is_sent_out_through_the_runner() {
     ground.app.store.research_run(1).unwrap().asked_by.as_deref(),
     Some("a-chat-agent"),
     "the supervisor is the record's holder, never what the call's arguments name"
+  );
+  assert_eq!(
+    ground.app.store.research_run(1).unwrap().language.as_deref(),
+    Some("en"),
+    "the tool passes the language the document comes in"
   );
   assert!(text(&answer).starts_with("Research run 1 on search:basic is "), "{answer}");
   assert!(text(&answer).contains("registered · slot-model"), "{answer}");

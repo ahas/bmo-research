@@ -725,6 +725,7 @@ async fn a_run_s_mind_map_is_read_from_what_it_wrote_and_reached_as_the_run_is()
         key: "search:thorough",
         line: "search",
         query: "Which card?",
+        language: None,
         asker: None,
         asked_by: None,
         options: None,

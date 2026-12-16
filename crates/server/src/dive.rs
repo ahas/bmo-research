@@ -152,7 +152,10 @@ fn source(app: &App, run_id: i64) -> Result<Source, String> {
     .clone()
     .filter(|w| !w.trim().is_empty())
     .ok_or("the run's result is not kept")?;
-  let drawn = document::draw(&written, words::search_document(document::language_of(&row.query)));
+  let drawn = document::draw(
+    &written,
+    words::search_document(document::run_language(row.language.as_deref(), &row.query)),
+  );
   let title = row.title.clone().ok_or("the run's document title is not kept")?;
   let labels = document::labels(&drawn, run_id, &row.key, &row.query);
   Ok(Source {

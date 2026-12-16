@@ -40,13 +40,14 @@ share link, with the answer in a line or two before the link. A research asked a
 job, a subagent or a plain session of searching — brings none of those back, so this entry is the only way a
 research runs.
 
-    bmo use research/run --json '{"key": "search:thorough", "query": "<the question, whole>", "roomId": <this room id>, "asker": "<their name>"}'
+    bmo use research/run --json '{"key": "search:thorough", "query": "<the question, whole>", "language": "ko", "roomId": <this room id>, "asker": "<their name>"}'
 
 - `key` (required): the depth. `search:basic` for one value or one fact, `search:thorough` for a question with a
   few angles, `search:exhaustive` for a deep dive.
 - `query` (required): the question, written whole as the owner means it, in English. One in another language is
-  put into English through the gate's translator before the run's model reads it; the result still comes back in
-  the language it was asked in.
+  put into English through the gate's translator before the run's model reads it.
+- `language` (required): `ko` or `en`, the language the asker wrote in. The document and its narration come in
+  it, even where the query is written in English.
 - `roomId`: the room the result comes back to; pass the room this turn answers.
 - `asker`: who asked, as the room knows them; default: the person who asked. `options`: such as a brief, a table or the
   full document.

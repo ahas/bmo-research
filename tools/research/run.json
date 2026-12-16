@@ -37,8 +37,16 @@
       "description": "The provider the named model stands on, where one is meant.",
       "type": "string"
     },
+    "language": {
+      "description": "The language the asker wrote in, and the language the document and its narration come in: ko for Korean, en for English.",
+      "enum": [
+        "ko",
+        "en"
+      ],
+      "type": "string"
+    },
     "query": {
-      "description": "The question, written whole as the owner means it, in English; one in another language is put into English through the gate's translator before the run's model reads it, and the result still comes back in the language it was asked in.",
+      "description": "The question, written whole as the owner means it, in English; one in another language is put into English through the gate's translator before the run's model reads it, and the result comes back in language.",
       "minLength": 1,
       "type": "string"
     },
@@ -49,6 +57,7 @@
   },
   "required": [
     "key",
+    "language",
     "query"
   ],
   "type": "object"

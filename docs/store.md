@@ -16,7 +16,8 @@ takes `try_id` off `demands`: a demand stands for the research run that asked it
 service (`docs/design.md`, 「Who reaches what」). A row standing before it owns nothing until
 `bmo-research own` settles it. Version 27 adds `presets`, seeded with `default` from
 `prompts/presets.toml` in that step alone, `preset` on `categories`, and `preset` and `nodes` on
-`research_runs`.
+`research_runs`. Version 28 keeps `language` on `research_runs`, the language a room's research was asked
+in (`ko` or `en`), or null where none was named.
 An install from the last release before 1.0.0 holds version 20 and the baseline's schema,
 and takes the steps after it. A store of an older version is refused, with its version named: the last
 release before 1.0.0 brings it up first. One newer than the binary is refused too. A write that finds
@@ -272,6 +273,7 @@ The runner's ledger (`docs/runner.md`): one row per research run.
 | `id` | The run's key |
 | `key`, `line` | The research key it was asked at, and the line it goes out on |
 | `query`, `asker`, `options`, `room_id` | What was asked, by whom, with which options, and the room it is told to, or null |
+| `language` | The language a room's research is written and narrated in, `ko` or `en`, or null where the question's script decided it |
 | `asked_by` | The supervisor whose turn asked it, or null where none did (`docs/api.md`, 「research runs」) |
 | `owner_account`, `owner_unit` | The account or the organisation unit it was asked for, its item's for a deep dive's run, at most one of them; both null for a row that owns nothing, whose document is not filed (`docs/runner.md`, 「The document」) |
 | `related` | Its owner's tuple's mark, as a category's |

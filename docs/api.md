@@ -374,14 +374,17 @@ the one to read.
   section as `stands`) and its `links` (`from`, `to`, `label`). A run with no map, one that has written
   nothing yet and study material are 404 `not-found`.
 - **An ask** (`docs/runner.md`) names `key` (`search:basic`, `search:thorough`, `search:exhaustive` or
-  `references`) and `query`, and may name `asker`, `options` (text for a search, an object for a
-  `references` run; 「The references dossier」), `roomId` (the room the result is told to; the owner's private
+  `references`) and `query`, and may name `language` (`ko` or `en`, the language a room's research document
+  and its narration come in; the language of the question's script where none is named), `asker`, `options`
+  (text for a search, an object for a `references` run; 「The references dossier」), `roomId` (the room the
+  result is told to; the owner's private
   room of the account owning the run where none is named), `provider` and `model` (the road it goes out on: a `model` alone goes out on
   the provider an agent of its role holds it under, and where neither is named the run goes out on the road of
   the first of its role's seats; `docs/runner.md`, 「One run, step by step」), and `askedBy`, the supervisor whose
   turn asked it, which the tool `research/run` alone writes (「The tools」), `preset`, the node preset its mind map
   is made from, and `include`, the keys of that preset's optional nodes to take too (`docs/runner.md`, 「The
-  mind map」). A key that is no research key, an empty query, a `provider` named without a `model`, a
+  mind map」). A key that is no research key, an empty query, a `language` that is neither `ko` nor `en`, a
+  `provider` named without a `model`, a
   `references` ask whose options do not stand or which names a `preset` or an `include`, a `preset` that does
   not stand, and an `include` key that is no optional node of the run's preset or comes on a run with no map
   are 400 `bad-request`. Where agency cannot be reached for its role, or answers the read of it with a failure of its
@@ -403,7 +406,8 @@ the one to read.
   subject's key in the brain), `kind` (`character`, `person`, `place`, `object`, `style`, `work` or
   `other`), `language` (`ko` or `en`, the language of the person who asked for the draw), `candidateLimit`
   (1 to 24, 12 where none) and `imageEngines` (a subset of `openverse`, `wikicommons.images` and `unsplash`,
-  all where none); an option the key does not name is not read. The same JSON as a string is taken. No
+  all where none); an option the key does not name is not read. The dossier's language is its options'
+  `language`, not the ask's. The same JSON as a string is taken. No
   candidate is left out for its licence: the licence line is recorded as metadata.
   The run is filed as a `search` document whose body's last fenced block is the candidate dossier
   (`docs/runner.md`, 「The references dossier」); its labels are `research`, `key` and `category`
@@ -860,7 +864,7 @@ search runner applies it, and the run writes its document in English, the questi
   document without that sound for now, and the sound is pending; why is written into the run's log under
   `narration`, the synthesis named with the length of the text it was asked to speak.
 - **A run told to its room has its document finished the same way** (`docs/runner.md`, 「The narration's
-  sound」): its document's page kept as a deep dive's (`docs/store.md`, `pages`), holding the question's
+  sound」): its document's page kept as a deep dive's (`docs/store.md`, `pages`), holding the run's
   language alone, its one narration spoken as the script is written, with no translation, under the same
   key, kept and followed the same way, and attached as `narration-<code>.ogg` with `role` `head`, the
   document's labels `languages` and `pending` set as a page's are. It has no Korean side and no page check, and
@@ -957,7 +961,7 @@ names none is refused, for every entry, the skill readers among them.
 | `research/rooms` | `action` (`list`, `add`, `remove`), `category`, `room?` | the same, for the recipients that are rooms | `research.ask` |
 | `research/stop` | `category?` | `PATCH /state` | `research.ask` |
 | `research/resume` | `category?` | `PATCH /state` | `research.ask` |
-| `research/run` | `key`, `query`, `options?`, `roomId?`, `provider?`, `model?`, `asker?`, `preset?`, `include?` | `POST /research-runs` | `research.ask` |
+| `research/run` | `key`, `query`, `language`, `options?`, `roomId?`, `provider?`, `model?`, `asker?`, `preset?`, `include?` | `POST /research-runs` | `research.ask` |
 | `research/rulebook` | `name` | none: it reads the skill from the deploy tree, and the asker's own rule from the data root | `web.rulebooks` |
 | `research/skill` | `name`, `asker?` | none: it reads the skill from the deploy tree, and the asker's own rule from the data root | `research.ask` |
 
@@ -981,7 +985,8 @@ names none is refused, for every entry, the skill readers among them.
   or why it cannot go out now. Its manual says the depth is the key — `search:basic` for a question after one
   value or one fact, `search:thorough` for a question with a few angles, `search:exhaustive` for a deep dive;
   the question is written whole, as the owner
-  means it; `roomId` is the room the turn answers, so the result comes back there; a `model`, with its
+  means it, and `language` is `ko` or `en`, the language the asker wrote in, which the document and its
+  narration come in; `roomId` is the room the turn answers, so the result comes back there; a `model`, with its
   `provider` where one is meant, is named only where the owner named one for this research, and none
   otherwise, so the role's own road carries it. What the research brings back comes to that room as an
   instruction once the run ends, and never before: a reviewed document page, its narration spoken at the
@@ -1128,7 +1133,7 @@ token stands below: a record is issued, read and taken back under the key, else 
   nothing is refused for its language: a reading the gate gives whole goes on in English, one it gives in part
   goes on as given, and with no gate file, no answer within the ceiling, a refusal or an answer that does not read
   the text goes on as written; the journal says once which it was. The text as written is what the run keeps and
-  what decides the language its result is written in.
+  what decides the language a result is written in where its ask names none.
 - **the job service:** at the address and with the token its own settings file under `env/` names
   (`docs/settings.md`, 「Peers」): `POST /items` with `title`, `goal`, `queueName`, `assigneeName` and
   `labels` — the settings' and `research-item`, the lead item's number — a stuck item's repair for the

@@ -343,7 +343,9 @@ pub fn request(ask: &ResearchRunAsk, question: &str, kept: KeyDefaults, map: Opt
   };
   let asked_at = chrono::Utc::now().to_rfc3339();
   let options = options_text(&ask.options).unwrap_or_else(|| "none".to_owned());
-  let nodes = map.map(|map| nodes_asked(map, document::language_of(&ask.query))).unwrap_or_default();
+  let nodes = map
+    .map(|map| nodes_asked(map, document::run_language(ask.language.as_deref(), &ask.query)))
+    .unwrap_or_default();
   fill(
     words::SEARCH_REQUEST,
     &[
@@ -1090,7 +1092,7 @@ impl Going {
 
   /// A result as the fill reads it, the nodes of the run's map it lacks among its gaps.
   fn reading(&self, result: &str) -> crate::fill::Reading {
-    let language = document::language_of(&self.ask.query);
+    let language = document::run_language(self.ask.language.as_deref(), &self.ask.query);
     crate::fill::Reading::read(result).lacking(&self.lacking(result), language)
   }
 
@@ -1214,7 +1216,10 @@ pub async fn launch(
   // that language follows it, while a page's and a dossier's languages are their own.
   let what = format!("the question of a {} research", ask.key);
   let question = match &filing {
-    Filing::Room => english::question(&app.peers, &ask.query, &what).await,
+    Filing::Room => {
+      let language = document::run_language(ask.language.as_deref(), &ask.query);
+      english::question(&app.peers, &ask.query, &what, language).await
+    }
     Filing::Page(_) | Filing::References => english::english(&app.peers, &ask.query, &what).await,
   };
   let prompt = match &reference {
@@ -1228,6 +1233,7 @@ pub async fn launch(
       key: &ask.key,
       line,
       query: ask.query.trim(),
+      language: said(&ask.language),
       asker: said(&ask.asker),
       asked_by: said(&ask.asked_by),
       options: options.as_deref(),
@@ -1744,7 +1750,7 @@ async fn nodes_kept(app: &App, going: &Going, document: String) -> String {
     return document;
   }
   let run = going.run;
-  let language = document::language_of(&going.ask.query);
+  let language = document::run_language(going.ask.language.as_deref(), &going.ask.query);
   let words = words::search_document(language);
   let sends = words::runner().review.sends.to_string();
   let subject = head_line(&document, "TITLE:").unwrap_or_default();
@@ -1944,7 +1950,7 @@ async fn node_passes(
   let mut left = earlier.map(|earlier| earlier.added.clone()).unwrap_or_default();
   left.retain(|key| stood.contains(key));
   let digging = writer.bounded().paged(words.pages);
-  let language = document::language_of(&going.ask.query);
+  let language = document::run_language(going.ask.language.as_deref(), &going.ask.query);
   let mut last = first;
   for pass in 1.. {
     let standing = keys(&last);
@@ -2391,7 +2397,8 @@ async fn narrated(
   result: String,
 ) -> String {
   let run = going.run;
-  let drawn = document::draw(&result, words::search_document(document::language_of(&going.ask.query)));
+  let language = document::run_language(going.ask.language.as_deref(), &going.ask.query);
+  let drawn = document::draw(&result, words::search_document(language));
   if drawn.narration.is_some() {
     return result;
   }
@@ -2507,7 +2514,7 @@ async fn reviewed(
       found.extend(unshown_findings(&unshown));
     }
     let lacking = going.lacking(&document);
-    let language = document::language_of(&going.ask.query);
+    let language = document::run_language(going.ask.language.as_deref(), &going.ask.query);
     if ask > sends && !lacking.is_empty() {
       let named: Vec<String> = lacking
         .iter()
@@ -2735,7 +2742,7 @@ pub async fn check(app: &App, run: i64, prompt: &str) -> Result<String, String> 
 /// Why a deep dive's result is short of the shape its page asks (`docs/runner.md`, 「The deep dive's page」),
 /// the answer's heading read in the question's language; none where it is whole.
 fn short_of_shape(ask: &ResearchRunAsk, page: &PageAsk, result: &str) -> Option<String> {
-  let words = words::search_document(document::language_of(&ask.query));
+  let words = words::search_document(document::run_language(ask.language.as_deref(), &ask.query));
   document::short_of(&document::draw(result, words), &page.sections, &page.opening, &words.answer)
 }
 
@@ -2797,7 +2804,10 @@ async fn file_page(
       return ("failed", Some(format!("the result was not filed: {why}")), None);
     }
   };
-  let drawn = document::draw(text, words::search_document(document::language_of(&ask.query)));
+  let drawn = document::draw(
+    text,
+    words::search_document(document::run_language(ask.language.as_deref(), &ask.query)),
+  );
   let Some(title) = drawn.title.clone().filter(|title| !title.trim().is_empty()) else {
     return ("failed", Some("the result was not filed: it has no TITLE: line".to_owned()), None);
   };
@@ -2903,9 +2913,9 @@ async fn ended(app: &App, going: &Going, model: &str, result: Result<Finished, S
   let mut pending = Vec::new();
   let (told, outcome, error, filed) = match &result {
     Ok(text) => 'room: {
-      let code = document::language_of(&ask.query);
+      let code = document::run_language(ask.language.as_deref(), &ask.query);
       let drawn = document::draw(text, words::search_document(code));
-      let filing = match document::filing(&drawn, run, &ask.key, &ask.query, ask.room_id) {
+      let filing = match document::filing(&drawn, run, &ask.key, &ask.query, code, ask.room_id) {
         Ok(filing) => filing,
         Err(short) => {
           let why = format!("the result was not filed: {short}");
@@ -2927,7 +2937,7 @@ async fn ended(app: &App, going: &Going, model: &str, result: Result<Finished, S
             &format!("The result was filed as document {}: {}", filed.id, filed.link),
           );
           // The document's page is opened before the run closes, so a restart finds what it lacks.
-          pending = document::room_pending(&drawn, &ask.query);
+          pending = document::room_pending(&drawn, code);
           let retry = (!pending.is_empty()).then(|| now_ms() + app.settings.retry_minutes * 60_000);
           if let Err(why) = app.store.open_page(filed.id, None, &[code.to_owned()], &pending, retry) {
             eprintln!("bmo-research: research {run}'s document {} was not kept as a page: {why}", filed.id);
@@ -3032,6 +3042,7 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
   let ask = ResearchRunAsk {
     key: row.key.clone(),
     query: row.query.clone(),
+    language: row.language.clone(),
     room_id: row.room_id,
     ..ResearchRunAsk::default()
   };
@@ -3047,7 +3058,7 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
       return;
     }
   };
-  let code = document::language_of(&row.query);
+  let code = document::run_language(row.language.as_deref(), &row.query);
   let drawn = document::draw(&written, words::search_document(code));
   let script = drawn.narration.clone().filter(|script| !script.trim().is_empty());
   let lacking = script.is_some() && !state.narrations.iter().any(|had| had == code);
@@ -3119,7 +3130,7 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
   if pending == state.pending {
     return;
   }
-  let labels = document::room_labels(&drawn, run, &row.key, &row.query, &pending);
+  let labels = document::room_labels(&drawn, run, &row.key, &row.query, code, &pending);
   let set = app
     .peers
     .artifact_send(

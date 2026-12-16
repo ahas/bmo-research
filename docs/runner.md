@@ -91,10 +91,11 @@ link, because those are what the runner, and nothing else, gives a run.
   None of them names a span of time: nothing of a run is bounded by a clock (「Nothing of a run is clocked」).
 - **The request is in English.** The question it is filled with is handed over in English, put into English
   through the gate where it holds a letter outside the Latin script (`docs/api.md`, 「Calls this unit makes」).
-  A room's research is followed by the language the question was asked in, which its result is written in; a deep
-  dive's page and a references dossier have languages of their own and are followed by none. The run keeps the
-  question as asked, which decides its document's language. The rounds and the scope check are handed the same
-  English, and a branch's angle is put into English the same way before its card is asked or its seat settled.
+  A room's research is written and narrated in the `language` its ask names, `ko` or `en`, else in the language
+  of its question's script, which the request says where it is not English; a deep dive's page and a references
+  dossier have languages of their own and are followed by none. The run keeps the question as asked. The rounds
+  and the scope check are handed the same English, and a branch's angle is put into English the same way before
+  its card is asked or its seat settled.
 
 ## One run, step by step
 
@@ -248,7 +249,7 @@ link, because those are what the runner, and nothing else, gives a run.
   where the category names none; a `references` run never.
 - **The run keeps a snapshot** of the preset as it was asked: its nodes less the optional ones the ask does not
   `include`, and the links between those. A run that continues another takes that run's snapshot.
-- **The request names each node** by its key, its name in the question's language and what it holds, then the
+- **The request names each node** by its key, its name in the run's language and what it holds, then the
   links.
 - **The result writes the map in map lines** under a `SECTION:` line: `NODE: <key>` marks the section as a
   preset node, `UNDER: <section name>` hangs it under another, `LINK: <section name> :: <relation>` links it to
@@ -391,7 +392,8 @@ link, because those are what the runner, and nothing else, gives a run.
     bmo-artifact's `docs/artifact.md`, 「Where a person reads it」), and `keywords`, `rule` and `topic` where the
     result writes them.
     The `ANSWERED:` line is the run's own and stands nowhere.
-  - **its body:** each block a section under a heading in the question's language, the words of
+  - **its body:** each block a section under a heading in the run's language: the ask's `language` where it
+    named one, else Korean where the question holds Hangul and English otherwise, the words of
     `prompts/search/document.toml` (Korean where the question holds Hangul, English otherwise): the verdict
     under the answer, a `SUMMARY:` block a result still writes folded into the answer's text (the answer itself
     where it writes no verdict), each `SECTION:` under its own name, the unconfirmed list, and the sources
@@ -415,7 +417,7 @@ link, because those are what the runner, and nothing else, gives a run.
   - **its charts and diagrams:** a fenced `chart` block (a Vega-Lite spec as JSON) and a fenced `mermaid` block
     stand in the body as the result wrote them.
   - **its word on a picture that could not be had:** an entry's or a section's `PICTURES:` line stands as a
-    line of that entry or section itself, the state it gives and the reason after it written in the question's language, under the
+    line of that entry or section itself, the state it gives and the reason after it written in the run's language, under the
     pictures label of `prompts/search/document.toml` (「The fill」 reads it as the entry's answer to the
     demand for a picture of its own).
   - **the narration:** a `LISTEN:` script is lifted out of the body and given to the document as sound: a
@@ -495,7 +497,7 @@ type before it uses one.
   (`prompts/runner.toml`, `[narration]`), the search-kinds rulebook's (`bmo-research-kinds`) section on the
   narration, the task as
   the run was given it and the answer written last. The narration says what the thing is, the verdict and
-  the one thing to know, in plain spoken sentences in the question's language, with no heading, list or
+  the one thing to know, in plain spoken sentences in the run's language, with no heading, list or
   structure line.
 - **That turn's text is the script,** a `LISTEN:` line it wrote itself dropped, set after the result under a
   `LISTEN:` line of its own; the result with it is the run's result and what the ledger keeps as `written`. It
@@ -512,9 +514,9 @@ type before it uses one.
 A run told to its room has its document heard as well as read, as a deep dive's page is, and its room hears
 of it once the sound is attached, or without it where the sound does not come soon.
 
-- **The script is spoken as it is written,** in the question's language: Korean where the question holds
-  Hangul, English otherwise, the language the result is written in, so the owner asking in Korean hears
-  Korean. It is not translated. The voice unit speaks it in the settings' voice (`docs/settings.md`,
+- **The script is spoken as it is written,** in the run's language: the ask's `language` where it named one,
+  else Korean where the question holds Hangul and English otherwise, the language the result is written in, so
+  the owner asking in Korean hears Korean. It is not translated. The voice unit speaks it in the settings' voice (`docs/settings.md`,
   `[voice]`), the voice a deep dive's narration is spoken in, a script longer than the voice speaks cut at
   its last sentence within it, the run's log saying so.
 - **The sound is made the way a page's is** (`docs/api.md`, 「The page」): its synthesis asked under the key
@@ -523,7 +525,7 @@ of it once the sound is attached, or without it where the sound does not come so
   has failed, however long its card takes. A synthesis that failed, or that the voice unit no longer holds,
   is set aside and the narration asked again on the next retry wait, `retry_minutes` after its try; no count
   of tries ends it.
-- **It is attached at the document's head:** `narration-<code>.ogg`, `code` the question's language, with
+- **It is attached at the document's head:** `narration-<code>.ogg`, `code` the run's language, with
   `role` `head`, which the archive's listen band plays at the head of the document (bmo-artifact's
   `docs/artifact.md`, 「How a document is drawn」).
 - **The document's page is kept as a deep dive's is** (`docs/store.md`, `pages`): the language it holds, the

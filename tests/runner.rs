@@ -1743,6 +1743,34 @@ async fn an_ask_its_map_cannot_stand_on_is_refused_before_a_run_is_opened() {
   assert!(ground.app.store.research_run(1).is_err(), "no run was opened");
 }
 
+#[tokio::test]
+async fn a_run_s_language_is_ko_or_en() {
+  let (ground, base, _client) = served().await;
+  let (status, said) = raw(
+    &base,
+    reqwest::Method::POST,
+    "/research-runs",
+    json!({"key": "search:basic", "query": "Q", "language": "fr"}),
+  )
+  .await;
+  assert_eq!((status, said["code"].as_str()), (StatusCode::BAD_REQUEST, Some("bad-request")));
+  assert!(said["error"].as_str().unwrap().contains("ko or en"), "{said}");
+  assert!(ground.app.store.research_run(1).is_err(), "no run was opened");
+}
+
+#[test]
+fn a_run_s_language_gives_a_room_s_document_its_narration_and_language() {
+  let result = "TITLE: Thing\nLISTEN:\nIt is fast.\n\nVERDICT:\nIt is fast.\n";
+  let drawn = draw(result, words::search_document("en"));
+  let query = "Which is fastest?";
+  let pending = research_server::document::room_pending(&drawn, "ko");
+  assert_eq!(pending, ["narration-ko"]);
+  let labels = research_server::document::room_labels(&drawn, 7, "search:basic", query, "ko", &pending);
+  assert_eq!(labels["languages"], "ko");
+  assert_eq!(labels["pending"], "narration-ko");
+  assert_eq!(labels["query"], query);
+}
+
 #[test]
 fn a_mapped_request_names_each_node_and_link_in_the_language_of_the_question() {
   let map = &words::seed_preset().map;
@@ -2005,6 +2033,7 @@ async fn a_continuing_run_digs_the_nodes_the_runs_before_it_left_and_the_added_o
         key: "search:thorough",
         line: "search",
         query: "What is it?",
+        language: None,
         asker: None,
         asked_by: None,
         options: None,

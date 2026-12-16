@@ -352,6 +352,7 @@ pub async fn call(client: &ResearchClient, name: &str, arguments: &Value) -> Res
       let ask = ResearchRunAsk {
         key: need_text(arguments, "key")?,
         query: need_text(arguments, "query")?,
+        language: text(arguments, "language"),
         asker: text(arguments, "asker"),
         options: text(arguments, "options").map(serde_json::Value::String),
         room_id: arguments["roomId"].as_i64(),

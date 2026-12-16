@@ -2183,6 +2183,7 @@ pub fn running(ground: &Ground, branches: i64) -> i64 {
       key: "search:thorough",
       line: "search",
       query: "Q",
+      language: None,
       asker: None,
       asked_by: None,
       options: None,

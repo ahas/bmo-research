@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use bmo_research_client::{PresetLink, PresetMap, PresetNode, ResearchRunMap, RunMapNode};
 
-use crate::document::{after, language_of, parts, section_heading};
+use crate::document::{after, parts, section_heading};
 use crate::fill::{section_spans, studies};
 use crate::{reading, structure, words};
 
@@ -164,12 +164,12 @@ impl MindMap {
 }
 
 /// A run's map as its result holds it, against the nodes it was asked with: every section a node, then each of
-/// the run's nodes no section is marked as. None for study material, which carries no map.
-pub fn of_run(written: &str, required: &PresetMap, query: &str) -> Option<ResearchRunMap> {
+/// the run's nodes no section is marked as. None for study material, which carries no map. `query` names the
+/// subject where the result writes no `TITLE:` line, and `language` is the run's language.
+pub fn of_run(written: &str, required: &PresetMap, query: &str, language: &str) -> Option<ResearchRunMap> {
   if studies(written) {
     return None;
   }
-  let language = language_of(query);
   let words = words::search_document(language);
   let map = read(written);
   let mut nodes: Vec<RunMapNode> = map

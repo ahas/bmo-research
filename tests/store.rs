@@ -495,6 +495,7 @@ fn a_new_store_holds_the_default_preset_and_keeps_what_a_category_and_a_run_name
       key: "search:thorough",
       line: "search",
       query: "R1",
+      language: None,
       asker: None,
       asked_by: None,
       options: None,
@@ -532,6 +533,7 @@ fn each_check_ask_of_a_run_is_counted_anew_from_one() {
         key: "search:exhaustive",
         line: "search",
         query: "R1",
+        language: None,
         asker: None,
         asked_by: None,
         options: None,
@@ -550,6 +552,36 @@ fn each_check_ask_of_a_run_is_counted_anew_from_one() {
   assert_eq!(store.count_check_ask(first).unwrap(), 2);
   assert_eq!(store.count_check_ask(other).unwrap(), 1, "each run counts its own");
   assert!(store.count_check_ask(other + 1).is_err(), "no run, no count");
+}
+
+#[test]
+fn a_run_s_language_round_trips_through_the_store() {
+  let store = store();
+  let open = |language: Option<&str>| {
+    store
+      .open_research_run(&NewResearchRun {
+        owner: None,
+        key: "search:basic",
+        line: "search",
+        query: "Which is fastest?",
+        language,
+        asker: None,
+        asked_by: None,
+        options: None,
+        room_id: None,
+        provider: "registered",
+        model: "flash-next",
+        branches_allowed: 0,
+        tells: false,
+        preset: None,
+        nodes: None,
+      })
+      .unwrap()
+  };
+  let korean = open(Some("ko"));
+  let unnamed = open(None);
+  assert_eq!(store.research_run(korean).unwrap().language.as_deref(), Some("ko"));
+  assert_eq!(store.research_run(unnamed).unwrap().language, None);
 }
 
 #[test]

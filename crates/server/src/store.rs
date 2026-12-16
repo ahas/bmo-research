@@ -29,8 +29,9 @@ const BASELINE: i64 = 20;
 /// sessions being all it holds; the fourth leaves the demands with the run each stands for, no try between
 /// them and the card; the fifth keeps the supervisor whose turn asked a research run; the sixth keeps the
 /// owner of a category and of a stack row, and marks each owned thing whose owner relation the account service
-/// holds; and the seventh keeps the node presets, the one a category names, and the one a research run was
-/// asked with beside its nodes as they stood then, and is seeded with the default preset (`docs/store.md`).
+/// holds; the seventh keeps the node presets, the one a category names, and the one a research run was
+/// asked with beside its nodes as they stood then, and is seeded with the default preset; and the eighth
+/// keeps the language a room's research was asked in (`docs/store.md`).
 const STEPS: &[&str] = &[
   "
   alter table queue add column owner_account integer;
@@ -70,6 +71,9 @@ const STEPS: &[&str] = &[
   alter table categories add column preset text;
   alter table research_runs add column preset text;
   alter table research_runs add column nodes text;
+  ",
+  "
+  alter table research_runs add column language text;
   ",
 ];
 
@@ -232,6 +236,9 @@ pub struct NewResearchRun<'a> {
   pub key: &'a str,
   pub line: &'a str,
   pub query: &'a str,
+  /// The language a room's research is written and narrated in, `ko` or `en`; none where the question's
+  /// script decides it.
+  pub language: Option<&'a str>,
   pub asker: Option<&'a str>,
   /// The supervisor whose turn asked it; none for a research no supervisor asked.
   pub asked_by: Option<&'a str>,
@@ -256,6 +263,9 @@ pub struct ResearchRunRow {
   pub key: String,
   pub line: String,
   pub query: String,
+  /// The language a room's research is written and narrated in, `ko` or `en`; none where the question's
+  /// script decides it.
+  pub language: Option<String>,
   pub asker: Option<String>,
   /// The supervisor whose turn asked it; none for a research no supervisor asked.
   pub asked_by: Option<String>,
@@ -335,7 +345,7 @@ const RESEARCH_RUN_COLUMNS: &str = "id, key, line, query, asker, options, room_i
   document_id, title, description, link, continues, answered,
   coalesce((select pages.narrations from pages where pages.document_id = research_runs.document_id), '[]'),
   coalesce((select pages.pending from pages where pages.document_id = research_runs.document_id), '[]'),
-  owner_account, owner_unit, asked_by, preset, nodes";
+  owner_account, owner_unit, asked_by, preset, nodes, language";
 
 /// The shape an item of a category is asked in: the category's, and in a `manual-or-investigation`
 /// category the one its item kind takes.
@@ -2236,8 +2246,9 @@ impl Store {
     conn
       .execute(
         "insert into research_runs (key, line, query, asker, options, room_id, provider, model, state,
-           started_at, branches_allowed, record, tells, owner_account, owner_unit, asked_by, preset, nodes)
-         values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'waiting', ?9, ?10, '{}', ?11, ?12, ?13, ?14, ?15, ?16)",
+           started_at, branches_allowed, record, tells, owner_account, owner_unit, asked_by, preset, nodes,
+           language)
+         values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'waiting', ?9, ?10, '{}', ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         params![
           new.key,
           new.line,
@@ -2254,7 +2265,8 @@ impl Store {
           owner_unit,
           new.asked_by,
           new.preset,
-          nodes
+          nodes,
+          new.language
         ],
       )
       .map_err(|e| e.to_string())?;
@@ -2707,6 +2719,7 @@ fn read_research_run(r: &rusqlite::Row<'_>) -> rusqlite::Result<ResearchRunRow> 
     key: r.get(1)?,
     line: r.get(2)?,
     query: r.get(3)?,
+    language: r.get(33)?,
     asker: r.get(4)?,
     options: r.get(5)?,
     room_id: r.get(6)?,

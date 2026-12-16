@@ -29,14 +29,18 @@ pub async fn english(peers: &Peers, text: &str, what: &str) -> String {
   }
 }
 
-/// What a run's model is handed for its question: its English, followed, where it was asked in another language and
-/// the gate read it, by the language it was asked in, which the result is written in.
-pub async fn question(peers: &Peers, question: &str, what: &str) -> String {
+/// What a run's model is handed for its question: its English, followed, where the run's language is not
+/// English or the question's script was read into English from another, by the language it was asked in,
+/// which the result is written in.
+pub async fn question(peers: &Peers, question: &str, what: &str, language: &str) -> String {
   let english = english(peers, question, what).await;
+  if language == "ko" {
+    return format!("{english}\n\n(The question was asked in Korean.)");
+  }
 
   match written_in(question) {
-    Some(language) if english != question => {
-      format!("{english}\n\n(The question was asked in {language}.)")
+    Some(asked) if english != question => {
+      format!("{english}\n\n(The question was asked in {asked}.)")
     }
     _ => english,
   }
