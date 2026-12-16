@@ -6,7 +6,7 @@
 //! kept here too.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use bmo_research_client::{
@@ -1924,7 +1924,7 @@ async fn turn(
 
 async fn first_answer(app: &App, going: &Going, sitting: &mut Sitting) -> Result<String, String> {
   let name = format!("research-{}", going.run);
-  let answer = turn(app, going, sitting, &name, &going.prompt, Kept::Result).await;
+  let answer = turn(app, going, sitting, &name, going.task(), Kept::Result).await;
   match &answer {
     Ok(_) => note(app, going.run, "answer", "The first answer came back."),
     Err(why) => note(app, going.run, "answer", &format!("The first answer did not come: {why}")),
@@ -1944,7 +1944,7 @@ async fn node_passes(
   sitting: &mut Sitting,
   first: String,
 ) -> String {
-  let Some(held) = &going.mapped else {
+  let Some(held) = going.map() else {
     return first;
   };
   if crate::fill::studies(&first) {
@@ -1989,7 +1989,7 @@ async fn node_passes(
       &words.question,
       &[("node", &node), ("holds", holds), ("pages", &words.pages.to_string())],
     );
-    let prompt = round_prompt(&question, &going.prompt, &last);
+    let prompt = round_prompt(&question, going.task(), &last);
     let name = format!("research-{run}-node-{pass}");
     let answer = match turn(app, going, sitting, &name, &prompt, Kept::Named).await {
       Ok(answer) => answer,
@@ -2063,7 +2063,7 @@ async fn rounds(
       asking += 1;
       continue;
     };
-    let prompt = round_prompt(question, &going.prompt, &last);
+    let prompt = round_prompt(question, going.task(), &last);
     match turn(app, going, sitting, &format!("research-{run}-{name}"), &prompt, Kept::Result).await {
       Ok(answer) => {
         note(app, run, "round", &format!("The round {name} answered."));
@@ -2182,7 +2182,7 @@ async fn fill_rounds(
       &ask.question,
       &[("gaps", &crate::fill::Reading::said(&asked)), ("orders", &fill_orders(ask, &asked))],
     );
-    let prompt = round_prompt(&question, &going.prompt, &best);
+    let prompt = round_prompt(&question, going.task(), &best);
     let answer = match turn(
       app,
       going,
@@ -2371,7 +2371,7 @@ async fn reference_whole(app: &App, going: &Going, sitting: &mut Sitting, result
     &format!("The dossier is not whole, so it is asked again whole: {problems}."),
   );
   let question = fill(&words::runner().references.whole, &[("problems", &problems)]);
-  let prompt = round_prompt(&question, &going.prompt, &result);
+  let prompt = round_prompt(&question, going.task(), &result);
   let name = format!("research-{run}-whole");
   match turn(app, going, sitting, &name, &prompt, Kept::Result).await {
     Ok(text) => {
@@ -2420,7 +2420,7 @@ async fn narrated(
   {
     note(app, run, "narration", &format!("The narration's session did not start: {why}"));
   }
-  let prompt = match narration_prompt(&going.prompt, &result) {
+  let prompt = match narration_prompt(going.task(), &result) {
     Ok(prompt) => prompt,
     Err(why) => {
       note(app, run, "narration", &format!("The narration was not asked: {why}"));
@@ -2499,7 +2499,7 @@ async fn reviewed(
     seated(app, going, sitting, &reader, "agency started no session for the review").await?;
     let name = format!("research-{run}-review-{ask}");
     let answer =
-      turn(app, going, sitting, &name, &review_prompt(&going.prompt, &document), Kept::Named).await?;
+      turn(app, going, sitting, &name, &review_prompt(going.task(), &document), Kept::Named).await?;
     let mut found = match review::read(&answer) {
       review::Answer::Pass => {
         note(app, run, "review", &format!("The review passed the document, on its ask {ask}."));
@@ -2565,7 +2565,7 @@ async fn reviewed(
       going,
       sitting,
       &rewrite,
-      &rewrite_prompt(&said, &going.prompt, &document),
+      &rewrite_prompt(&said, going.task(), &document),
       Kept::Result,
     )
     .await?;
@@ -2642,7 +2642,7 @@ async fn statements_settled(
   let question = fill(&words::runner().review.settle, &[("findings", said)]);
   let prompt = format!(
     "{question}\n\n## The task it was asked with\n\n{}\n\n## The document\n\n{document}",
-    going.prompt
+    going.task()
   );
   let answer = turn(app, going, sitting, &format!("research-{run}-settle"), &prompt, Kept::Result)
     .await
@@ -2783,7 +2783,7 @@ async fn whole(app: &App, going: &Going, sitting: &mut Sitting, result: String) 
     "whole",
     &format!("The result is not whole, so it is asked again whole: {short}."),
   );
-  let prompt = whole_prompt(&short, &going.prompt, &result);
+  let prompt = whole_prompt(&short, going.task(), &result);
   let name = format!("research-{run}-whole");
   match turn(app, going, sitting, &name, &prompt, Kept::Result).await {
     Ok(text) => {
