@@ -453,9 +453,19 @@ fn an_item_keeps_where_it_came_from_a_source_an_ask_or_the_document_it_follows()
 }
 
 #[test]
-fn a_new_store_holds_the_default_preset_and_keeps_what_a_category_and_a_run_name_of_it() {
+fn a_new_store_holds_the_seeded_presets_and_keeps_what_a_category_and_a_run_name_of_it() {
   let dir = support::scratch().join("research");
   let store = Store::open(&dir).unwrap();
+  let names: Vec<String> = store.presets().unwrap().into_iter().map(|p| p.name).collect();
+  assert_eq!(names, ["default", "simple", "troubleshoot"]);
+  let keys = |name: &str| -> Vec<String> {
+    store.preset(name).unwrap().map.nodes.into_iter().map(|node| node.key).collect()
+  };
+  assert_eq!(keys("simple"), ["answer", "basis"]);
+  assert_eq!(
+    keys("troubleshoot"),
+    ["symptom", "causes", "maker-guidance", "community-fixes", "verification", "our-fix"]
+  );
   let seeded = store.preset("default").unwrap();
   let keys: Vec<(&str, bool)> = seeded.map.nodes.iter().map(|n| (n.key.as_str(), n.optional)).collect();
   assert_eq!(

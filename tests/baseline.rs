@@ -53,7 +53,7 @@ fn a_store_with_no_schema_takes_the_baseline_whole_with_its_first_categories() {
   installed(&install, 20);
   drop(Store::open(&install).unwrap());
 
-  assert_eq!(schema_version(), 27);
+  assert_eq!(schema_version(), 28);
   assert_eq!(shape(&dir.join("research.db")), shape(&install.join("research.db")));
   let queue = columns(&dir.join("research.db"), "queue");
   assert!(
@@ -93,9 +93,9 @@ fn an_install_at_the_last_release_before_the_baseline_takes_the_steps_after_it_o
 
   for _ in 0..2 {
     let store = Store::open(&dir).unwrap();
-    assert_eq!(store.version().unwrap(), 27);
+    assert_eq!(store.version().unwrap(), 28);
     assert!(store.categories().unwrap().is_empty(), "no category is seeded into an install");
-    assert_eq!(store.presets().unwrap().len(), 1, "an install is seeded with the default preset, once");
+    assert_eq!(store.presets().unwrap().len(), 3, "an install is seeded with the three presets, once");
     assert_eq!(store.item_owner(1).unwrap(), None, "an item standing before the step names no owner");
     drop(store);
     assert_eq!(shape(&path), stepped);
@@ -105,6 +105,33 @@ fn an_install_at_the_last_release_before_the_baseline_takes_the_steps_after_it_o
       .unwrap();
     assert_eq!(names, "A");
   }
+}
+
+#[test]
+fn a_store_at_the_seeding_step_keeps_what_it_changed_and_gains_the_preset_it_lacks() {
+  let dir = support::scratch().join("research");
+  installed(&dir, 20);
+  drop(Store::open(&dir).unwrap());
+  let path = dir.join("research.db");
+  rusqlite::Connection::open(&path)
+    .unwrap()
+    .execute_batch(
+      "delete from presets where name = 'simple';
+       update presets set purpose = 'kept', map = '{\"nodes\":[],\"links\":[]}' where name = 'troubleshoot';
+       pragma user_version = 27;",
+    )
+    .unwrap();
+
+  let store = Store::open(&dir).unwrap();
+  assert_eq!(store.version().unwrap(), 28);
+  let kept = store.preset("troubleshoot").unwrap();
+  assert_eq!((kept.purpose.as_str(), kept.map.nodes.len(), kept.map.links.len()), ("kept", 0, 0));
+  assert_eq!(
+    store.preset("simple").unwrap().map.nodes.len(),
+    2,
+    "the preset the store lacked is seeded"
+  );
+  drop(store);
 }
 
 #[test]
