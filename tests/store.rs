@@ -492,7 +492,7 @@ fn a_new_store_holds_the_default_preset_and_keeps_what_a_category_and_a_run_name
   let run = store
     .open_research_run(&NewResearchRun {
       owner: None,
-      key: "search:thorough",
+      key: "search",
       line: "search",
       query: "R1",
       language: None,
@@ -530,7 +530,7 @@ fn each_check_ask_of_a_run_is_counted_anew_from_one() {
     store
       .open_research_run(&NewResearchRun {
         owner: None,
-        key: "search:exhaustive",
+        key: "search",
         line: "search",
         query: "R1",
         language: None,

@@ -268,7 +268,7 @@ async fn a_research_is_sent_out_through_the_runner() {
   let mut call = handed(
     &root,
     "research/run",
-    json!({"key": "search:basic", "query": "What does Thing-7B cost?", "language": "en", "roomId": 5, "askedBy": "someone"}),
+    json!({"key": "search", "query": "What does Thing-7B cost?", "language": "en", "roomId": 5, "askedBy": "someone"}),
     &["research.ask"],
   );
   call["session"]["ownerAccount"] = json!(12);
@@ -289,7 +289,7 @@ async fn a_research_is_sent_out_through_the_runner() {
     Some("en"),
     "the tool passes the language the document comes in"
   );
-  assert!(text(&answer).starts_with("Research run 1 on search:basic is "), "{answer}");
+  assert!(text(&answer).starts_with("Research run 1 on search is "), "{answer}");
   assert!(text(&answer).contains("registered · slot-model"), "{answer}");
   until("the run's first session", || !ground.world.lock().unwrap().session_seats.is_empty()).await;
   let started: Vec<Value> =

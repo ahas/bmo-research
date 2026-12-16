@@ -1,6 +1,6 @@
 # The research runner
 
-How the research unit runs a research: a search at one of three depths, asked of it by the chat agent through
+How the research unit runs a research: a search, asked of it by the chat agent through
 the tool `research/run`, by the daemon's own deep dive, or by any caller of `POST /research-runs`; what it is
 composed of, what it is held to, the seat and the sessions it goes out in, its rounds, the review its document
 passes before it is filed, its branches, and how its result is filed and told. Agency supplies the role's
@@ -12,13 +12,14 @@ link, because those are what the runner, and nothing else, gives a run.
 
 ## The keys
 
-- **A run is asked at a key:** `search:basic`, `search:thorough` and `search:exhaustive`, and `references`, the
+- **A run is asked at a key:** `search`, the one every research of the web goes out at, and `references`, the
   drawing service's. Every key goes out on agency's search line and holds the role the settings name for it
   (`docs/settings.md`, `[runner]`), on the provider, the model and the effort that role's configuration gives
   the agent it goes out as — its seat — unless the ask names a road of its own (「One run, step by step」). Its
   turns go out on the road its session was started on, which agency reads off the session, and carry no work
   parts of their own.
-- **Each key has its settings** (「What a run is held to」) and its rounds (`prompts/runner.toml`).
+- **Each key has its settings** (「What a run is held to」) and its rounds (`prompts/runner.toml`). How far a
+  `search` run digs is set by the map it carries (「The mind map」).
 - **A references run is asked by the drawing service** through `POST /research-runs`, never by the chat
   agent's `research/run`: its options name the subject's key and kind, the dossier's language, the candidate
   limit and the image engines (「The references dossier」). It is filed for the drawing service and told to no room.
@@ -85,7 +86,7 @@ link, because those are what the runner, and nothing else, gives a run.
 - **A branch's system prompt** is the branch instructions (`prompts/search/branch.md`) with the same listing,
   and the rulebook against destroying the system. Agency puts the platform's harness opening before each.
 - **The request** is the request template filled with the ask: a search's the question, who asked, when, the
-  options, the depth, the branches it may open and its budget line; a references run's the subject, its key and
+  options, the branches it may open and its budget line; a references run's the subject, its key and
   kind, who asked, when, the dossier's language, the candidate limit, the image engines and its budget line.
   A mapped search's request also names its nodes and links (「The mind map」).
   None of them names a span of time: nothing of a run is bounded by a clock (「Nothing of a run is clocked」).
@@ -244,9 +245,8 @@ link, because those are what the runner, and nothing else, gives a run.
 
 - **A mapped run's result is a map around its subject:** each section a node, held to the nodes of a preset
   (`docs/api.md`, 「presets」).
-- **Which runs carry a map:** a room's `search:thorough` or `search:exhaustive` that of the preset it names,
-  else of `default`; a `search:basic` only where it names one; a deep dive that of its category's preset, none
-  where the category names none; a `references` run never.
+- **Which runs carry a map:** a room's `search` that of the preset it names, else of `default`; a deep dive
+  that of its category's preset, none where the category names none; a `references` run never.
 - **The run keeps a snapshot** of the preset as it was asked: its nodes less the optional ones the ask does not
   `include`, and the links between those. A run that continues another takes that run's snapshot.
 - **The request names each node** by its key, its name in the run's language and what it holds, then the
@@ -268,8 +268,8 @@ link, because those are what the runner, and nothing else, gives a run.
   node and what it holds, then the task and the result as a round's prompt is made. Its answer is the whole
   result again, kept as what the run wrote.
 - **The order** is the nodes the passes of the runs before added and left undug, then the run's own nodes as
-  the preset orders them, then the nodes this run's passes added to the result, each once, up to the key's
-  count in `most` of `[nodes]`; a key that names none takes no pass.
+  the preset orders them, then the nodes this run's passes added to the result, each once, up to `per_node` of
+  `[nodes]` passes for each node the map holds, so the size of the map bounds how far a run digs.
 - **All passes share one session,** started as the run's seat with a page budget of `pages` of `[nodes]`,
   opening no branch and holding the rulebook reader.
 - **A pass that does not answer, or whose answer carries no section where the result had some,** leaves the
@@ -280,11 +280,11 @@ link, because those are what the runner, and nothing else, gives a run.
 
 ## The rounds
 
-- **Each key's list** stands in `prompts/runner.toml`: at the basic depth only the final question, at the
-  deeper ones every question in turn — what the task must establish, the sources it needs,
-  the facts checked against a second source, the coverage of the question, the facts written into the brain,
-  and the final answer. A references run asks every question but the brain's, since the subject record its
-  dossier leads is the drawing service's to write. A list ends in `final` and holds it nowhere else.
+- **Each key's list** stands in `prompts/runner.toml`: a `search` run asks every question in turn — what the
+  task must establish, the sources it needs, the facts checked against a second source, the coverage of the
+  question, the facts written into the brain, and the final answer. A references run asks every question but
+  the brain's, since the subject record its dossier leads is the drawing service's to write. A list ends in
+  `final` and holds it nowhere else.
 - **A round's prompt** is its question, then the task as the run was given it under a heading of its own, then
   the answer written last under another. Each round is a fresh turn: the session carries nothing between them.
 - **A round that does not answer** leaves the answer written last standing as the result.
@@ -644,7 +644,8 @@ daemon finishes, held first to the shape the deep dive asked for.
   `research-<run>-review-<n>` on the count of the run's own asks, is waited on until it ends (「A turn's
   send」), and the session it goes out in is ended for the next session of the run.
 - **The turn is handed three things:** the review question, the task as the run was given it — which carries
-  the depth, the shape a deep dive's item names and the budget line — and the document as it stands.
+  the branches it may open, the shape a deep dive's item names and the budget line — and the document as it
+  stands.
 - **It looks for these faults and no others:** the question, or a part of it, left unanswered; a claim, a
   figure or a quotation the sources at the document's end do not carry, or that rests on no page the run read,
   which the reviewer settles by opening the source the document cites; a figure, a price, a rate or a version

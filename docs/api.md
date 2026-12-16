@@ -363,7 +363,7 @@ the one to read.
 
 | Method | Path | Does |
 |---|---|---|
-| POST | `/research-runs` | Ask a research: a search at a depth, for the owner its headers name; 202 with the run. |
+| POST | `/research-runs` | Ask a research: a search, for the owner its headers name; 202 with the run. |
 | GET | `/research-runs/{runId}` | One research run. |
 | GET | `/research-runs/{runId}/log-lines` | A research run's log, oldest first. |
 | GET | `/research-runs/{runId}/map` | A research run's mind map as its result holds it now. |
@@ -373,12 +373,12 @@ the one to read.
   (`key`, `name`, `parent`, whether the run was asked with it as `required`, whether the result holds its
   section as `stands`) and its `links` (`from`, `to`, `label`). A run with no map, one that has written
   nothing yet and study material are 404 `not-found`.
-- **An ask** (`docs/runner.md`) names `key` (`search:basic`, `search:thorough`, `search:exhaustive` or
-  `references`) and `query`, and may name `language` (`ko` or `en`, the language a room's research document
-  and its narration come in; the language of the question's script where none is named), `asker`, `options`
+- **An ask** (`docs/runner.md`) names `key` (`search` or `references`) and `query`, and may name `language`
+  (`ko` or `en`, the language a room's research document and its narration come in; the language of the
+  question's script where none is named), `asker`, `options`
   (text for a search, an object for a `references` run; 「The references dossier」), `roomId` (the room the
-  result is told to; the owner's private
-  room of the account owning the run where none is named), `provider` and `model` (the road it goes out on: a `model` alone goes out on
+  result is told to; the owner's private room of the account owning the run where none is named), `provider` and `model`
+  (the road it goes out on: a `model` alone goes out on
   the provider an agent of its role holds it under, and where neither is named the run goes out on the road of
   the first of its role's seats; `docs/runner.md`, 「One run, step by step」), and `askedBy`, the supervisor whose
   turn asked it, which the tool `research/run` alone writes (「The tools」), `preset`, the node preset its mind map

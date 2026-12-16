@@ -77,7 +77,7 @@ async fn a_research_asked_for_an_account_is_filed_shared_and_finished_as_that_ac
   let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(Owner::Account(12)));
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "search:thorough".into(),
+      key: "search".into(),
       query: "Which engine serves Thing-7B fastest?".into(),
       room_id: Some(5),
       ..ResearchRunAsk::default()
@@ -187,7 +187,7 @@ async fn an_ask_naming_both_owners_or_no_number_is_refused() {
     (vec![("Owner-Unit", "0")], "no positive whole number"),
   ] {
     for (path, body) in [
-      ("/research-runs", json!({"key": "search:basic", "query": "Q"})),
+      ("/research-runs", json!({"key": "search", "query": "Q"})),
       ("/queue", json!({"name": "Thing-7B", "address": "https://example.org/thing"})),
     ] {
       let mut request = http.post(format!("{base}{path}")).bearer_auth("test-token").json(&body);

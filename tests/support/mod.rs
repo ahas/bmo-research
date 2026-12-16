@@ -2180,7 +2180,7 @@ pub fn running(ground: &Ground, branches: i64) -> i64 {
   let run = store
     .open_research_run(&research_server::store::NewResearchRun {
       owner: Some(account()),
-      key: "search:thorough",
+      key: "search",
       line: "search",
       query: "Q",
       language: None,

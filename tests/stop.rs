@@ -46,7 +46,7 @@ fn client(address: std::net::SocketAddr) -> ResearchClient {
 async fn asked(ground: &support::Ground, address: std::net::SocketAddr, room: Option<i64>) {
   client(address)
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "Which engine serves Thing-7B fastest?".into(),
       room_id: room,
       ..ResearchRunAsk::default()
