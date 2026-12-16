@@ -1026,7 +1026,7 @@ async fn the_voice_is_asked_as_the_supervisor_whose_turn_asked_the_run() {
   ground.world.lock().unwrap().raw.insert(1, narrated_result(1, script));
   client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "Which engine serves Thing-7B fastest?".into(),
       asked_by: Some("sup-a".into()),
       room_id: Some(5),
@@ -1940,7 +1940,7 @@ async fn a_run_s_language_is_ko_or_en() {
     &base,
     reqwest::Method::POST,
     "/research-runs",
-    json!({"key": "search:basic", "query": "Q", "language": "fr"}),
+    json!({"key": "search", "query": "Q", "language": "fr"}),
   )
   .await;
   assert_eq!((status, said["code"].as_str()), (StatusCode::BAD_REQUEST, Some("bad-request")));
@@ -1955,7 +1955,7 @@ fn a_run_s_language_gives_a_room_s_document_its_narration_and_language() {
   let query = "Which is fastest?";
   let pending = research_server::document::room_pending(&drawn, "ko");
   assert_eq!(pending, ["narration-ko"]);
-  let labels = research_server::document::room_labels(&drawn, 7, "search:basic", query, "ko", &pending);
+  let labels = research_server::document::room_labels(&drawn, 7, "search", query, "ko", &pending);
   assert_eq!(labels["languages"], "ko");
   assert_eq!(labels["pending"], "narration-ko");
   assert_eq!(labels["query"], query);

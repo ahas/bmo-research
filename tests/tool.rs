@@ -268,12 +268,17 @@ async fn a_research_is_sent_out_through_the_runner() {
   let mut call = handed(
     &root,
     "research/run",
-    json!({"key": "search", "query": "What does Thing-7B cost?", "language": "en", "roomId": 5, "askedBy": "someone"}),
+    json!({"query": "What does Thing-7B cost?", "language": "en", "roomId": 5, "askedBy": "someone"}),
     &["research.ask"],
   );
   call["session"]["ownerAccount"] = json!(12);
   let answer = research_tool::answer(call).await;
   assert_eq!(answer["isError"], false, "{answer}");
+  assert_eq!(
+    ground.app.store.research_run(1).unwrap().key,
+    "search",
+    "the entry asks the runner with the search key"
+  );
   assert_eq!(
     ground.app.store.research_run(1).unwrap().owner,
     Some(bmo_research_client::Owner::Account(12)),
@@ -301,15 +306,10 @@ async fn a_research_is_sent_out_through_the_runner() {
   );
   assert_eq!(started[0]["askedBy"], "a-chat-agent");
   assert!(ground.run_slots().is_empty(), "a research run asks no slot");
-  let refused = research_tool::answer(handed(
-    &root,
-    "research/run",
-    json!({"key": "search:deep", "query": "Q"}),
-    &["research.ask"],
-  ))
-  .await;
+  let refused =
+    research_tool::answer(handed(&root, "research/run", json!({"roomId": 5}), &["research.ask"])).await;
   assert_eq!(refused["isError"], true);
-  assert!(text(&refused).contains("400"), "{refused}");
+  assert!(text(&refused).contains("the call names no query"), "{refused}");
 }
 
 fn rulebook_call(labels: Value, name: &str) -> Value {

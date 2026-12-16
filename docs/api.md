@@ -961,7 +961,7 @@ names none is refused, for every entry, the skill readers among them.
 | `research/rooms` | `action` (`list`, `add`, `remove`), `category`, `room?` | the same, for the recipients that are rooms | `research.ask` |
 | `research/stop` | `category?` | `PATCH /state` | `research.ask` |
 | `research/resume` | `category?` | `PATCH /state` | `research.ask` |
-| `research/run` | `key`, `query`, `language`, `options?`, `roomId?`, `provider?`, `model?`, `asker?`, `preset?`, `include?` | `POST /research-runs` | `research.ask` |
+| `research/run` | `query`, `language`, `options?`, `roomId?`, `provider?`, `model?`, `asker?` | `POST /research-runs` | `research.ask` |
 | `research/rulebook` | `name` | none: it reads the skill from the deploy tree, and the asker's own rule from the data root | `web.rulebooks` |
 | `research/skill` | `name`, `asker?` | none: it reads the skill from the deploy tree, and the asker's own rule from the data root | `research.ask` |
 
@@ -982,8 +982,8 @@ names none is refused, for every entry, the skill readers among them.
 - **No entry is held to a clock:** the manifest names no `timeout`, and a call ends with the daemon's answer,
   its connection breaking, or its caller going away.
 - **`research/run` sends a research out** and is answered at once with the run's id, its state and its road,
-  or why it cannot go out now. Its manual says the depth is the key — `search:basic` for a question after one
-  value or one fact, `search:thorough` for a question with a few angles, `search:exhaustive` for a deep dive;
+  or why it cannot go out now. Its manual says the question is handed over alone and the run picks its map; a
+  question after one value or one fact is the chat agent's own web search, not a research;
   the question is written whole, as the owner
   means it, and `language` is `ko` or `en`, the language the asker wrote in, which the document and its
   narration come in; `roomId` is the room the turn answers, so the result comes back there; a `model`, with its

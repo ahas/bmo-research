@@ -6,7 +6,9 @@ composed of, what it is held to, the seat and the sessions it goes out in, its r
 passes before it is filed, its branches, and how its result is filed and told. Agency supplies the role's
 sessions, read from the role's configuration; everything else of a run is this unit's.
 
-A research runs nowhere else. It is not a role a chat agent takes up, not a job on the queue and not a subagent
+A question worth a document goes through `research/run`; a question after one value or one fact is the chat
+agent's own web search, not a research. A research runs nowhere else. It is not a role a chat agent takes up,
+not a job on the queue and not a subagent
 started to search: a research asked outside this runner files no document, makes no briefing and opens no share
 link, because those are what the runner, and nothing else, gives a run.
 

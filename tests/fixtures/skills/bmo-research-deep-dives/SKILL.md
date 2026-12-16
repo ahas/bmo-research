@@ -10,7 +10,7 @@ bundle: worker
 
 ## Whether this rulebook applies at all
 
-- What the stand-in says under Whether this rulebook applies at all.
+- This rulebook applies to every research whose map is not `simple`.
 
 ## The review
 

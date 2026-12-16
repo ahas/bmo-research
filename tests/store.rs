@@ -571,7 +571,7 @@ fn a_run_s_language_round_trips_through_the_store() {
     store
       .open_research_run(&NewResearchRun {
         owner: None,
-        key: "search:basic",
+        key: "search",
         line: "search",
         query: "Which is fastest?",
         language,

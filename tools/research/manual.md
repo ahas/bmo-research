@@ -38,26 +38,22 @@ Send a web research out. It answers at once with the run's id; the work goes on 
 back to the room when the run ends is a reviewed document page, its spoken briefing at the page's head and its
 share link, with the answer in a line or two before the link. A research asked any other way — a role, a queue
 job, a subagent or a plain session of searching — brings none of those back, so this entry is the only way a
-research runs.
+research runs. A question after one value or one fact is not a research: answer it with your own web search.
 
-    bmo use research/run --json '{"key": "search:thorough", "query": "<the question, whole>", "language": "ko", "roomId": <this room id>, "asker": "<their name>"}'
+    bmo use research/run --json '{"query": "<the question, whole>", "language": "ko", "roomId": <this room id>, "asker": "<their name>"}'
 
-- `key` (required): the depth. `search:basic` for one value or one fact, `search:thorough` for a question with a
-  few angles, `search:exhaustive` for a deep dive.
 - `query` (required): the question, written whole as the owner means it, in English. One in another language is
-  put into English through the gate's translator before the run's model reads it.
+  put into English through the gate's translator before the run's model reads it; the result still comes back in
+  the language it was asked in. The run picks the mind-map preset its question calls for (`research/presets`).
 - `language` (required): `ko` or `en`, the language the asker wrote in. The document and its narration come in
   it, even where the query is written in English.
 - `roomId`: the room the result comes back to; pass the room this turn answers.
 - `asker`: who asked, as the room knows them; default: the person who asked. `options`: such as a brief, a table or the
   full document.
 - `model`, `provider`: pass them only where the owner named a model for this research; default: the role's own.
-- `preset`: the node preset the mind map is made from (`research/presets`); leave it out for the usual one.
-  `include`: the keys of its optional nodes to take too, such as `["measurement"]` where the owner asked for our
-  own measurement.
 - The supervisor whose turn makes the call is read from this session itself and kept on the run, so the
   research follows it where the role's agents follow their asker; no argument names it.
-- Answer: `Research run <id> on <key> is <state> on <provider> · <model>.` That is all this call answers: the
+- Answer: `Research run <id> on search is <state> on <provider> · <model>.` That is all this call answers: the
   reviewed document, its briefing and its link arrive in the room on their own, minutes later.
 
 ## research/skill

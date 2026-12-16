@@ -5,32 +5,12 @@
       "description": "Who asked, as the room knows them; the owner where none is named.",
       "type": "string"
     },
-    "key": {
-      "description": "The depth: search:basic for one value or one fact, search:thorough for a question with a few angles, search:exhaustive for a deep dive.",
-      "enum": [
-        "search:basic",
-        "search:thorough",
-        "search:exhaustive"
-      ],
-      "type": "string"
-    },
-    "include": {
-      "description": "The keys of the preset's optional nodes this research takes too, such as measurement; only where the owner asked for them.",
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
-    },
     "model": {
       "description": "The model, only where the owner named one for this research; left out otherwise.",
       "type": "string"
     },
     "options": {
       "description": "Options for the search, such as brief, a table or the full document.",
-      "type": "string"
-    },
-    "preset": {
-      "description": "The node preset the research's mind map is made from, by name; left out for the usual one.",
       "type": "string"
     },
     "provider": {
@@ -56,7 +36,6 @@
     }
   },
   "required": [
-    "key",
     "language",
     "query"
   ],

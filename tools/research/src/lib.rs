@@ -350,7 +350,7 @@ pub async fn call(client: &ResearchClient, name: &str, arguments: &Value) -> Res
     }
     "run" => {
       let ask = ResearchRunAsk {
-        key: need_text(arguments, "key")?,
+        key: "search".to_owned(),
         query: need_text(arguments, "query")?,
         language: text(arguments, "language"),
         asker: text(arguments, "asker"),
@@ -359,8 +359,8 @@ pub async fn call(client: &ResearchClient, name: &str, arguments: &Value) -> Res
         provider: text(arguments, "provider"),
         model: text(arguments, "model"),
         asked_by: text(arguments, "askedBy"),
-        preset: text(arguments, "preset"),
-        include: words(arguments, "include"),
+        preset: None,
+        include: Vec::new(),
       };
       let run = client.ask_research(&ask).await?;
       Ok(format!(
