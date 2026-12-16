@@ -40,6 +40,16 @@ question = "Before any research, judge the advisory the task below names against
 outside = "OUT OF SCOPE"
 inside = "IN SCOPE"
 
+# What a room's run that names no preset is asked before its research begins (docs/runner.md, 「The mind
+# map」): the question, `{presets}` set to a line per preset the store holds — its name, its purpose and the
+# keys of its nodes. The answer is one line, the chosen preset's name alone; an answer naming none holds the
+# default preset.
+[preset]
+question = """
+Before any research, choose the mind-map preset the task below is researched with. The presets, each as its name, its purpose and the keys of the nodes it holds:
+{presets}
+Read the question the task asks and choose the one preset whose purpose fits it: a question after one value or fact, a question about a thing somebody made, a fault to be fixed. Where none fits plainly, take `default`. Write one line and nothing else: the chosen preset's name alone. Write no sentence, no heading, no list and nothing else."""
+
 # What a run's session is asked where its result carries no `LISTEN:` script (docs/runner.md, 「The
 # narration」): the question, and the rulebook and its section the narration is written by.
 [narration]
