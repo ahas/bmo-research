@@ -2372,6 +2372,20 @@ impl Store {
     Ok(())
   }
 
+  /// The map a run was held to once its choice turn settled it: the preset it chose and the nodes and links
+  /// that map holds (`docs/runner.md`, 「The mind map」).
+  pub fn keep_run_map(&self, id: i64, preset: &str, nodes: &PresetMap) -> Result<(), String> {
+    let nodes = serde_json::to_string(nodes).map_err(|e| e.to_string())?;
+    self
+      .lock()
+      .execute(
+        "update research_runs set preset = ?2, nodes = ?3 where id = ?1",
+        params![id, preset, nodes],
+      )
+      .map_err(|e| e.to_string())?;
+    Ok(())
+  }
+
   /// A round or a node pass the run asked counted as answered.
   pub fn keep_round_answered(&self, id: i64, round: &str) -> Result<(), String> {
     let mut conn = self.lock();

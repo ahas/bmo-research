@@ -537,6 +537,7 @@ pub struct RunnerWords {
   pub questions: BTreeMap<String, String>,
   pub rounds: BTreeMap<String, Rounds>,
   pub scope: ScopeAsk,
+  pub preset: PresetAsk,
   pub narration: NarrationAsk,
   pub whole: WholeAsk,
   pub fill: FillAsk,
@@ -595,6 +596,15 @@ pub struct ScopeAsk {
   pub question: String,
   pub outside: String,
   pub inside: String,
+}
+
+/// What a room's run that names no preset is asked before its research (`docs/runner.md`, 「The mind map」):
+/// the question, with `{presets}` set to a line per preset the store holds — its name, its purpose and the
+/// keys of its nodes.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PresetAsk {
+  pub question: String,
 }
 
 /// What a deep dive's session is asked for a narration its result lacks: the question, and the rulebook and

@@ -402,11 +402,12 @@ struct Mapped {
   map: PresetMap,
 }
 
-/// The map a run asked anew carries (`docs/runner.md`, 「The mind map」): that of the preset it names, else for
-/// a room's search the default preset's; none for any other run.
-fn mapped(app: &App, ask: &ResearchRunAsk, filing: &Filing) -> Result<Option<Mapped>, Refused> {
-  let usual = (*filing == Filing::Room && ask.key == SEARCH).then_some(DEFAULT_PRESET);
-  let Some(name) = said(&ask.preset).or(usual) else {
+/// The map a run asked anew carries at its launch (`docs/runner.md`, 「The mind map」): that of the preset the
+/// ask names; none otherwise — a room's search that names no preset picks one in its choice turn, and any
+/// other run has no map. An ask that includes nodes without naming a preset is refused: the nodes belong to a
+/// map the run has yet to settle on.
+fn mapped(app: &App, ask: &ResearchRunAsk) -> Result<Option<Mapped>, Refused> {
+  let Some(name) = said(&ask.preset) else {
     return match ask.include.is_empty() {
       true => Ok(None),
       false => Err(Refused::Ask("a research with no map includes no node".to_string())),
@@ -1063,7 +1064,9 @@ struct Going {
   /// The review's instructions, composed with the run's, which is what its reviewer sits under. Empty for a
   /// references run, which is reviewed by no one.
   review: String,
-  prompt: String,
+  /// The request the run's first turn goes out with, set once: at the launch where the map was known then,
+  /// and after the choice turn where the run picks its own preset (「The mind map」).
+  prompt: OnceLock<String>,
   held: Held,
   kept: KeyDefaults,
   rulebooks: Vec<String>,
@@ -1072,8 +1075,10 @@ struct Going {
   reference: Option<ReferenceAsk>,
   /// The earlier result the run continues from, or none.
   continued: Option<Continued>,
-  /// The map the run is held to, or none.
-  mapped: Option<Mapped>,
+  /// The map the run is held to, set once the same way as the request; none where the run carries no map.
+  mapped: OnceLock<Mapped>,
+  /// Whether the run picks its own preset in its choice turn (`docs/runner.md`, 「The mind map」).
+  chooses: bool,
   /// The first loss the run met, what it stands on going away (「A cut run」), or none.
   lost: Mutex<Option<String>>,
   /// The account or the unit the run is asked for, its document filed for; none files nothing.
@@ -1081,9 +1086,20 @@ struct Going {
 }
 
 impl Going {
+  /// The request the run's first turn goes out with. It is set before that turn wherever it is read: at the
+  /// launch for a run whose map was known then, and by its choice turn for one that picks its own.
+  fn task(&self) -> &str {
+    self.prompt.get().expect("the run's request is composed before its first turn")
+  }
+
+  /// The map the run is held to, or none.
+  fn map(&self) -> Option<&Mapped> {
+    self.mapped.get()
+  }
+
   /// The nodes of the run's map `result` lacks.
   fn lacking(&self, result: &str) -> Vec<&PresetNode> {
-    self.mapped.as_ref().map_or_else(Vec::new, |held| mindmap::lacking(result, &held.map))
+    self.map().map_or_else(Vec::new, |held| mindmap::lacking(result, &held.map))
   }
 
   /// A result as the fill reads it, the nodes of the run's map it lacks among its gaps.
@@ -1204,9 +1220,15 @@ pub async fn launch(
     None => review_instructions().map_err(Refused::Failed)?,
   };
   let continued = continued(&app, &ask, &filing);
+  // A room's search that names no preset and continues no earlier run picks its own map in its choice turn
+  // (`docs/runner.md`, 「The mind map」): its map and its request stand only once that turn is answered.
+  let chooses = filing == Filing::Room
+    && ask.key == SEARCH
+    && said(&ask.preset).is_none()
+    && matches!(&continued, Ok(None));
   let mapped = match &continued {
     Ok(Some(earlier)) => earlier.mapped.clone(),
-    Ok(None) | Err(_) => mapped(&app, &ask, &filing)?,
+    Ok(None) | Err(_) => mapped(&app, &ask)?,
   };
   // The model is handed the question in English; a room's result is written in the language it was asked in, so
   // that language follows it, while a page's and a dossier's languages are their own.
@@ -1219,8 +1241,9 @@ pub async fn launch(
     Filing::Page(_) | Filing::References => english::english(&app.peers, &ask.query, &what).await,
   };
   let prompt = match &reference {
-    Some(reference) => references_request(&ask, &question, reference, kept),
-    None => request(&ask, &question, kept, mapped.as_ref().map(|m| &m.map)),
+    Some(reference) => Some(references_request(&ask, &question, reference, kept)),
+    None if !chooses => Some(request(&ask, &question, kept, mapped.as_ref().map(|m| &m.map))),
+    None => None,
   };
   let options = options_text(&ask.options);
   let run = app
@@ -1297,14 +1320,15 @@ pub async fn launch(
     role,
     system,
     review,
-    prompt,
+    prompt: prompt.map(OnceLock::from).unwrap_or_default(),
     held,
     kept,
     rulebooks,
     capabilities,
     reference,
     continued,
-    mapped,
+    mapped: mapped.map(OnceLock::from).unwrap_or_default(),
+    chooses,
     lost: Mutex::new(None),
     owner,
   };
