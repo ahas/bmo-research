@@ -93,7 +93,7 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
   assert_eq!((run.outcome.as_deref(), run.document_id), (Some("answered"), Some(901)));
   assert_eq!(run.link.as_deref(), Some("https://share.example/d901"));
   let rounds = &words::runner().rounds["search"].rounds;
-  let mut turns = vec!["research-1".to_string()];
+  let mut turns = vec!["research-1-preset".to_string(), "research-1".to_string()];
   turns.extend((1..=USUAL.len()).map(|pass| format!("research-1-node-{pass}")));
   turns.extend(rounds.iter().map(|round| format!("research-1-{round}")));
   turns.push("research-1-review-1".to_string());
@@ -200,11 +200,12 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
   for part in ["provider", "model", "mapping", "workKey", "cwd"] {
     assert!(turn.get(part).is_none(), "a turn's road is its session's, so it names no {part}");
   }
-  assert_eq!(
-    ground.asked_path("agency", "POST", "/sessions/voyager@run:1/turns").len(),
-    1,
-    "the turn goes to the session by the id agency named"
-  );
+  let task_turns: Vec<_> = ground
+    .asked_path("agency", "POST", "/sessions/voyager@run:1/turns")
+    .into_iter()
+    .filter(|a| a.body["name"] == "research-1")
+    .collect();
+  assert_eq!(task_turns.len(), 1, "the turn goes to the session by the id agency named");
   assert_eq!(
     (turn["resume"]["kind"].as_str(), turn["chat"].as_i64(), turn["hearsWords"].as_bool()),
     (Some("fresh"), Some(5), Some(false))
@@ -588,7 +589,7 @@ async fn a_turn_that_holds_is_waited_on_until_it_answers() {
     })
     .await
     .unwrap();
-  while ground.turns_named("research-1").is_empty() {
+  while ground.turns_named("research-1-preset").is_empty() {
     tokio::time::sleep(Duration::from_millis(10)).await;
   }
   tokio::time::sleep(Duration::from_millis(300)).await;
@@ -629,7 +630,12 @@ async fn a_turn_sent_into_a_session_still_in_a_turn_waits_for_its_end_and_is_sen
 
   let run = closed(&ground, 1).await;
   assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
-  assert_eq!(ground.turns_named("research-1").len(), 2, "answered busy, then sent again once free");
+  assert_eq!(
+    ground.turns_named("research-1-preset").len(),
+    2,
+    "answered busy, then sent again once free"
+  );
+  assert_eq!(ground.turns_named("research-1").len(), 1, "the task turn goes out once");
   let reads: Vec<String> =
     ground.asked_path("agency", "GET", "/sessions/").into_iter().map(|a| a.path).collect();
   assert_eq!(
@@ -1493,7 +1499,7 @@ async fn a_turn_whose_card_was_taken_is_sent_again_and_what_it_wrote_is_not_its_
     .unwrap();
   let run = closed(&ground, asked.run_id).await;
   assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
-  let sends = ground.turns_named(&format!("research-{}", asked.run_id));
+  let sends = ground.turns_named(&format!("research-{}-preset", asked.run_id));
   assert!(sends.len() >= 3, "the turn stopped twice was sent a third time: {}", sends.len());
   let said = ground.app.store.research_log(asked.run_id).unwrap();
   assert!(said.iter().any(|line| line.text.contains("card was taken")), "{said:?}");
@@ -1699,7 +1705,7 @@ async fn a_run_carries_the_map_of_its_ask_and_the_one_round_list_of_its_key() {
   let cases = [
     ("search", None, none, Some(usual)),
     ("search", Some("default"), none, Some(usual)),
-    ("search", None, &["measurement"], Some(all)),
+    ("search", Some("default"), &["measurement"], Some(all)),
   ];
   for (key, preset, include, nodes) in cases {
     let asked = client
@@ -1785,14 +1791,136 @@ async fn the_passes_a_run_takes_follow_the_size_of_its_map() {
 }
 
 #[tokio::test]
+async fn a_room_s_run_naming_no_preset_picks_one_in_its_choice_turn() {
+  let (ground, _base, client) = served().await;
+  ground.world.lock().unwrap().preset = Some("troubleshoot".into());
+  let asked = client
+    .ask_research(&ResearchRunAsk {
+      key: "search".into(),
+      query: "Why does the lamp flicker?".into(),
+      room_id: Some(5),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+  let run = closed(&ground, asked.run_id).await;
+  assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
+  let (held, keys) = held_nodes(&ground, asked.run_id);
+  let expected: Vec<String> = words::seed_preset("troubleshoot")
+    .map
+    .nodes
+    .iter()
+    .map(|node| node.key.clone())
+    .collect();
+  assert_eq!(held.as_deref(), Some("troubleshoot"));
+  assert_eq!(keys, expected);
+  let choice = ground.turns_named("research-1-preset");
+  assert_eq!(choice.len(), 1);
+  let choice_prompt = choice[0]["prompt"].as_str().unwrap();
+  for name in ["default", "simple", "troubleshoot"] {
+    let preset = words::seed_preset(name);
+    assert!(choice_prompt.contains(&format!("- {name} :: {}", preset.purpose)), "{choice_prompt}");
+  }
+  let task = ground.turns_named("research-1");
+  assert_eq!(task.len(), 1);
+  let prompt = task[0]["prompt"].as_str().unwrap();
+  for key in &expected {
+    assert!(prompt.contains(&format!("- {key} :: ")), "{key}: {prompt}");
+  }
+  assert_eq!(run.turns.first().map(String::as_str), Some("research-1-preset"));
+}
+
+#[tokio::test]
+async fn a_choice_turn_naming_no_preset_takes_the_default_one() {
+  for answer in ["", "I think the first one"] {
+    let (ground, _base, client) = served().await;
+    ground.world.lock().unwrap().preset = Some(answer.into());
+    let asked = client.ask_research(&basic_ask()).await.unwrap();
+    let run = closed(&ground, asked.run_id).await;
+    assert_eq!(run.outcome.as_deref(), Some("answered"), "{answer:?}: {:?}", run.error);
+    let (held, keys) = held_nodes(&ground, asked.run_id);
+    let expected: Vec<String> = words::seed_preset("default")
+      .map
+      .nodes
+      .iter()
+      .filter(|node| !node.optional)
+      .map(|node| node.key.clone())
+      .collect();
+    assert_eq!(held.as_deref(), Some("default"), "{answer:?}");
+    assert_eq!(keys, expected, "{answer:?}");
+    let log = ground.app.store.research_log(asked.run_id).unwrap();
+    assert!(
+      log.iter().any(|line| line.kind == "preset" && line.text.contains("default")),
+      "{answer:?}: {log:?}"
+    );
+  }
+}
+
+#[tokio::test]
+async fn a_run_whose_map_is_already_set_asks_no_choice_turn() {
+  let (ground, _base, client) = served().await;
+  let named = client
+    .ask_research(&ResearchRunAsk {
+      key: "search".into(),
+      preset: Some("default".into()),
+      ..basic_ask()
+    })
+    .await
+    .unwrap();
+  closed(&ground, named.run_id).await;
+  assert!(ground.turns_named(&format!("research-{}-preset", named.run_id)).is_empty());
+
+  let page = launch(
+    ground.app.clone(),
+    basic_ask(),
+    Filing::Page(PageAsk {
+      category: "manual".into(),
+      ..PageAsk::default()
+    }),
+    None,
+  )
+  .await
+  .ok()
+  .unwrap();
+  closed(&ground, page.run_id).await;
+  assert!(ground.turns_named(&format!("research-{}-preset", page.run_id)).is_empty());
+
+  let references = client
+    .ask_research(&ResearchRunAsk {
+      key: "references".into(),
+      query: "A dossier".into(),
+      options: Some(json!({
+        "subjectKey": "s-1",
+        "kind": "character",
+        "language": "en",
+        "candidateLimit": 4,
+        "requireLicence": false
+      })),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+  closed(&ground, references.run_id).await;
+  assert!(ground.turns_named(&format!("research-{}-preset", references.run_id)).is_empty());
+}
+
+#[tokio::test]
 async fn an_ask_its_map_cannot_stand_on_is_refused_before_a_run_is_opened() {
   let (ground, base, _client) = served().await;
   for (body, why) in [
     (json!({"key": "references", "query": "Q", "preset": "default"}), "carries no map"),
     (json!({"key": "references", "query": "Q", "include": ["measurement"]}), "carries no map"),
     (json!({"key": "search", "query": "Q", "preset": "nowhere"}), "no preset nowhere"),
-    (json!({"key": "search", "query": "Q", "include": ["purpose"]}), "no optional node"),
-    (json!({"key": "search", "query": "Q", "include": ["nothing"]}), "no optional node"),
+    (json!({"key": "search", "query": "Q", "include": ["purpose"]}), "includes no node"),
+    (json!({"key": "search", "query": "Q", "include": ["nothing"]}), "includes no node"),
+    (
+      json!({"key": "search", "query": "Q", "preset": "default", "include": ["purpose"]}),
+      "no optional node",
+    ),
+    (
+      json!({"key": "search", "query": "Q", "preset": "default", "include": ["nothing"]}),
+      "no optional node",
+    ),
   ] {
     let (status, said) = raw(&base, reqwest::Method::POST, "/research-runs", body.clone()).await;
     assert_eq!(
@@ -1904,7 +2032,7 @@ fn with_map(result: String) -> String {
 /// The turns a room's search takes end to end on a map of `nodes` nodes: its first answer, its passes, its
 /// rounds, its review and its narration (`docs/runner.md`, 「One run, step by step」).
 fn full_turns(run: i64, nodes: usize) -> Vec<String> {
-  let mut turns = vec![format!("research-{run}")];
+  let mut turns = vec![format!("research-{run}-preset"), format!("research-{run}")];
   turns.extend((1..=nodes).map(|pass| format!("research-{run}-node-{pass}")));
   turns.extend(
     words::runner().rounds["search"]

@@ -210,6 +210,8 @@ pub struct World {
   pub raw: BTreeMap<i64, String>,
   /// What an advisory run's scope turn writes; `IN SCOPE` where it is not set.
   pub scope: Option<String>,
+  /// What a room run's preset choice turn writes; `default` where it is not set.
+  pub preset: Option<String>,
   /// What a deep dive's whole-document turn writes; none writes the run's result again.
   pub whole: Option<String>,
   /// What each review of a run's document answers, in the order they are asked; once they run out every
@@ -1049,6 +1051,10 @@ async fn research_turn(w: &Shared, name: &str) -> Response {
   let mut world = w.lock().unwrap();
   if name.ends_with("-scope") {
     let answer = world.scope.clone().unwrap_or_else(|| "IN SCOPE".into());
+    return axum::Json(json!({"outcome": "answered", "answer": answer})).into_response();
+  }
+  if name.ends_with("-preset") {
+    let answer = world.preset.clone().unwrap_or_else(|| "default".into());
     return axum::Json(json!({"outcome": "answered", "answer": answer})).into_response();
   }
   if name.ends_with("-narration") {

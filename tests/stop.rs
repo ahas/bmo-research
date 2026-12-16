@@ -53,7 +53,7 @@ async fn asked(ground: &support::Ground, address: std::net::SocketAddr, room: Op
     })
     .await
     .unwrap();
-  until("the run's first turn", 5, async || !ground.turns_named("research-1").is_empty()).await;
+  until("the run's first turn", 5, async || !ground.turns_named("research-1-preset").is_empty()).await;
 }
 
 async fn refusing(address: std::net::SocketAddr) {

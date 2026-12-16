@@ -245,8 +245,13 @@ link, because those are what the runner, and nothing else, gives a run.
 
 - **A mapped run's result is a map around its subject:** each section a node, held to the nodes of a preset
   (`docs/api.md`, 「presets」).
-- **Which runs carry a map:** a room's `search` that of the preset it names, else of `default`; a deep dive
-  that of its category's preset, none where the category names none; a `references` run never.
+- **Which runs carry a map:** a room's `search` that of the preset it names; a room's `search` naming no
+  preset and continuing no earlier run picks one in its choice turn before its first turn; a deep dive that
+  of its category's preset, none where the category names none; a `references` run never.
+- **The choice turn** is named `research-<run>-preset` and lists every preset the store holds, each as its
+  name, its purpose and its nodes' keys. Its first non-empty line, trimmed, must equal a preset's name; an
+  empty answer, one naming no preset, or one that did not come back takes `default`, which the run's log
+  notes. The map and the request are fixed then, and the map is kept on the run's row.
 - **The run keeps a snapshot** of the preset as it was asked: its nodes less the optional ones the ask does not
   `include`, and the links between those. A run that continues another takes that run's snapshot.
 - **The request names each node** by its key, its name in the run's language and what it holds, then the

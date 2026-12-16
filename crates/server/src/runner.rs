@@ -1722,6 +1722,9 @@ async fn carried(app: &App, going: &Going, road: &Road, sitting: &mut Sitting) -
     Some(earlier) => earlier.written.clone(),
     None => {
       seated(app, going, sitting, &writer, "agency started no session for the run").await?;
+      if going.chooses {
+        choose_preset(app, going, sitting).await?;
+      }
       if let Some(floor) = scope_skip(app, going, sitting).await {
         return Ok(Finished::Skipped(floor));
       }
@@ -1812,6 +1815,68 @@ async fn nodes_kept(app: &App, going: &Going, document: String) -> String {
     &format!("These nodes stand in the document marked as not established: {}.", named.join(", ")),
   );
   kept
+}
+
+/// The preset a room's run that names no preset picks in its choice turn (`docs/runner.md`, 「The mind map」):
+/// one turn named `research-<run>-preset` listing the presets the store holds, its first non-empty line the
+/// chosen preset's name alone. An answer naming no preset, an empty one, or one that did not come back takes
+/// the default preset. The map and the request are then fixed and the map kept on the run's row.
+async fn choose_preset(app: &App, going: &Going, sitting: &mut Sitting) -> Result<(), String> {
+  let ask = &words::runner().preset;
+  let presets = app.store.presets().map_err(|why| format!("the presets were not read: {why}"))?;
+  let listed: Vec<String> = presets
+    .iter()
+    .map(|preset| {
+      let keys: Vec<&str> = preset.map.nodes.iter().map(|node| node.key.as_str()).collect();
+      format!("- {} :: {} :: {}", preset.name, preset.purpose, keys.join(", "))
+    })
+    .collect();
+  let question = fill(&ask.question, &[("presets", &listed.join("\n"))]);
+  let prompt = format!("{question}\n\n## The task\n\n{}", going.question);
+  let name = format!("research-{}-preset", going.run);
+  let picked = match turn(app, going, sitting, &name, &prompt, Kept::Named).await {
+    Ok(text) => {
+      let first = text.lines().map(str::trim).find(|line| !line.is_empty());
+      match first.filter(|line| presets.iter().any(|preset| preset.name == *line)) {
+        Some(chosen) => chosen.to_owned(),
+        None => {
+          note(
+            app,
+            going.run,
+            "preset",
+            &format!(
+              "The preset choice named no preset, so the research goes on with the preset {DEFAULT_PRESET}."
+            ),
+          );
+          DEFAULT_PRESET.to_owned()
+        }
+      }
+    }
+    Err(why) => {
+      note(
+        app,
+        going.run,
+        "preset",
+        &format!(
+          "The preset choice did not answer, so the research goes on with the preset {DEFAULT_PRESET}: {why}"
+        ),
+      );
+      DEFAULT_PRESET.to_owned()
+    }
+  };
+  let chosen = presets
+    .into_iter()
+    .find(|preset| preset.name == picked)
+    .ok_or_else(|| format!("the preset {picked} is not in the store"))?;
+  let mapped = held_map(chosen, &[])?;
+  let prompt = request(&going.ask, &going.question, going.kept, Some(&mapped.map));
+  app
+    .store
+    .keep_run_map(going.run, &mapped.preset, &mapped.map)
+    .map_err(|why| format!("the run's map was not kept: {why}"))?;
+  let _ = going.mapped.set(mapped);
+  let _ = going.prompt.set(prompt);
+  Ok(())
 }
 
 /// The floor an advisory's run is judged older than before its research begins, where its scope turn answers

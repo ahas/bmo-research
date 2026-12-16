@@ -292,7 +292,7 @@ The runner's ledger (`docs/runner.md`): one row per research run.
 | `answered` | The rounds that answered, each node pass that did as `node:<key>` and each node a pass added as `added:<key>`, in the order they were asked, a JSON list |
 | `check_asks` | How many times its page's check has been asked, which numbers that ask's turn (`docs/runner.md`, 「The page check」) |
 | `document_id`, `title`, `description`, `link` | The document it filed, its head, and its share link |
-| `preset`, `nodes` | The preset its mind map is made from and that preset's nodes and links as it was asked, a JSON object; both null for a run with no map |
+| `preset`, `nodes` | The preset its mind map is made from and that preset's nodes and links as it was asked or chosen, a JSON object; both null for a run with no map |
 
 ## `research_log`
 
