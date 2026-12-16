@@ -29,7 +29,6 @@ the category's registration (`docs/api.md`, 「categories」), kept in the store
 
 | Key | Default | Meaning |
 |---|---|---|
-| `key` | `search:exhaustive` | The research key a run is asked at |
 | `provider` | `registered` | The provider a run goes out on, where its category names none |
 | `model` | `flash-next` | The model a run goes out on, where its category names none |
 
@@ -103,12 +102,10 @@ What every research run is held to where the owner changed nothing through `PUT 
 
 | Key | `branches` | `pages` | `branch_pages` |
 |---|---|---|---|
-| `search:basic` | 0 | 3 | none |
-| `search:thorough` | 2 | 8 | 4 |
-| `search:exhaustive` | 5 | 20 | 6 |
+| `search` | 5 | 20 | 6 |
 | `references` | 0 | 30 | none |
 
-A file naming `keys` names every key it keeps; the five above are the research keys, and a key a file leaves
+A file naming `keys` names every key it keeps; the two above are the research keys, and a key a file leaves
 out keeps the default here.
 
 ## The tool host: `[tool_host]`

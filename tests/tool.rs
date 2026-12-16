@@ -268,7 +268,7 @@ async fn a_research_is_sent_out_through_the_runner() {
   let mut call = handed(
     &root,
     "research/run",
-    json!({"key": "search:basic", "query": "What does Thing-7B cost?", "roomId": 5, "askedBy": "someone"}),
+    json!({"key": "search", "query": "What does Thing-7B cost?", "roomId": 5, "askedBy": "someone"}),
     &["research.ask"],
   );
   call["session"]["ownerAccount"] = json!(12);
@@ -284,7 +284,7 @@ async fn a_research_is_sent_out_through_the_runner() {
     Some("a-chat-agent"),
     "the supervisor is the record's holder, never what the call's arguments name"
   );
-  assert!(text(&answer).starts_with("Research run 1 on search:basic is "), "{answer}");
+  assert!(text(&answer).starts_with("Research run 1 on search is "), "{answer}");
   assert!(text(&answer).contains("registered · slot-model"), "{answer}");
   until("the run's first session", || !ground.world.lock().unwrap().session_seats.is_empty()).await;
   let started: Vec<Value> =

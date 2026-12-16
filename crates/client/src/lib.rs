@@ -736,7 +736,7 @@ pub struct Run {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ResearchRunAsk {
-  /// `search:basic`, `search:thorough`, `search:exhaustive` or `references`
+  /// `search`, or `references` for the drawing service's dossier
   pub key: String,
   pub query: String,
   #[serde(default, skip_serializing_if = "Option::is_none")]

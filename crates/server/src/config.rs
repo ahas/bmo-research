@@ -85,7 +85,6 @@ impl Default for Settings {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Road {
-  pub key: String,
   pub provider: String,
   pub model: String,
 }
@@ -93,7 +92,6 @@ pub struct Road {
 impl Default for Road {
   fn default() -> Self {
     Road {
-      key: "search:exhaustive".into(),
       provider: "registered".into(),
       model: "flash-next".into(),
     }
@@ -255,9 +253,7 @@ impl Default for ResearchDefaults {
       host_interval_ms: None,
       engine_interval_ms: None,
       keys: BTreeMap::from([
-        ("search:basic".to_string(), key(0, Some(3), None)),
-        ("search:thorough".to_string(), key(2, Some(8), Some(4))),
-        ("search:exhaustive".to_string(), key(5, Some(20), Some(6))),
+        ("search".to_string(), key(5, Some(20), Some(6))),
         ("references".to_string(), key(0, Some(30), None)),
       ]),
     }

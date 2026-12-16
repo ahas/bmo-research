@@ -13,9 +13,8 @@ plain_writing = "bmo-docs-plain-writing"
 references = "bmo-research-references"
 
 # The rounds a run asks a session of their own after its first answer (docs/runner.md, 「The rounds」): the
-# questions by name, each a rule the session is asked, and each research key's list, the depth deciding how
-# hard an answer is checked. A list ends in `final` and holds it nowhere else, and every round of it is asked
-# in turn, however long the rounds take.
+# questions by name, each a rule the session is asked, and each research key's list. A list ends in `final`
+# and holds it nowhere else, and every round of it is asked in turn, however long the rounds take.
 [questions]
 what = "Decide what this task must establish: the question it asks, each part of that question, and what would count as an answer. Say plainly what the sources this run may read cannot reach."
 sources = "Name the sources the answer needs: the kind of page or document each fact can come from, and the search wordings that reach them. Read them with the web tools; a page the run did not read is not a source."
@@ -24,13 +23,7 @@ coverage = "Check the answer against the task: every part of the question answer
 establish = "Write the facts and knowledge this run established into the shared brain with brain_learn, each with its source, after brain_similar shows the rows like it: a duplicate is confirmed or strengthened, a contradiction is closed. Then say which rows were written."
 final = "Write the result now: the whole answer to the task, in the form the task asks for, resting only on the facts established above and citing the sources read. This answer is the run's result."
 
-[rounds."search:basic"]
-rounds = ["final"]
-
-[rounds."search:thorough"]
-rounds = ["what", "sources", "facts", "coverage", "establish", "final"]
-
-[rounds."search:exhaustive"]
+[rounds.search]
 rounds = ["what", "sources", "facts", "coverage", "establish", "final"]
 
 # A reference dossier is held to fields read from each source, its licence lines recorded as metadata, and the
@@ -81,13 +74,13 @@ question = "The answer you wrote last is not the whole document: {missing}. Writ
 # the run is held to, and `{links}` to `links` with a line per link between them, or to nothing where it holds
 # none. And the node passes (「The node passes」): the question each is asked with, `{node}` set to the node,
 # `{holds}` to what it holds and `{pages}` to the page budget all of a run's passes share; what a node a pass
-# added is said to hold; and how many passes a run of each research key may take.
+# added is said to hold; and how many passes each node of the map may take, so the map's size bounds them.
 [nodes]
 question = """
 Dig into one node of the map now: {node}. It holds: {holds} Search for what its section still lacks and open the pages that settle it, write in it what you found, add a section of its own under it, with an UNDER line, for each part that deserves one, and link the sections that bear on each other with LINK lines. Change nothing else the result says unless what you read proves it wrong. The passes over the map's nodes share one budget of {pages} pages, so spend a few of them on this one. Then write the whole result again from its head, every section in order with its NODE, UNDER and LINK lines; this turn's text is taken whole as the result."""
 added = "what its section says so far."
 pages = 40
-most = { "search:thorough" = 7, "search:exhaustive" = 14 }
+per_node = 2
 request = """
 This run is mapped: its result is a mind map around the subject. Each node below stands as a section of the result, marked with the line NODE: and its key, and named in the result's language; the name here is the one to go by. The nodes, each as its key, its name and what it holds:
 {nodes}{links}"""

@@ -2394,7 +2394,7 @@ async fn a_restarted_daemon_cuts_the_runs_it_left_open_and_takes_up_its_tries() 
     store
       .open_research_run(&NewResearchRun {
         owner: None,
-        key: "search:exhaustive",
+        key: "search",
         line: "search",
         query: "R1",
         asker: None,
@@ -3019,7 +3019,7 @@ async fn a_try_asked_again_continues_from_what_the_run_before_it_wrote() {
     "the rounds' session, the fill's for the nodes run 1 left out, the review's and the narration's: no session is \
      started for a first turn it does not ask"
   );
-  for round in &words::runner().rounds["search:exhaustive"].rounds {
+  for round in &words::runner().rounds["search"].rounds {
     assert!(ground.turns_named(&format!("research-2-{round}")).is_empty(), "run 1 answered {round}");
   }
   let asked = ground.turns_named("research-2-whole");
@@ -3047,7 +3047,7 @@ async fn a_continuing_run_asks_the_rounds_after_the_last_its_chain_answered() {
     store
       .open_research_run(&NewResearchRun {
         owner: None,
-        key: "search:exhaustive",
+        key: "search",
         line: "search",
         query,
         asker: None,
@@ -3063,7 +3063,7 @@ async fn a_continuing_run_asks_the_rounds_after_the_last_its_chain_answered() {
       })
       .unwrap()
   };
-  let rounds = &words::runner().rounds["search:exhaustive"].rounds;
+  let rounds = &words::runner().rounds["search"].rounds;
   let (first, second, third) = (open("q"), open("q"), open("q"));
   store.keep_round_answered(first, "what").unwrap();
   store.keep_round_answered(first, "sources").unwrap();

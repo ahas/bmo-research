@@ -722,7 +722,7 @@ async fn a_run_s_mind_map_is_read_from_what_it_wrote_and_reached_as_the_run_is()
     let id = store
       .open_research_run(&NewResearchRun {
         owner: None,
-        key: "search:thorough",
+        key: "search",
         line: "search",
         query: "Which card?",
         asker: None,

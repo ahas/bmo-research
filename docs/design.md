@@ -89,7 +89,7 @@ sources ──scan──▶ candidates ──new?──▶ queue ──room to l
    and, while launches are not held, takes the next item of each road that has a try due and starts its run,
    which settles its own seat and asks its own card, so as many deep dives run as the machine carries and the
    arbiter grants cards for. The item
-   becomes a research run on Kakia's road at the exhaustive depth, asked as a manual where the thing is a model, an engine, a
+   becomes a research run on Kakia's road, asked as a manual where the thing is a model, an engine, a
    dataset or a tool, and as an investigation where it is a claim or an event. The run's question is the
    item's name, its maker's address and where it came from — the source that found it, the owner's ask, or
    the earlier research a follow-up continues — with the shape named, so the runner's research rulebook

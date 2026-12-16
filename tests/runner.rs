@@ -75,7 +75,7 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
   ground.world.lock().unwrap().raw.insert(1, every_node);
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "search:thorough".into(),
+      key: "search".into(),
       query: "Which engine serves Thing-7B fastest?".into(),
       asker: Some("the owner".into()),
       room_id: Some(5),
@@ -92,7 +92,7 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
   let run = closed(&ground, 1).await;
   assert_eq!((run.outcome.as_deref(), run.document_id), (Some("answered"), Some(901)));
   assert_eq!(run.link.as_deref(), Some("https://share.example/d901"));
-  let rounds = &words::runner().rounds["search:thorough"].rounds;
+  let rounds = &words::runner().rounds["search"].rounds;
   let mut turns = vec!["research-1".to_string()];
   turns.extend((1..=USUAL.len()).map(|pass| format!("research-1-node-{pass}")));
   turns.extend(rounds.iter().map(|round| format!("research-1-{round}")));
@@ -156,9 +156,9 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
     ("owner", json!("the owner")),
     ("source", json!("search")),
     ("role", json!("voyager")),
-    ("branches", json!(2)),
-    ("pages", json!(8)),
-    ("branchPages", json!(4)),
+    ("branches", json!(5)),
+    ("pages", json!(20)),
+    ("branchPages", json!(6)),
     ("chat", json!(5)),
     ("strategy", json!("direct-then-browser")),
     ("provider", json!("registered")),
@@ -194,8 +194,8 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
   let turn = &ground.turns_named("research-1")[0];
   assert!(turn["prompt"].as_str().unwrap().contains("Which engine serves Thing-7B fastest?"));
   assert!(
-    turn["prompt"].as_str().unwrap().contains("thorough")
-      && turn["prompt"].as_str().unwrap().contains("up to 2 branches")
+    turn["prompt"].as_str().unwrap().contains("may open up to 5 branches")
+      && turn["prompt"].as_str().unwrap().contains("at most 20 pages")
   );
   for part in ["provider", "model", "mapping", "workKey", "cwd"] {
     assert!(turn.get(part).is_none(), "a turn's road is its session's, so it names no {part}");
@@ -268,7 +268,7 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
     (Some("Research 1"), Some("search"))
   );
   assert_eq!(filed[0]["labels"]["research"], "1");
-  assert_eq!(filed[0]["labels"]["key"], "search:thorough");
+  assert_eq!(filed[0]["labels"]["key"], "search");
   assert_eq!(filed[0]["scope"], "5");
   let body = filed[0]["body"].as_str().unwrap();
   assert!(
@@ -328,7 +328,7 @@ async fn two_runs_go_at_once_and_no_slot_is_asked_for_either() {
   }
   let first = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "What does Thing-7B cost?".into(),
       ..ResearchRunAsk::default()
     })
@@ -336,7 +336,7 @@ async fn two_runs_go_at_once_and_no_slot_is_asked_for_either() {
     .unwrap();
   let second = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "What does Thing-8B cost?".into(),
       ..ResearchRunAsk::default()
     })
@@ -367,7 +367,7 @@ async fn a_change_of_the_role_s_road_is_taken_up_by_the_next_run() {
   let (ground, _base, client) = served().await;
   let first = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "What does Thing-7B cost?".into(),
       ..ResearchRunAsk::default()
     })
@@ -394,7 +394,7 @@ async fn a_change_of_the_role_s_road_is_taken_up_by_the_next_run() {
   ]));
   let second = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "What does Thing-8B cost?".into(),
       ..ResearchRunAsk::default()
     })
@@ -432,7 +432,7 @@ async fn a_run_whose_roads_are_all_closed_waits_until_a_road_carries_it() {
   .collect();
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "What does Thing-7B cost?".into(),
       ..ResearchRunAsk::default()
     })
@@ -476,7 +476,7 @@ async fn a_run_naming_its_road_and_no_room_is_told_in_its_owner_s_private_room()
   let (ground, _base, client) = served().await;
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "What does it cost?".into(),
       provider: Some("deepseek".into()),
       model: Some("deepseek-flash".into()),
@@ -514,7 +514,7 @@ async fn a_run_naming_its_road_and_no_room_is_told_in_its_owner_s_private_room()
   );
   let allowed: Vec<&str> =
     first["toolsAllowed"].as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
-  assert!(!allowed.contains(&"web.branches"), "the basic depth opens no branch: {allowed:?}");
+  assert!(allowed.contains(&"web.branches"), "a search may open branches: {allowed:?}");
   assert!(allowed.contains(&"web.rulebooks"), "a search reads the rulebooks its record names");
   let told = ground.asked_path("receiver", "POST", "/instructions");
   assert_eq!(
@@ -531,7 +531,7 @@ async fn a_run_agency_refuses_is_answered_503_and_leaves_nothing_standing() {
     &base,
     reqwest::Method::POST,
     "/research-runs",
-    json!({"key": "search:basic", "query": "What does it cost?"}),
+    json!({"key": "search", "query": "What does it cost?"}),
   )
   .await;
   assert_eq!((status, said["code"].as_str()), (StatusCode::SERVICE_UNAVAILABLE, Some("unavailable")));
@@ -547,7 +547,7 @@ async fn a_run_agency_refuses_is_answered_503_and_leaves_nothing_standing() {
     &base,
     reqwest::Method::POST,
     "/research-runs",
-    json!({"key": "search:basic", "query": "What does it cost?"}),
+    json!({"key": "search", "query": "What does it cost?"}),
   )
   .await;
   assert_eq!(status, StatusCode::ACCEPTED, "{said}");
@@ -557,19 +557,14 @@ async fn a_run_agency_refuses_is_answered_503_and_leaves_nothing_standing() {
   assert!(ground.app.store.holds(2).unwrap().is_empty(), "nothing of the run is left standing");
 
   ground.world.lock().unwrap().no_listing = true;
-  let (status, _) = raw(
-    &base,
-    reqwest::Method::POST,
-    "/research-runs",
-    json!({"key": "search:basic", "query": "Q"}),
-  )
-  .await;
+  let (status, _) =
+    raw(&base, reqwest::Method::POST, "/research-runs", json!({"key": "search", "query": "Q"})).await;
   assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "a search with no web listing is not asked");
 
   for body in [
     json!({"key": "search:deep", "query": "Q"}),
-    json!({"key": "search:basic", "query": " "}),
-    json!({"key": "search:basic", "query": "Q", "provider": "deepseek"}),
+    json!({"key": "search", "query": " "}),
+    json!({"key": "search", "query": "Q", "provider": "deepseek"}),
   ] {
     let (status, said) = raw(&base, reqwest::Method::POST, "/research-runs", body).await;
     assert_eq!((status, said["code"].as_str()), (StatusCode::BAD_REQUEST, Some("bad-request")));
@@ -584,9 +579,10 @@ async fn a_run_agency_refuses_is_answered_503_and_leaves_nothing_standing() {
 async fn a_turn_that_holds_is_waited_on_until_it_answers() {
   let (ground, _base, client) = served().await;
   ground.world.lock().unwrap().holding = true;
+  ground.world.lock().unwrap().raw.insert(1, mapped_result(&USUAL, &[]));
   client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "Which engine serves Thing-7B fastest?".into(),
       ..ResearchRunAsk::default()
     })
@@ -603,7 +599,8 @@ async fn a_turn_that_holds_is_waited_on_until_it_answers() {
   assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
   assert_eq!(
     run.turns,
-    ["research-1", "research-1-final", "research-1-review-1", "research-1-narration"]
+    full_turns(1, USUAL.len()),
+    "its held turn is waited out, the run goes on whole"
   );
   let started = sessions(&ground);
   assert!(!started.is_empty() && started.iter().all(|s| s.get("boundMs").is_none()), "{started:?}");
@@ -623,7 +620,7 @@ async fn a_turn_sent_into_a_session_still_in_a_turn_waits_for_its_end_and_is_sen
   }
   client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "Which engine serves Thing-7B fastest?".into(),
       ..ResearchRunAsk::default()
     })
@@ -781,7 +778,7 @@ async fn the_research_settings_are_read_changed_and_refused_where_they_do_not_st
     ("default", "voyager", "direct-then-browser")
   );
   let keys: Vec<&str> = read.keys.iter().map(|k| k.key.as_str()).collect();
-  assert_eq!(keys, ["search:basic", "search:thorough", "search:exhaustive", "references"]);
+  assert_eq!(keys, ["search", "references"]);
   assert_eq!(read.engines.unwrap()[0].name, "example-engine");
   let issued = &ground.asked_path("tool-host", "POST", "/tool-sessions")[0].body;
   assert_eq!(issued["namespaces"], json!(["explorer"]));
@@ -794,7 +791,7 @@ async fn the_research_settings_are_read_changed_and_refused_where_they_do_not_st
       branch_role: Some("scout".into()),
       host_interval_ms: Some(Some(250)),
       keys: Some(vec![ResearchKeySettings {
-        key: "search:thorough".into(),
+        key: "search".into(),
         branches: 3,
         pages: None,
         branch_pages: Some(5),
@@ -807,8 +804,8 @@ async fn the_research_settings_are_read_changed_and_refused_where_they_do_not_st
     (changed.source.as_str(), changed.branch_role.as_str(), changed.host_interval_ms),
     ("set", "scout", Some(250))
   );
-  let thorough = changed.keys.iter().find(|k| k.key == "search:thorough").unwrap();
-  assert_eq!((thorough.branches, thorough.pages, thorough.branch_pages), (3, Some(8), Some(5)));
+  let search = changed.keys.iter().find(|k| k.key == "search").unwrap();
+  assert_eq!((search.branches, search.pages, search.branch_pages), (3, Some(20), Some(5)));
   assert_eq!(client.research_settings().await.unwrap().keys, changed.keys);
 
   let (_, said) =
@@ -944,7 +941,7 @@ async fn a_room_s_document_carries_its_narration_at_its_head_and_its_room_is_tol
   ground.world.lock().unwrap().raw.insert(1, narrated_result(1, script));
   client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "Which engine serves Thing-7B fastest?".into(),
       room_id: Some(5),
       ..ResearchRunAsk::default()
@@ -1031,7 +1028,7 @@ async fn a_room_s_document_whose_sound_fails_is_told_at_once_and_its_narration_a
   }
   client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: query.clone(),
       room_id: Some(5),
       ..ResearchRunAsk::default()
@@ -1065,7 +1062,11 @@ async fn a_room_s_document_whose_sound_fails_is_told_at_once_and_its_narration_a
   assert_eq!(ground.spoken(), [script, script], "spoken as written, untranslated");
   let asked = ground.asked_path("voice", "POST", "/syntheses");
   assert_eq!(asked[1].body["language"], "ko");
-  assert!(ground.asked_path("agency", "POST", "/translation-runs").is_empty());
+  let translated = ground.asked_path("agency", "POST", "/translation-runs");
+  assert!(
+    translated.iter().all(|a| a.body["text"].as_str().unwrap_or_default() != script),
+    "the script is spoken as written, never translated: {translated:?}"
+  );
   let attached: Vec<(String, Option<String>)> = ground
     .world
     .lock()
@@ -1100,7 +1101,7 @@ async fn a_room_s_document_gone_after_its_link_was_told_is_told_whole_once_and_n
   }
   client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "Which engine serves Thing-7B?".into(),
       room_id: Some(5),
       ..ResearchRunAsk::default()
@@ -1162,7 +1163,7 @@ async fn a_run_naming_a_model_alone_goes_out_on_the_provider_an_agent_of_its_rol
   let (ground, _base, client) = served().await;
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "What does it cost?".into(),
       model: Some("deepseek-flash".into()),
       ..ResearchRunAsk::default()
@@ -1184,7 +1185,7 @@ async fn a_run_naming_a_model_alone_goes_out_on_the_provider_an_agent_of_its_rol
   // A model no agent of the role names goes out on the provider the role stands on now.
   let other = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "What does the other one cost?".into(),
       model: Some("other-model".into()),
       ..ResearchRunAsk::default()
@@ -1193,7 +1194,7 @@ async fn a_run_naming_a_model_alone_goes_out_on_the_provider_an_agent_of_its_rol
     .unwrap();
   assert_eq!((other.provider.as_str(), other.model.as_str()), ("registered", "other-model"));
   closed(&ground, other.run_id).await;
-  let named = ground.world.lock().unwrap().session_seats.values().last().cloned().unwrap();
+  let named = seats_asked(&ground).pop().unwrap();
   assert_eq!(
     (named.agent, named.provider, named.model),
     (None, "registered".to_string(), "other-model".to_string()),
@@ -1209,7 +1210,7 @@ async fn a_run_whose_role_agency_does_not_hold_is_refused_before_any_session_is_
     &base,
     reqwest::Method::POST,
     "/research-runs",
-    json!({"key": "search:basic", "query": "What does it cost?", "model": "deepseek-flash"}),
+    json!({"key": "search", "query": "What does it cost?", "model": "deepseek-flash"}),
   )
   .await;
   assert_eq!(status, StatusCode::BAD_GATEWAY, "{said}");
@@ -1236,7 +1237,7 @@ async fn a_run_a_supervisor_asked_follows_it_where_its_seats_do_and_names_it_on_
   asker_world(&ground);
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "What does it cost?".into(),
       asked_by: Some("sup-a".into()),
       ..ResearchRunAsk::default()
@@ -1273,7 +1274,7 @@ async fn a_run_a_supervisor_asked_follows_it_where_its_seats_do_and_names_it_on_
     .insert(("registered".into(), "flash-next".into()));
   let fallen = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "What does the other one cost?".into(),
       asked_by: Some("sup-a".into()),
       ..ResearchRunAsk::default()
@@ -1291,7 +1292,7 @@ async fn an_agent_naming_no_road_follows_the_supervisor_that_asked_and_answers_n
   ground.world.lock().unwrap().agents = Some(json!([{"name": "seat-02", "enabled": true}]));
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "What does it cost?".into(),
       asked_by: Some("sup-a".into()),
       ..ResearchRunAsk::default()
@@ -1311,7 +1312,7 @@ async fn an_agent_naming_no_road_follows_the_supervisor_that_asked_and_answers_n
   // A research no supervisor asked reads the role as before and names no supervisor.
   let own = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "What does the other one cost?".into(),
       ..ResearchRunAsk::default()
     })
@@ -1333,7 +1334,7 @@ async fn a_supervisor_agency_does_not_hold_is_kept_on_the_run_and_its_role_read_
   asker_world(&ground);
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "What does it cost?".into(),
       asked_by: Some("sup-gone".into()),
       ..ResearchRunAsk::default()
@@ -1361,7 +1362,7 @@ async fn a_supervisors_research_setting_wins_over_its_seats_and_yields_to_a_name
       .insert("sup-b".into(), vec![json!({"provider": "registered", "model": "research-pick"})]);
   }
   let ask = |query: &str, supervisor: Option<&str>, model: Option<&str>| ResearchRunAsk {
-    key: "search:basic".into(),
+    key: "search".into(),
     query: query.into(),
     asked_by: supervisor.map(str::to_owned),
     model: model.map(str::to_owned),
@@ -1434,8 +1435,18 @@ async fn a_supervisors_research_setting_wins_over_its_seats_and_yields_to_a_name
 }
 
 /// The seats the stand-in started sessions on, in the order they were started.
+/// The seats each of the run's sessions went out on, in the order they were started.
 fn seats_asked(ground: &support::Ground) -> Vec<support::Seat> {
-  ground.world.lock().unwrap().session_seats.values().cloned().collect()
+  let mut seats: Vec<(i64, support::Seat)> = ground
+    .world
+    .lock()
+    .unwrap()
+    .session_seats
+    .iter()
+    .map(|(id, seat)| (id.rsplit(':').next().unwrap_or_default().parse().unwrap_or_default(), seat.clone()))
+    .collect();
+  seats.sort_by_key(|(started, _)| *started);
+  seats.into_iter().map(|(_, seat)| seat).collect()
 }
 
 #[tokio::test]
@@ -1444,7 +1455,7 @@ async fn a_turn_whose_card_was_taken_is_sent_again_and_what_it_wrote_is_not_its_
   ground.world.lock().unwrap().taken_turns = 2;
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "Which engine serves Thing-7B fastest?".into(),
       ..ResearchRunAsk::default()
     })
@@ -1476,7 +1487,7 @@ async fn a_room_s_document_keeps_the_pictures_it_read_and_names_their_source() {
   ground.world.lock().unwrap().raw.insert(1, result.into());
   client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "Which engine serves Thing-7B fastest?".into(),
       room_id: Some(5),
       ..ResearchRunAsk::default()
@@ -1548,7 +1559,7 @@ async fn a_marked_picture_s_figure_names_the_kept_file_and_the_address_where_the
     }
     client
       .ask_research(&ResearchRunAsk {
-        key: "search:basic".into(),
+        key: "search".into(),
         query: "Which engine serves Thing-7B fastest?".into(),
         room_id: Some(5),
         ..ResearchRunAsk::default()
@@ -1586,7 +1597,7 @@ async fn a_picture_with_no_source_entry_is_left_out_and_nothing_is_fetched() {
   ground.world.lock().unwrap().raw.insert(1, result.into());
   client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "Which engine serves Thing-7B fastest?".into(),
       room_id: Some(5),
       ..ResearchRunAsk::default()
@@ -1624,7 +1635,7 @@ async fn a_session_with_no_demand_of_its_own_names_the_pool_to_agency() {
   let (ground, _base, client) = served().await;
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "Which engine serves Thing-7B fastest?".into(),
       ..ResearchRunAsk::default()
     })
@@ -1647,18 +1658,17 @@ fn held_nodes(ground: &support::Ground, run: i64) -> (Option<String>, Vec<String
 }
 
 #[tokio::test]
-async fn a_run_carries_the_map_of_its_depth_and_its_ask() {
+async fn a_run_carries_the_map_of_its_ask_and_the_one_round_list_of_its_key() {
   let (ground, _base, client) = served().await;
   let seeded: Vec<String> = words::seed_preset().map.nodes.iter().map(|node| node.key.clone()).collect();
   let usual: Vec<String> = seeded.iter().filter(|key| *key != "measurement").cloned().collect();
   let (usual, all): (&[String], &[String]) = (&usual, &seeded);
   let none: &[&str] = &[];
+  let rounds = &words::runner().rounds["search"].rounds;
   let cases = [
-    ("search:thorough", None, none, Some(usual)),
-    ("search:exhaustive", None, none, Some(usual)),
-    ("search:basic", None, none, None),
-    ("search:basic", Some("default"), none, Some(usual)),
-    ("search:thorough", None, &["measurement"], Some(all)),
+    ("search", None, none, Some(usual)),
+    ("search", Some("default"), none, Some(usual)),
+    ("search", None, &["measurement"], Some(all)),
   ];
   for (key, preset, include, nodes) in cases {
     let asked = client
@@ -1670,15 +1680,76 @@ async fn a_run_carries_the_map_of_its_depth_and_its_ask() {
       })
       .await
       .unwrap();
-    closed(&ground, asked.run_id).await;
-    let (held, keys) = held_nodes(&ground, asked.run_id);
+    let asked_id = asked.run_id;
+    let run = closed(&ground, asked_id).await;
+    let (held, keys) = held_nodes(&ground, asked_id);
     assert_eq!(held.as_deref(), nodes.map(|_| "default"), "{key} {preset:?}");
     assert_eq!(keys, nodes.unwrap_or_default(), "{key} {preset:?} {include:?}");
-    let turn = &ground.turns_named(&format!("research-{}", asked.run_id))[0];
+    let turn = &ground.turns_named(&format!("research-{asked_id}"))[0];
     let prompt = turn["prompt"].as_str().unwrap();
     for node in &seeded {
       assert_eq!(prompt.contains(&format!("- {node} :: ")), keys.contains(node), "{key}: {node}");
     }
+    let asked: Vec<String> = run
+      .turns
+      .iter()
+      .filter(|name| rounds.iter().any(|r| name.ends_with(&format!("-{r}"))))
+      .cloned()
+      .collect();
+    let expected: Vec<String> = rounds.iter().map(|r| format!("research-{}-{r}", asked_id)).collect();
+    assert_eq!(asked, expected, "one key carries one round list: {:?}", run.turns);
+  }
+}
+
+/// The passes a mapped run takes are bounded by the map it carries: `per_node` of `[nodes]` for each node of
+/// it, however many nodes its passes keep adding (`docs/runner.md`, 「The node passes」).
+#[tokio::test]
+async fn the_passes_a_run_takes_follow_the_size_of_its_map() {
+  let (ground, _base, client) = served().await;
+  let node = |key: &str| PresetNode {
+    key: key.into(),
+    ko: key.into(),
+    en: key.into(),
+    holds: "what it holds".into(),
+    optional: false,
+    x: None,
+    y: None,
+  };
+  ground
+    .app
+    .store
+    .put_preset(
+      "pair",
+      &PresetPut {
+        purpose: "a question after one value".into(),
+        map: PresetMap {
+          nodes: vec![node("answer"), node("basis")],
+          links: vec![],
+        },
+      },
+    )
+    .unwrap();
+  let per_node = words::runner().nodes.per_node;
+  for (preset, nodes) in [(None, 6), (Some("pair"), 2)] {
+    let asked = client
+      .ask_research(&ResearchRunAsk {
+        key: "search".into(),
+        preset: preset.map(str::to_owned),
+        ..basic_ask()
+      })
+      .await
+      .unwrap();
+    let run = asked.run_id;
+    // Every pass writes a result with one node of its own beside the map's, so the passes run to their bound.
+    let added: Vec<String> = (1..=per_node * nodes * 2).map(|n| format!("extra-{n}")).collect();
+    let added: Vec<&str> = added.iter().map(String::as_str).collect();
+    ground.world.lock().unwrap().node = added
+      .iter()
+      .map(|extra| mapped_result(&USUAL, &[*extra]))
+      .collect::<std::collections::VecDeque<String>>();
+    let closed = closed(&ground, run).await;
+    let passes = closed.turns.iter().filter(|name| name.contains("-node-")).count();
+    assert_eq!(passes, per_node * nodes, "{preset:?}: {:?}", closed.turns);
   }
 }
 
@@ -1688,19 +1759,9 @@ async fn an_ask_its_map_cannot_stand_on_is_refused_before_a_run_is_opened() {
   for (body, why) in [
     (json!({"key": "references", "query": "Q", "preset": "default"}), "carries no map"),
     (json!({"key": "references", "query": "Q", "include": ["measurement"]}), "carries no map"),
-    (
-      json!({"key": "search:thorough", "query": "Q", "preset": "nowhere"}),
-      "no preset nowhere",
-    ),
-    (
-      json!({"key": "search:thorough", "query": "Q", "include": ["purpose"]}),
-      "no optional node",
-    ),
-    (
-      json!({"key": "search:thorough", "query": "Q", "include": ["nothing"]}),
-      "no optional node",
-    ),
-    (json!({"key": "search:basic", "query": "Q", "include": ["measurement"]}), "no map"),
+    (json!({"key": "search", "query": "Q", "preset": "nowhere"}), "no preset nowhere"),
+    (json!({"key": "search", "query": "Q", "include": ["purpose"]}), "no optional node"),
+    (json!({"key": "search", "query": "Q", "include": ["nothing"]}), "no optional node"),
   ] {
     let (status, said) = raw(&base, reqwest::Method::POST, "/research-runs", body.clone()).await;
     assert_eq!(
@@ -1716,7 +1777,7 @@ async fn an_ask_its_map_cannot_stand_on_is_refused_before_a_run_is_opened() {
 #[test]
 fn a_mapped_request_names_each_node_and_link_in_the_language_of_the_question() {
   let map = &words::seed_preset().map;
-  let kept = research_server::config::ResearchDefaults::default().keys["search:thorough"];
+  let kept = research_server::config::ResearchDefaults::default().keys["search"];
   let (claims, figures) = (&map.nodes[0], &map.nodes[1]);
   let korean = format!("{} Thing-7B?", claims.ko);
   for (query, from, to) in [
@@ -1766,6 +1827,37 @@ fn mapped_result(nodes: &[&str], others: &[&str]) -> String {
 const USUAL: [&str; 6] =
   ["maker-claims", "maker-figures", "verification", "community", "capabilities", "purpose"];
 
+/// The same result with a shown section standing for each node of the `default` map, so a test of the review or
+/// the fill is held to what it is about and not to the nodes the map still lacks.
+fn with_map(result: String) -> String {
+  let sections: Vec<String> = USUAL
+    .iter()
+    .map(|key| {
+      format!(
+        "SECTION: About {key}\nNODE: {key}\nIMAGE: https://example.org/{key}.jpg :: {key}\nSOURCE [1]: \
+         https://example.org/1 :: the answer\nIt says so [1].\n\n"
+      )
+    })
+    .collect();
+  mindmap::with_sections(&result, &sections.join("\n"))
+}
+
+/// The turns a room's search takes end to end on a map of `nodes` nodes: its first answer, its passes, its
+/// rounds, its review and its narration (`docs/runner.md`, 「One run, step by step」).
+fn full_turns(run: i64, nodes: usize) -> Vec<String> {
+  let mut turns = vec![format!("research-{run}")];
+  turns.extend((1..=nodes).map(|pass| format!("research-{run}-node-{pass}")));
+  turns.extend(
+    words::runner().rounds["search"]
+      .rounds
+      .iter()
+      .map(|round| format!("research-{run}-{round}")),
+  );
+  turns.push(format!("research-{run}-review-1"));
+  turns.push(format!("research-{run}-narration"));
+  turns
+}
+
 #[test]
 fn the_passes_take_what_was_left_then_the_run_s_nodes_then_the_added_ones_each_once_up_to_the_most() {
   let required = keys(&["a", "b", "c"]);
@@ -1792,7 +1884,7 @@ async fn a_deep_run_digs_into_each_node_and_is_asked_to_fill_the_ones_left_out()
   }
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "search:thorough".into(),
+      key: "search".into(),
       ..basic_ask()
     })
     .await
@@ -1861,7 +1953,7 @@ async fn a_node_still_missing_is_sent_back_and_holds_nothing_back_once_the_sends
   }
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       preset: Some("default".into()),
       ..basic_ask()
     })
@@ -1870,7 +1962,11 @@ async fn a_node_still_missing_is_sent_back_and_holds_nothing_back_once_the_sends
   let run = closed(&ground, asked.run_id).await;
 
   assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
-  assert!(ground.turns_named("research-1-node-1").is_empty(), "a basic run takes no pass");
+  assert_eq!(
+    ground.turns_named("research-1-node-1").len(),
+    1,
+    "the map's nodes are dug into all the same"
+  );
   let sends = words::runner().review.sends;
   let rewrite = ground.turns_named("research-1-rewrite-1")[0]["prompt"].as_str().unwrap().to_owned();
   assert!(
@@ -1921,7 +2017,7 @@ async fn a_korean_document_keeps_a_node_nothing_was_established_on_in_its_langua
   let map = &words::seed_preset().map;
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: format!("{} Thing-7B?", map.nodes[0].ko),
       preset: Some("default".into()),
       ..basic_ask()
@@ -1949,7 +2045,7 @@ async fn study_material_is_neither_dug_into_nor_held_to_nodes() {
   ground.world.lock().unwrap().raw.insert(1, lesson.to_owned());
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "search:thorough".into(),
+      key: "search".into(),
       ..basic_ask()
     })
     .await
@@ -1972,7 +2068,7 @@ async fn a_continuing_run_digs_the_nodes_the_runs_before_it_left_and_the_added_o
   let earlier = |answered: &[&str], written: &str| {
     let run = store
       .open_research_run(&NewResearchRun {
-        key: "search:thorough",
+        key: "search",
         line: "search",
         query: "What is it?",
         asker: None,
@@ -2009,7 +2105,7 @@ async fn a_continuing_run_digs_the_nodes_the_runs_before_it_left_and_the_added_o
     ),
     (&["node:maker-claims", "what"], &[]),
     (&["node:maker-claims", "added:Price", "what"], &["Price"]),
-    (&spent, &[]),
+    (&spent, &["Price"]),
   ];
   for (answered, passes) in cases {
     let from = earlier(answered, &written);
@@ -2048,7 +2144,7 @@ async fn a_continuing_run_digs_the_nodes_the_runs_before_it_left_and_the_added_o
 /// A deep dive's run of the question continuing from run `from`, once it has closed.
 async fn continue_from(ground: &support::Ground, from: i64) -> i64 {
   let ask = ResearchRunAsk {
-    key: "search:thorough".into(),
+    key: "search".into(),
     query: "What is it?".into(),
     ..ResearchRunAsk::default()
   };
@@ -2064,7 +2160,7 @@ async fn continue_from(ground: &support::Ground, from: i64) -> i64 {
 
 fn basic_ask() -> ResearchRunAsk {
   ResearchRunAsk {
-    key: "search:basic".into(),
+    key: "search".into(),
     query: "Which engine serves Thing-7B fastest?".into(),
     ..ResearchRunAsk::default()
   }
@@ -2167,6 +2263,7 @@ fn started_on(ground: &support::Ground) -> Vec<String> {
 async fn agency_restarting_after_a_turn_ends_the_session_it_dropped_and_the_rounds_go_on() {
   let (ground, _base, client) = served().await;
   ground.world.lock().unwrap().agency_restarts_after = Some("research-1".into());
+  ground.world.lock().unwrap().raw.insert(1, mapped_result(&USUAL, &[]));
   client.ask_research(&basic_ask()).await.unwrap();
 
   let run = closed(&ground, 1).await;
@@ -2174,8 +2271,9 @@ async fn agency_restarting_after_a_turn_ends_the_session_it_dropped_and_the_roun
   assert!(ground.run_slots().is_empty(), "no slot is asked again, or at all");
   assert_eq!(
     started_on(&ground),
-    ["seat-01", "seat-01", "seat-01", "seat-01"],
-    "the task turn's, the rounds', the review's and the narration's sessions all go out as the run's seat"
+    ["seat-01", "seat-01", "seat-01", "seat-01", "seat-01"],
+    "the task turn's, the passes', the rounds', the review's and the narration's sessions all go out as the \
+     run's seat"
   );
   assert!(
     ground
@@ -2195,24 +2293,25 @@ async fn agency_restarting_after_a_turn_ends_the_session_it_dropped_and_the_roun
 async fn agency_restarting_between_turns_sends_the_turn_again_on_a_new_session() {
   let (ground, _base, client) = served().await;
   ground.world.lock().unwrap().agency_restarts_before = Some("research-1-final".into());
+  ground.world.lock().unwrap().raw.insert(1, mapped_result(&USUAL, &[]));
   client.ask_research(&basic_ask()).await.unwrap();
 
   let run = closed(&ground, 1).await;
   assert_eq!((run.outcome.as_deref(), run.error.as_deref()), (Some("answered"), None));
   assert_eq!(
     started_on(&ground),
-    ["seat-01", "seat-01", "seat-01", "seat-01", "seat-01"],
+    ["seat-01", "seat-01", "seat-01", "seat-01", "seat-01", "seat-01"],
     "every session of the run, the one started again among them, goes out as its one seat"
   );
   let rounds = sessions(&ground);
-  assert_eq!(rounds[1]["labels"], rounds[2]["labels"], "the session is started again the same way");
+  assert_eq!(rounds[2]["labels"], rounds[3]["labels"], "the session is started again the same way");
   let finals = ground
     .asked_path("agency", "POST", "/sessions/")
     .into_iter()
     .filter(|a| a.body["name"] == "research-1-final")
     .map(|a| a.path)
     .collect::<Vec<_>>();
-  assert_eq!(finals, ["/sessions/voyager@run:2/turns", "/sessions/voyager@run:3/turns"]);
+  assert_eq!(finals, ["/sessions/voyager@run:3/turns", "/sessions/voyager@run:4/turns"]);
   assert!(ground.app.store.holds(1).unwrap().is_empty(), "no session is left standing");
 }
 
@@ -2221,12 +2320,12 @@ async fn a_product_result_left_unfilled_is_asked_to_fill_it_and_a_fill_no_better
   let (ground, _base, client) = served().await;
   let result = format!(
     "{}\nSECTION: Compared\n| Product | Price |\n|---|---|\n| Speaker A | unchecked |\n\n{TABLE_PICTURE}\n===ITEM===\nNAME: Speaker A\n",
-    narrated_result(1, "")
+    mapped_result(&USUAL, &[])
   );
   ground.world.lock().unwrap().raw.insert(1, result);
   client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "Which speaker answers fastest?".into(),
       room_id: Some(5),
       ..ResearchRunAsk::default()
@@ -2274,7 +2373,7 @@ async fn a_fill_that_fills_something_of_what_it_was_asked_becomes_the_result_and
   let (ground, _base, client) = served().await;
   let result = format!(
     "{}\nSECTION: Compared\n| Product | Price |\n|---|---|\n| Speaker A | unchecked |\n\n{TABLE_PICTURE}\n===ITEM===\nNAME: Speaker A\n",
-    narrated_result(1, "")
+    mapped_result(&USUAL, &[])
   );
   ground.world.lock().unwrap().raw.insert(1, result);
   // The fill links the row it was asked about but settles no price, and brings in a second candidate whose
@@ -2283,11 +2382,11 @@ async fn a_fill_that_fills_something_of_what_it_was_asked_becomes_the_result_and
     "{}\nSECTION: Compared\n| Product | Price |\n|---|---|\n| [Speaker \
      A](https://shop.example/filled) | unchecked |\n| [Amp \
      B](https://shop.example/b) | unchecked |\n\n{TABLE_PICTURE}\n===ITEM===\nNAME: Speaker A\n",
-    narrated_result(1, "")
+    mapped_result(&USUAL, &[])
   ));
   client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "Which speaker answers fastest?".into(),
       room_id: Some(5),
       ..ResearchRunAsk::default()
@@ -2349,17 +2448,17 @@ async fn a_product_that_only_says_why_it_has_no_picture_is_asked_for_it_and_the_
                |\n\n===ITEM===\nNAME: Speaker A\n";
   let result = format!(
     "{}\n{table}PICTURES: none :: one review was opened and shows only the box\n",
-    narrated_result(1, "")
+    mapped_result(&USUAL, &[])
   );
   ground.world.lock().unwrap().raw.insert(1, result);
   ground.world.lock().unwrap().fill.push_back(format!(
     "{}\n{table}IMAGE: https://shop.example/a.jpg :: the front :: Speaker A :: front :: shop\nSOURCE [9]: \
      https://shop.example/a :: the listing\n",
-    narrated_result(1, "")
+    mapped_result(&USUAL, &[])
   ));
   client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "Which speaker answers fastest?".into(),
       room_id: Some(5),
       ..ResearchRunAsk::default()
@@ -2406,7 +2505,7 @@ async fn a_fill_asked_only_to_show_sections_is_given_no_product_orders() {
   ground.world.lock().unwrap().raw.insert(1, unshown_result(1));
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "When did it begin?".into(),
       ..ResearchRunAsk::default()
     })
@@ -2493,11 +2592,11 @@ fn the_review_is_told_a_section_with_no_picture_and_no_reason_is_a_fault() {
 
 /// A room's result with one section that shows nothing and says nowhere where it looked.
 fn unshown_result(run: i64) -> String {
-  format!(
+  with_map(format!(
     "ANSWERED: yes :: the run\nTITLE: Research {run}\nTOPIC: What run {run} found\n\nVERDICT:\nRun {run} \
      answered.\n\nSECTION: History\nIt began in 2019 [1].\nSOURCE [1]: https://example.org/{run} :: the \
      answer\n\nUNCONFIRMED:\n1. Nothing.\n"
-  )
+  ))
 }
 
 #[tokio::test]
@@ -2515,7 +2614,7 @@ async fn a_section_with_no_picture_and_no_reason_is_sent_back_though_the_reviewe
   }
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "When did it begin?".into(),
       ..ResearchRunAsk::default()
     })
@@ -2558,7 +2657,7 @@ async fn a_section_still_unshown_once_the_sends_are_spent_is_logged_and_the_docu
   }
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "When did it begin?".into(),
       ..ResearchRunAsk::default()
     })
@@ -2589,15 +2688,18 @@ async fn a_document_the_review_sends_back_is_rewritten_and_passed_on_the_next_re
   let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(support::account()));
   {
     let mut world = ground.world.lock().unwrap();
+    world
+      .raw
+      .insert(1, mapped_result(&USUAL, &[]).replace("TITLE: Thing-7B", "TITLE: Research 1"));
     world.review = std::collections::VecDeque::from(vec![
       sent_back("The verdict prices the engine with no date."),
       "PASS".into(),
     ]);
-    world.rewrite = Some(rewritten(1));
+    world.rewrite = Some(with_map(rewritten(1)));
   }
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "What does it cost?".into(),
       ..ResearchRunAsk::default()
     })
@@ -2673,7 +2775,7 @@ async fn a_document_whose_last_review_names_only_single_statements_is_settled_an
   }
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "What does it cost?".into(),
       ..ResearchRunAsk::default()
     })
@@ -2731,7 +2833,7 @@ async fn a_document_whose_last_review_names_a_fatal_fault_files_nothing_and_name
   );
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "What does it cost?".into(),
       ..ResearchRunAsk::default()
     })
@@ -2764,7 +2866,7 @@ async fn the_review_goes_out_as_the_run_s_own_seat_reads_alone_and_is_told_no_we
   let (ground, _base, client) = served().await;
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "What does it cost?".into(),
       ..ResearchRunAsk::default()
     })
@@ -2800,7 +2902,7 @@ async fn the_review_passes_before_a_document_is_narrated_or_filed() {
   let (ground, _base, client) = served().await;
   let asked = client
     .ask_research(&ResearchRunAsk {
-      key: "search:basic".into(),
+      key: "search".into(),
       query: "What does it cost?".into(),
       room_id: Some(5),
       ..ResearchRunAsk::default()
@@ -2836,7 +2938,7 @@ async fn the_retired_browse_key_is_refused_and_answers_what_the_keys_are() {
     (StatusCode::BAD_REQUEST, Some("bad-request")),
     "{said}"
   );
-  assert!(said["error"].as_str().unwrap().contains("search:exhaustive"), "{}", said["error"]);
+  assert!(said["error"].as_str().unwrap().contains("search"), "{}", said["error"]);
   assert!(!said["error"].as_str().unwrap().contains("browse:"), "{}", said["error"]);
   assert!(ground.asked_path("agency", "POST", "/slot-requests").is_empty(), "nothing is asked");
 }

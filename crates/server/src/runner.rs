@@ -1,4 +1,4 @@
-//! The research runner (`docs/runner.md`): a search at one of three depths, composed here — its instructions
+//! The research runner (`docs/runner.md`): a search, composed here — its instructions
 //! with the web namespace's listing and the rulebooks, its request, the record its sessions carry — sent out in
 //! a session of the search line's role, started on that role's configuration and on no slot, asked its rounds
 //! in a second session, its document reviewed and sent back to its writer until the review passes, then filed
@@ -30,8 +30,11 @@ use crate::tool_host::ToolHost;
 use crate::translation;
 use crate::words::{self, FINAL, Rounds, fill};
 
+/// The key every research of the web is asked at.
+pub const SEARCH: &str = "search";
+
 /// The research keys, in the order the settings answer them.
-pub const KEYS: [&str; 4] = ["search:basic", "search:thorough", "search:exhaustive", "references"];
+pub const KEYS: [&str; 2] = [SEARCH, references::KEY];
 
 /// The line every research goes out on, which agency keeps its role and its sessions under.
 pub const LINE: &str = "search";
@@ -59,11 +62,6 @@ const END_EVERY: Duration = Duration::from_secs(2);
 /// what was in flight its time, so a turn still running past it is not waited on again: the end stays asked, the
 /// hold stays held, and the next start ends it once its turn is over (`docs/runner.md`, 「A stop」).
 const END_ON_STOP: Duration = Duration::from_secs(10);
-
-// The depth a search key names, as the request words it.
-fn depth_of(key: &str) -> &str {
-  key.split_once(':').map_or(key, |(_, depth)| depth)
-}
 
 // A value an ask says, none where it is left out or blank.
 fn said(value: &Option<String>) -> Option<&str> {
@@ -351,7 +349,6 @@ pub fn request(ask: &ResearchRunAsk, question: &str, kept: KeyDefaults, map: Opt
       ("asker", said(&ask.asker).unwrap_or(NOBODY)),
       ("askedAt", &asked_at),
       ("options", &options),
-      ("depth", depth_of(&ask.key)),
       ("branches", &branches),
       ("budget", &budget_line(kept)),
       ("nodes", &nodes),
@@ -404,10 +401,9 @@ struct Mapped {
 }
 
 /// The map a run asked anew carries (`docs/runner.md`, 「The mind map」): that of the preset it names, else for
-/// a room's thorough or exhaustive search the default preset's; none for any other run.
+/// a room's search the default preset's; none for any other run.
 fn mapped(app: &App, ask: &ResearchRunAsk, filing: &Filing) -> Result<Option<Mapped>, Refused> {
-  let deep = matches!(ask.key.as_str(), "search:thorough" | "search:exhaustive");
-  let usual = (deep && *filing == Filing::Room).then_some(DEFAULT_PRESET);
+  let usual = (*filing == Filing::Room && ask.key == SEARCH).then_some(DEFAULT_PRESET);
   let Some(name) = said(&ask.preset).or(usual) else {
     return match ask.include.is_empty() {
       true => Ok(None),
@@ -1932,7 +1928,7 @@ async fn node_passes(
   }
   let run = going.run;
   let words = &words::runner().nodes;
-  let most = words.most.get(&going.ask.key).copied().unwrap_or(0);
+  let most = held.map.nodes.len() * words.per_node;
   let preset: Vec<String> = held.map.nodes.iter().map(|node| node.key.clone()).collect();
   let keys = |result: &str| -> Vec<String> {
     mindmap::read(result).nodes.into_iter().map(|node| node.key).collect()

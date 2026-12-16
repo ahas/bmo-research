@@ -545,8 +545,8 @@ pub struct NodesAsk {
   pub added: String,
   /// The page budget all of a run's passes share.
   pub pages: u64,
-  /// How many passes a run of each research key may take; a key left out takes none.
-  pub most: BTreeMap<String, usize>,
+  /// How many passes each node of the run's map may take, so the map's size bounds the passes.
+  pub per_node: usize,
 }
 
 /// What a search's result is asked where it left cells, product links or pictures unfilled

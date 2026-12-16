@@ -1687,7 +1687,7 @@
             "type": "array"
           },
           "key": {
-            "description": "`search:basic`, `search:thorough`, `search:exhaustive` or `references`",
+            "description": "`search`, or `references` for the drawing service's dossier",
             "type": "string"
           },
           "model": {
@@ -3658,7 +3658,7 @@
             "$ref": "#/components/responses/Unavailable"
           }
         },
-        "summary": "Ask a research: a search at a depth, for the owner its headers name, answered at once; its reviewed document, its narration and its share link come back to the room.",
+        "summary": "Ask a research: a search, for the owner its headers name, answered at once; its reviewed document, its narration and its share link come back to the room.",
         "tags": [
           "research runs"
         ],

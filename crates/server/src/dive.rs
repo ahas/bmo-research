@@ -692,7 +692,7 @@ async fn carried(app: Arc<App>, run: i64, asked: Option<i64>) {
         Err(why) => return fail(&app, run, &lead, None, "refused", None, &why).await,
       };
       let ask = ResearchRunAsk {
-        key: app.settings.road.key.clone(),
+        key: runner::SEARCH.to_string(),
         query,
         provider: Some(provider),
         model: Some(model),
