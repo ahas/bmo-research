@@ -32,7 +32,7 @@ pub const REFERENCE_TASK: &str = include_str!("../../../prompts/references/task.
 pub const REFERENCE_REQUEST: &str = include_str!("../../../prompts/references/request.md");
 const SEARCH_DOCUMENT: &str = include_str!("../../../prompts/search/document.toml");
 const RUNNER: &str = include_str!("../../../prompts/runner.toml");
-const PRESET: &str = include_str!("../../../prompts/presets.toml");
+const PRESETS: &str = include_str!("../../../prompts/presets.toml");
 const REPAIR: &str = include_str!("../../../prompts/repair.toml");
 
 /// The platform's rule against destroying the system, which every run's instructions end with.
@@ -41,7 +41,7 @@ pub const SELF_PRESERVATION: &str = include_str!("../../../prompts/rules/self-pr
 /// The folder the deployment places the skills in, under the deploy tree.
 pub const SKILLS: &str = "prompts/skills";
 
-/// The node preset a store is seeded with.
+/// One node preset a store is seeded with.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SeedPreset {
@@ -50,10 +50,25 @@ pub struct SeedPreset {
   pub map: PresetMap,
 }
 
-pub fn seed_preset() -> &'static SeedPreset {
-  static SEED: LazyLock<SeedPreset> =
-    LazyLock::new(|| toml::from_str(PRESET).expect("prompts/presets.toml reads"));
-  &SEED
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Seeds {
+  presets: Vec<SeedPreset>,
+}
+
+/// Every node preset a store is seeded with, in the order the file lists them.
+pub fn seed_presets() -> &'static [SeedPreset] {
+  static SEEDS: LazyLock<Vec<SeedPreset>> =
+    LazyLock::new(|| toml::from_str::<Seeds>(PRESETS).expect("prompts/presets.toml reads").presets);
+  &SEEDS
+}
+
+/// One of the seeded presets, by name.
+pub fn seed_preset(name: &str) -> &'static SeedPreset {
+  seed_presets()
+    .iter()
+    .find(|seed| seed.name == name)
+    .unwrap_or_else(|| panic!("prompts/presets.toml holds no {name} preset"))
 }
 
 /// The words of the notices.

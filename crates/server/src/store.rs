@@ -30,8 +30,8 @@ const BASELINE: i64 = 20;
 /// them and the card; the fifth keeps the supervisor whose turn asked a research run; the sixth keeps the
 /// owner of a category and of a stack row, and marks each owned thing whose owner relation the account service
 /// holds; the seventh keeps the node presets, the one a category names, and the one a research run was
-/// asked with beside its nodes as they stood then, and is seeded with the default preset; and the eighth
-/// keeps the language a room's research was asked in (`docs/store.md`).
+/// asked with beside its nodes as they stood then; the eighth keeps the language a room's research was
+/// asked in; and the ninth seeds the presets from `prompts/presets.toml` (`docs/store.md`).
 const STEPS: &[&str] = &[
   "
   alter table queue add column owner_account integer;
@@ -75,12 +75,14 @@ const STEPS: &[&str] = &[
   "
   alter table research_runs add column language text;
   ",
+  // The table the seventh step made is filled by `seed_presets`, run in this step alone.
+  "",
 ];
 
-/// The version whose step makes the presets, and so seeds the first of them.
-const PRESETS_VERSION: i64 = 27;
+/// The version whose step seeds the presets, each only where the store holds none of that name.
+const PRESETS_VERSION: i64 = 29;
 
-/// The preset a store is seeded with, which is never removed.
+/// The preset a research is mapped by where none is named, which is never removed.
 pub const DEFAULT_PRESET: &str = "default";
 
 /// The three categories the unit starts with, registered once as the baseline is laid, so a category taken
@@ -2764,15 +2766,17 @@ fn read_preset(r: &rusqlite::Row<'_>) -> rusqlite::Result<Preset> {
   })
 }
 
-/// The default preset written once, in the step that makes the presets, so a change of it is kept.
+/// Every preset of `prompts/presets.toml` written once, in the step that seeds the presets, each only where
+/// the store holds none of that name, so a change of one of them is kept.
 fn seed_presets(unit: &Transaction<'_>) -> rusqlite::Result<()> {
-  let seed = crate::words::seed_preset();
-  let map =
-    serde_json::to_string(&seed.map).map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
-  unit.execute(
-    "insert into presets (name, purpose, map, updated_at) values (?1, ?2, ?3, ?4)",
-    params![seed.name, seed.purpose, map, now_ms()],
-  )?;
+  for seed in crate::words::seed_presets() {
+    let map =
+      serde_json::to_string(&seed.map).map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
+    unit.execute(
+      "insert or ignore into presets (name, purpose, map, updated_at) values (?1, ?2, ?3, ?4)",
+      params![seed.name, seed.purpose, map, now_ms()],
+    )?;
+  }
   Ok(())
 }
 

@@ -644,7 +644,7 @@ async fn presets_are_made_replaced_and_taken_away_and_refused_when_malformed_or_
   let replaced = client.put_preset("gpu", &preset_of(&["power"], &[])).await.unwrap();
   assert_eq!(replaced.map.nodes.len(), 1);
   let names: Vec<String> = client.presets().await.unwrap().items.into_iter().map(|p| p.name).collect();
-  assert_eq!(names, ["default", "gpu"]);
+  assert_eq!(names, ["default", "gpu", "simple", "troubleshoot"]);
 
   let mut unnamed = preset_of(&["power"], &[]);
   unnamed.map.nodes[0].ko = " ".into();

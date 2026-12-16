@@ -416,7 +416,7 @@ fn a_section_s_reason_is_filled_by_a_picture_alone() {
 
 #[test]
 fn a_node_of_the_map_no_section_is_marked_as_is_a_gap_filled_once_it_stands() {
-  let map = &words::seed_preset().map;
+  let map = &words::seed_preset("default").map;
   let read = |result: &str| Reading::read(result).lacking(&mindmap::lacking(result, map), "en");
   let node = |key: &str| -> &PresetNode { map.nodes.iter().find(|node| node.key == key).unwrap() };
   let held =

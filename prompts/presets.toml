@@ -1,80 +1,168 @@
-# The node preset a store is seeded with (docs/store.md, "presets"): the nodes every research's mind map holds,
-# in the order a run digs into them, and the links between them. A node's `ko` and `en` are its names in a
-# Korean and an English document, `holds` is what a run is told the node holds. An optional node is taken only
-# where the ask includes it.
+# The node presets a store is seeded with (docs/store.md, "presets"): each a name, the questions it is for and
+# the map those questions are held to — the nodes in the order a run digs into them, and the links between
+# them. A node's `ko` and `en` are its names in a Korean and an English document, `holds` is what a run is
+# told the node holds. An optional node is taken only where the ask includes it. A preset the store already
+# holds is never written again, so a change of one of them is kept.
 
+[[presets]]
 name = "default"
 purpose = "The nodes any research of a thing somebody made is mapped by."
 
-[[map.nodes]]
+[[presets.map.nodes]]
 key = "maker-claims"
 ko = "제조사 주장"
 en = "Maker's claims"
 holds = "What the maker says the thing is and does, in the maker's own words, from the maker's own pages."
 
-[[map.nodes]]
+[[presets.map.nodes]]
 key = "maker-figures"
 ko = "제조사 주장 수치"
 en = "Maker's figures"
 holds = "Every number the maker states for it, each with its unit, its conditions and the page it stands on."
 
-[[map.nodes]]
+[[presets.map.nodes]]
 key = "verification"
 ko = "주장 검증 (과장인가 객관적인가)"
 en = "Verification: overstated or objective"
 holds = "For each claim and figure, what sources other than the maker show, and whether it is overstated or objective."
 
-[[map.nodes]]
+[[presets.map.nodes]]
 key = "community"
 ko = "커뮤니티 후기와 반응"
 en = "Community reviews and reactions"
 holds = "What the people who used it report and how the community took it, from forums, issues and reviews."
 
-[[map.nodes]]
+[[presets.map.nodes]]
 key = "measurement"
 ko = "우리쪽 실측"
 en = "Our own measurement"
 holds = "What our own lab measured of it: the machine, the settings and the numbers."
 optional = true
 
-[[map.nodes]]
+[[presets.map.nodes]]
 key = "capabilities"
 ko = "할 수 있는 것"
 en = "What it can do"
 holds = "What the thing can actually do, and where it stops."
 
-[[map.nodes]]
+[[presets.map.nodes]]
 key = "purpose"
 ko = "대상의 목적"
 en = "What it is for"
 holds = "What the thing is for: the problem it is made to solve and whom it is made for."
 
-[[map.links]]
+[[presets.map.links]]
 from = "maker-figures"
 to = "maker-claims"
 label = "뒷받침"
 
-[[map.links]]
+[[presets.map.links]]
 from = "verification"
 to = "maker-claims"
 label = "검증"
 
-[[map.links]]
+[[presets.map.links]]
 from = "verification"
 to = "maker-figures"
 label = "검증"
 
-[[map.links]]
+[[presets.map.links]]
 from = "community"
 to = "verification"
 label = "반응"
 
-[[map.links]]
+[[presets.map.links]]
 from = "measurement"
 to = "verification"
 label = "실측"
 
-[[map.links]]
+[[presets.map.links]]
 from = "capabilities"
 to = "purpose"
 label = "목적"
+
+[[presets]]
+name = "simple"
+purpose = "The nodes a question after one value or fact is mapped by: the answer itself and the pages that settle it."
+
+[[presets.map.nodes]]
+key = "answer"
+ko = "답"
+en = "Answer"
+holds = "The value or fact asked for, with the time it stands as of and the page that states it."
+
+[[presets.map.nodes]]
+key = "basis"
+ko = "근거"
+en = "Basis"
+holds = "The pages that settle the answer, each with what it states."
+
+[[presets.map.links]]
+from = "basis"
+to = "answer"
+label = "뒷받침"
+
+[[presets]]
+name = "troubleshoot"
+purpose = "The nodes a fault to be fixed is mapped by: what is seen, what causes it, what the maker and the community say, and what worked here."
+
+[[presets.map.nodes]]
+key = "symptom"
+ko = "증상"
+en = "Symptom"
+holds = "What is seen going wrong: the message or the state, how to bring it about, and where it stands."
+
+[[presets.map.nodes]]
+key = "causes"
+ko = "원인"
+en = "Causes"
+holds = "What is known to cause it, from the maker's pages and from those who met it."
+
+[[presets.map.nodes]]
+key = "maker-guidance"
+ko = "제조사 안내"
+en = "Maker's guidance"
+holds = "What the maker says to do about it: its docs, advisories and issue answers, each with its page."
+
+[[presets.map.nodes]]
+key = "community-fixes"
+ko = "커뮤니티 해결책"
+en = "Community fixes"
+holds = "What people who met it report worked, from forums and issues, each with its page, its version and its settings."
+
+[[presets.map.nodes]]
+key = "verification"
+ko = "해결 확인"
+en = "Verification"
+holds = "How a fix is confirmed to have worked: the test that shows it, and the version and settings it was confirmed on."
+
+[[presets.map.nodes]]
+key = "our-fix"
+ko = "우리쪽 해결"
+en = "Our fix"
+holds = "What our own lab did to fix it here, and whether it held."
+
+[[presets.map.links]]
+from = "causes"
+to = "symptom"
+label = "원인"
+
+[[presets.map.links]]
+from = "maker-guidance"
+to = "causes"
+label = "안내"
+
+[[presets.map.links]]
+from = "community-fixes"
+to = "causes"
+label = "제보"
+
+[[presets.map.links]]
+from = "verification"
+to = "our-fix"
+label = "검증"
+
+[[presets.map.links]]
+from = "our-fix"
+to = "symptom"
+label = "해결"
