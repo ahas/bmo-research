@@ -982,17 +982,17 @@ names none is refused, for every entry, the skill readers among them.
 - **No entry is held to a clock:** the manifest names no `timeout`, and a call ends with the daemon's answer,
   its connection breaking, or its caller going away.
 - **`research/run` sends a research out** and is answered at once with the run's id, its state and its road,
-  or why it cannot go out now. Its manual says the question is handed over alone and the run picks its map; a
-  question after one value or one fact is the chat agent's own web search, not a research;
-  the question is written whole, as the owner
-  means it, and `language` is `ko` or `en`, the language the asker wrote in, which the document and its
-  narration come in; `roomId` is the room the turn answers, so the result comes back there; a `model`, with its
+  or why it cannot go out now. Its manual says the question is handed over alone and the run picks its map; only a
+  question that needs digging into is sent, and a simple one — one value, one fact, anything a search or two
+  settles — is the chat agent's own web search; the question is written whole, as the owner means it, and
+  `language` is `ko` or `en`, the language the asker wrote in, which the document and its narration come in;
+  `roomId` is the room the turn answers, so the result comes back there; a `model`, with its
   `provider` where one is meant, is named only where the owner named one for this research, and none
   otherwise, so the role's own road carries it. What the research brings back comes to that room as an
   instruction once the run ends, and never before: a reviewed document page, its narration spoken at the
   page's head, its share link, and the answer in a line or two before the link. A research asked by any other
   way — a role, a queue job, a subagent, a plain session of searching — files, speaks and links nothing, so
-  this entry is the way a research runs.
+  a question that needs digging into goes through this entry.
 - **`research/ask` says why and from what:** `because` is the ask's words, and `follows` the item or
   `document` the document an ask made from an earlier research follows from (「queue」).
 - **`research/rulebook` answers one rulebook whole,** the skill of that name read from

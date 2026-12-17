@@ -34,11 +34,13 @@ Queue a thing for the daemon; its report comes back to the room as an instructio
 
 ## research/run
 
-Send a web research out. It answers at once with the run's id; the work goes on behind the call. What comes
-back to the room when the run ends is a reviewed document page, its spoken briefing at the page's head and its
-share link, with the answer in a line or two before the link. A research asked any other way — a role, a queue
-job, a subagent or a plain session of searching — brings none of those back, so this entry is the only way a
-research runs. A question after one value or one fact is not a research: answer it with your own web search.
+Send a web research out, only for a question that needs digging into: several sources to check or compare, or
+an answer worth a document. A simple question — one value, one fact, anything a search or two settles — is not a
+research: answer it with your own web search. The call answers at once with the run's id; the work goes on
+behind it. What comes back to the room when the run ends is a reviewed document page, its spoken briefing at the
+page's head and its share link, with the answer in a line or two before the link. A research asked any other
+way — a role, a queue job, a subagent or a plain session of searching — brings none of those back, so a question
+that needs digging into goes through this entry alone.
 
     bmo use research/run --json '{"query": "<the question, whole>", "language": "ko", "roomId": <this room id>, "asker": "<their name>"}'
 
