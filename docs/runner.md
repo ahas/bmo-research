@@ -158,7 +158,7 @@ link, because those are what the runner, and nothing else, gives a run.
    every fixed build appeared before the floor: the run closes `skipped` at once, files no document and tells
    no one, and the queue keeps one line naming the floor. Any other answer, a turn that wrote nothing, or a
    shape that is not an advisory goes on to the first turn.
-   The request is then asked as one turn of the session (`POST /sessions/{id}/turns`) carrying the
+   The request is then asked as one turn of the session (`POST /sessions/{id}/messages`) carrying the
    turn's own parts — a fresh resume, the name `research-<run>`, the title, the room or 0, no words heard and
    no variables — its road, effort and folder the session's, waited on until it ends (「A turn's send」); what
    it wrote is its whole text (「What a turn wrote」). A run that continues from an earlier run's result asks no
@@ -356,13 +356,14 @@ link, because those are what the runner, and nothing else, gives a run.
 
 ## What a turn wrote
 
-- **A turn's text is the whole of what it wrote.** Agency answers a turn with its `answer` and its `text`,
-  every text block the turn wrote, in order; the `answer` may be the last block alone, so a result written in
-  more than one block is never read from it. Where the blocks hold more than the `answer`, what the turn wrote
-  is the blocks joined in order, from the last block that opens a result's head — one holding an `ANSWERED:` or
-  a `TITLE:` line — to the end, or every block where none opens one; no block after the head is ever left
-  out. Where the blocks hold no more than the `answer`, the `answer` is what it wrote, and the blocks joined
-  where it names none.
+- **A turn's text is the whole of what it wrote.** Agency answers a turn with its `answer`, which may be its
+  last text block alone, so a result written in more than one block is never read from it. Every block the turn
+  wrote is read off the session once the turn has ended (`GET /sessions/{id}/output`), as one text, and used
+  only where it names the turn's own `run` and that run no longer goes; agency holds it in memory alone, so
+  where it cannot be read the `answer` is what the turn wrote. Where that text holds more than the `answer`,
+  what the turn wrote is the text from its last result head to the end — the last `ANSWERED:` or `TITLE:` line
+  and the head lines right above it — or the whole text where it holds none. Where it holds no more than the
+  `answer`, the `answer` is what it wrote, and the text where it names none.
 
 ## Branches
 

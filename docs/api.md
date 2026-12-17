@@ -1056,12 +1056,14 @@ token stands below: a record is issued, read and taken back under the key, else 
   seats walked, a branch while its run runs, a page's check until its page's next retry wait (`docs/runner.md`,
   「One run, step by step」, 「Branches」, 「The page check」); 422 `unknown-agent`, `agent-off` or
   `contradicts-seat`, or 503 `line-not-carried`, where it is refused for another reason, which ends the run or
-  the branch as a refusal and leaves a page's check pending. `POST /sessions/{id}/turns` with `prompt` and the
-  turn's own parts (`resume`, `name`, `title`, `chat`, `hearsWords`, `variables`) and `key`, the turn's own,
-  under which a send agency did not answer goes again and attaches to the turn standing under it, its road, effort and folder
-  the session's, answered once the turn ends with its `answer`, or 409 `session-busy` while an earlier turn of
-  the session still runs: `GET /sessions/{id}` is then read every two seconds until its `run` is null, and the
-  turn sent again (`docs/runner.md`, 「A turn's send」). `DELETE /sessions/{id}`, the session ended, answered
+  the branch as a refusal and leaves a page's check pending. `POST /sessions/{id}/messages` with `prompt` and
+  the turn's own parts (`resume`, `name`, `title`, `chat`, `hearsWords`, `variables`) and `key`, the turn's
+  own, under which a send agency did not answer goes again and attaches to the turn standing under it, its
+  road, effort and folder the session's, answered once the turn ends with its `run` and `answer`, or 409
+  `session-busy` while an earlier turn of the session still runs: `GET /sessions/{id}` is then read every two
+  seconds until its `run` is null, and the turn sent again (`docs/runner.md`, 「A turn's send」).
+  `GET /sessions/{id}/output`, every text block the ended turn wrote, as `text` under its `run`
+  (`docs/runner.md`, 「What a turn wrote」). `DELETE /sessions/{id}`, the session ended, answered
   409 while its turn runs. `GET /launch-room`, whether a launch may start now on the machine agency runs jobs
   on, and every reason it is held — its memory, its load or its disk, the jobs at work, the launcher's own
   notice: the deep dive's pull reads it before it takes a try, and takes none while it is held

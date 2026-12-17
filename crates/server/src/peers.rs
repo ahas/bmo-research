@@ -1171,11 +1171,11 @@ impl Peers {
   }
 
   /// One turn into a session, answered once it ends however long that takes: the turn's end as agency
-  /// answers it. A send answered busy waits for the end of the turn the session is in, then is sent again
-  /// (`docs/runner.md`, 「A turn's send」); a send agency did not answer goes again under the same key, which
-  /// attaches to the turn already standing under it.
+  /// answers it, with every text block the turn wrote as `text`. A send answered busy waits for the end of
+  /// the turn the session is in, then is sent again (`docs/runner.md`, 「A turn's send」); a send agency did
+  /// not answer goes again under the same key, which attaches to the turn already standing under it.
   pub async fn send_turn(&self, session: &str, body: &Value) -> Result<Value, Fault> {
-    let path = format!("/sessions/{}/turns", segment(session));
+    let path = format!("/sessions/{}/messages", segment(session));
     let what = format!("POST {path}");
     let mut body = body.clone();
     body["key"] = json!(format!("research:{}", TURN_KEYS.fetch_add(1, Ordering::Relaxed)));
@@ -1187,13 +1187,36 @@ impl Peers {
         })
         .await?;
       if answered.status != 409 {
-        return judged(&agency, answered, &what, true);
+        let mut end = judged(&agency, answered, &what, true)?;
+        if let Some(text) = self.output_of(session, &end["run"]).await {
+          end["text"] = json!(text);
+        }
+        return Ok(end);
       }
       if code_of(&answered.body).as_deref() != Some(SESSION_BUSY) {
         return Err(Fault::kept(format!("{} {what} answered 409: {}", agency.name, answered.body)));
       }
       self.turn_over(session).await?;
     }
+  }
+
+  /// What the ended run `run` wrote, as the session's output reads it; none where the read fails or names
+  /// another run, agency holding an output in its memory alone.
+  async fn output_of(&self, session: &str, run: &Value) -> Option<String> {
+    let path = format!("/sessions/{}/output", segment(session));
+    let what = format!("GET {path}");
+    let read = self
+      .agency_call(&what, true, |peers, agency| peers.request(agency, reqwest::Method::GET, &path))
+      .await;
+    let why = match read {
+      Ok(output) if output["run"] == *run && output["running"] == false => {
+        return output["text"].as_str().map(str::to_owned);
+      }
+      Ok(_) => format!("agency {what} holds another run's output"),
+      Err(fault) => fault.why,
+    };
+    eprintln!("bmo-research: the turn's answer alone is read: {why}");
+    None
   }
 
   /// The turn a session is in waited on until the session's state names no run.

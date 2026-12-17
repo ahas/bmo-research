@@ -782,29 +782,39 @@ pub fn turn_body(prompt: &str, turn: &Turn<'_>) -> Value {
 // The ending of a turn agency stopped because the demand it stood on lost its card.
 const CARD_TAKEN: &str = "card-taken";
 
-// The lines a block opens a result's head with.
+// The lines a result's head opens with.
 const HEAD_LINES: [&str; 2] = ["ANSWERED:", "TITLE:"];
 
-/// What a turn wrote, whole (`docs/runner.md`, 「What a turn wrote」): where its text blocks hold more than its
-/// answer, which may be its last block alone, the blocks joined in order from the last one opening a result's
-/// head, or every block where none opens one; its answer otherwise, and its blocks where it names no answer.
+/// What a turn wrote, whole (`docs/runner.md`, 「What a turn wrote」): where its text holds more than its
+/// answer, which may be its last block alone, the text from the last result head it opens, or all of it where
+/// it opens none; its answer otherwise, and its text where it names no answer.
 pub fn written(turn: &Value) -> String {
-  let blocks: Vec<&str> = turn["text"]
-    .as_array()
-    .map(|blocks| blocks.iter().filter_map(Value::as_str).filter(|b| !b.trim().is_empty()).collect())
-    .unwrap_or_default();
-  let opens_head = |block: &&str| {
-    block
-      .lines()
-      .any(|line| HEAD_LINES.iter().any(|head| line.trim_start().starts_with(head)))
-  };
-  let from = blocks.iter().rposition(opens_head).unwrap_or(0);
-  let joined = blocks[from..].join("\n");
+  let text = turn["text"].as_str().unwrap_or_default();
+  let from_head = &text[head_start(text)..];
   match turn["answer"].as_str().filter(|answer| !answer.trim().is_empty()) {
-    Some(answer) if joined.trim().len() > answer.trim().len() && joined.contains(answer.trim()) => joined,
+    Some(answer) if from_head.trim().len() > answer.trim().len() && from_head.contains(answer.trim()) => {
+      from_head.to_owned()
+    }
     Some(answer) => answer.to_owned(),
-    None => joined,
+    None => from_head.to_owned(),
   }
+}
+
+// Where the last result head of a text begins: its last head line, or the first of the head lines standing
+// right above that one, blank lines apart at most; the start where the text holds none.
+fn head_start(text: &str) -> usize {
+  let mut start = None;
+  let mut offset = text.len();
+  for line in text.split_inclusive('\n').rev() {
+    offset -= line.len();
+    let line = line.trim_start();
+    if HEAD_LINES.iter().any(|head| line.starts_with(head)) {
+      start = Some(offset);
+    } else if start.is_some() && !line.is_empty() {
+      break;
+    }
+  }
+  start.unwrap_or(0)
 }
 
 // The run.

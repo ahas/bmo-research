@@ -201,7 +201,7 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
     assert!(turn.get(part).is_none(), "a turn's road is its session's, so it names no {part}");
   }
   let task_turns: Vec<_> = ground
-    .asked_path("agency", "POST", "/sessions/voyager@run:1/turns")
+    .asked_path("agency", "POST", "/sessions/voyager@run:1/messages")
     .into_iter()
     .filter(|a| a.body["name"] == "research-1")
     .collect();
@@ -636,8 +636,12 @@ async fn a_turn_sent_into_a_session_still_in_a_turn_waits_for_its_end_and_is_sen
     "answered busy, then sent again once free"
   );
   assert_eq!(ground.turns_named("research-1").len(), 1, "the task turn goes out once");
-  let reads: Vec<String> =
-    ground.asked_path("agency", "GET", "/sessions/").into_iter().map(|a| a.path).collect();
+  let reads: Vec<String> = ground
+    .asked_path("agency", "GET", "/sessions/")
+    .into_iter()
+    .map(|a| a.path)
+    .filter(|path| !path.ends_with("/output"))
+    .collect();
   assert_eq!(
     reads,
     ["/sessions/voyager@run:1", "/sessions/voyager@run:1"],
@@ -893,23 +897,85 @@ fn an_entry_that_states_why_it_carries_no_picture_is_drawn_saying_so() {
 }
 
 #[test]
-fn a_turn_s_text_is_every_block_from_the_head_its_answer_where_the_blocks_hold_no_more() {
+fn a_turn_s_text_is_read_from_its_last_head_its_answer_where_the_text_holds_no_more() {
   let head = "ANSWERED: yes :: it\nTITLE: A thing\n\nVERDICT:\nIt works.\n\nSECTION: Plan\nStage 1.";
   let tail = "SECTION: Plan (continued)\nStage 2.";
-  let turn = json!({"answer": tail, "text": ["I will read the card first.", head, tail]});
-  assert_eq!(written(&turn), format!("{head}\n{tail}"), "the head on, the chatter before it left out");
-  let turn = json!({"answer": tail, "text": ["The notes so far.", tail]});
+  let turn = json!({"answer": tail, "text": format!("I will read the card first.\n\n{head}\n\n{tail}")});
   assert_eq!(
     written(&turn),
-    format!("The notes so far.\n{tail}"),
-    "every block where none opens a head"
+    format!("{head}\n\n{tail}"),
+    "the head on, the chatter before it left out"
   );
-  let turn = json!({"answer": head, "text": [head]});
+  let drafted = format!("TITLE: A draft\n\nIt reads.\n\n{head}\n\n{tail}");
+  let turn = json!({"answer": tail, "text": drafted});
+  assert_eq!(written(&turn), format!("{head}\n\n{tail}"), "the last head, whole");
+  let parted = "ANSWERED: yes :: it\n\nTITLE: A thing\nVERDICT:\nIt works.";
+  let turn = json!({"answer": "It works.", "text": format!("Now the result.\n\n{parted}")});
+  assert_eq!(written(&turn), parted);
+  let turn = json!({"answer": tail, "text": format!("The notes so far.\n\n{tail}")});
+  assert_eq!(written(&turn), format!("The notes so far.\n\n{tail}"), "the whole where no head opens");
+  let turn = json!({"answer": head, "text": head});
   assert_eq!(written(&turn), head);
-  let turn = json!({"answer": "", "text": [head, tail]});
-  assert_eq!(written(&turn), format!("{head}\n{tail}"));
-  let turn = json!({"answer": "The answer.", "text": []});
+  let turn = json!({"answer": "", "text": format!("{head}\n\n{tail}")});
+  assert_eq!(written(&turn), format!("{head}\n\n{tail}"));
+  let turn = json!({"answer": "The answer."});
   assert_eq!(written(&turn), "The answer.");
+}
+
+const CHATTER: &str = "I will read the card first.";
+const HEAD_BLOCK: &str = "ANSWERED: yes :: the run\nTITLE: Research 1\nTOPIC: What run 1 found\n\nVERDICT:\nThe starter \
+                          is worn.\n\nSECTION: Answer\nNODE: answer\nWorn.\nPICTURES: none :: nothing to \
+                          show\n\nSECTION: Basis\nNODE: basis\nThe maker says so.\nPICTURES: none :: nothing \
+                          to show";
+const LAST_BLOCK: &str = "UNCONFIRMED:\n1. The bulb.\nSOURCE [1]: https://example.org/starter :: the cause";
+
+#[tokio::test]
+async fn a_room_s_first_answer_in_several_blocks_is_kept_from_its_head_to_its_end() {
+  let (ground, _base, client) = served().await;
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.preset = Some("simple".into());
+    world
+      .blocks
+      .insert("research-1".into(), [CHATTER, HEAD_BLOCK, LAST_BLOCK].map(str::to_owned).to_vec());
+    // The turns after the first answer write nothing, so what the run keeps is that answer's.
+    world.failing.insert(1);
+  }
+  let asked = client
+    .ask_research(&ResearchRunAsk {
+      key: "search".into(),
+      query: "Why does the lamp flicker?".into(),
+      room_id: Some(5),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+  let run = closed(&ground, asked.run_id).await;
+  assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
+  for name in ["research-1-preset", "research-1"] {
+    let sent = ground.turns_named(name);
+    assert_eq!(sent.len(), 1, "{name} goes to the session's messages");
+  }
+  let written = ground.app.store.research_run(asked.run_id).unwrap().written.unwrap();
+  assert!(written.starts_with(HEAD_BLOCK), "from the head, the chatter left out: {written}");
+  assert!(written.contains(LAST_BLOCK), "to the last block: {written}");
+}
+
+#[tokio::test]
+async fn a_turn_whose_output_names_another_run_is_read_from_its_answer_alone() {
+  let ground = support::ground(|_| {}).await;
+  ground
+    .world
+    .lock()
+    .unwrap()
+    .blocks
+    .insert("research-1".into(), [HEAD_BLOCK, LAST_BLOCK].map(str::to_owned).to_vec());
+  let body = json!({"prompt": "Look.", "name": "research-1"});
+  let end = ground.app.peers.send_turn("voyager@run:1", &body).await.unwrap();
+  assert_eq!(written(&end), format!("{HEAD_BLOCK}\n\n{LAST_BLOCK}"));
+  ground.world.lock().unwrap().output_of_another_run = true;
+  let end = ground.app.peers.send_turn("voyager@run:1", &body).await.unwrap();
+  assert_eq!(written(&end), LAST_BLOCK);
 }
 
 /// A room's result whose script for the ear is `script`, written in the question's language.
@@ -2499,7 +2565,7 @@ async fn agency_restarting_between_turns_sends_the_turn_again_on_a_new_session()
     .filter(|a| a.body["name"] == "research-1-final")
     .map(|a| a.path)
     .collect::<Vec<_>>();
-  assert_eq!(finals, ["/sessions/voyager@run:3/turns", "/sessions/voyager@run:4/turns"]);
+  assert_eq!(finals, ["/sessions/voyager@run:3/messages", "/sessions/voyager@run:4/messages"]);
   assert!(ground.app.store.holds(1).unwrap().is_empty(), "no session is left standing");
 }
 

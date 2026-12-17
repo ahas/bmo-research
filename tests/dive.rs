@@ -553,7 +553,7 @@ async fn a_result_with_no_narration_asks_its_session_for_one_before_it_is_filed(
   let turns = ground.asked("agency");
   let asked: Vec<&Value> = turns
     .iter()
-    .filter(|a| a.path.ends_with("/turns") && a.body["name"] == "research-1-narration")
+    .filter(|a| a.path.ends_with("/messages") && a.body["name"] == "research-1-narration")
     .map(|a| &a.body)
     .collect();
   assert_eq!(asked.len(), 1, "the narration is asked once");
@@ -563,7 +563,7 @@ async fn a_result_with_no_narration_asks_its_session_for_one_before_it_is_filed(
   let last = turns
     .iter()
     .rposition(|a| {
-      a.path.ends_with("/turns")
+      a.path.ends_with("/messages")
         && !a.body["name"].as_str().is_some_and(|name| name.starts_with("research-1-check"))
     })
     .unwrap();
@@ -2614,7 +2614,7 @@ fn check_turns(ground: &Ground, run: i64) -> Vec<Value> {
     .into_iter()
     .filter(|a| {
       a.method == "POST"
-        && a.path.ends_with("/turns")
+        && a.path.ends_with("/messages")
         && a.body["name"].as_str().is_some_and(|name| name.starts_with(&stem))
     })
     .map(|a| a.body)

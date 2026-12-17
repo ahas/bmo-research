@@ -236,6 +236,14 @@ pub struct World {
   /// Whether a research turn writes its result as two text blocks, cut before its last section, its answer
   /// holding the second alone.
   pub two_blocks: bool,
+  /// The text blocks the turn of each name writes, its answer the last block alone.
+  pub blocks: BTreeMap<String, Vec<String>>,
+  /// Each session's output as its last turn left it.
+  pub outputs: BTreeMap<String, Value>,
+  /// The runs the turns carried were given, counted.
+  pub runs_carried: i64,
+  /// While set, a session's output names another run than the turn that ended.
+  pub output_of_another_run: bool,
   /// The translations out at once now, and the most that ever were.
   pub translating: u32,
   pub translating_most: u32,
@@ -1116,6 +1124,7 @@ async fn research_turn(w: &Shared, name: &str) -> Response {
 async fn agency_turn(State(w): State<Shared>, method: Method, uri: Uri, body: Bytes) -> Response {
   keep(&w, "agency", &method, &uri, &body);
   let asked: Value = serde_json::from_slice(&body).unwrap_or_default();
+  let session = uri.path().trim_start_matches("/sessions/").trim_end_matches("/messages").to_string();
   {
     let mut world = w.lock().unwrap();
     if world.busy_turns > 0 {
@@ -1128,15 +1137,14 @@ async fn agency_turn(State(w): State<Shared>, method: Method, uri: Uri, body: By
     }
     if world.taken_turns > 0 {
       world.taken_turns -= 1;
-      return axum::Json(json!({
+      let taken = json!({
         "outcome": "stopped", "ending": "card-taken", "answer": "an unfinished sentence",
         "reason": "the card was taken by a demand of a better rank",
-      }))
-      .into_response();
+      });
+      return send_end(&mut world, &session, taken);
     }
   }
   let name = asked["name"].as_str().unwrap_or_default().to_string();
-  let session = uri.path().trim_start_matches("/sessions/").trim_end_matches("/turns").to_string();
   {
     let mut world = w.lock().unwrap();
     if world.agency_restarts_before.as_deref() == Some(name.as_str()) {
@@ -1151,13 +1159,51 @@ async fn agency_turn(State(w): State<Shared>, method: Method, uri: Uri, body: By
         .into_response();
     }
   }
-  let answer = research_turn(&w, &name).await;
+  let blocks = w.lock().unwrap().blocks.get(&name).cloned();
+  let answer = match blocks {
+    Some(blocks) => {
+      axum::Json(json!({"outcome": "answered", "answer": blocks.last(), "text": blocks})).into_response()
+    }
+    None => research_turn(&w, &name).await,
+  };
+  let status = answer.status();
+  let told = axum::body::to_bytes(answer.into_body(), usize::MAX).await.unwrap();
+  let told: Value = serde_json::from_slice(&told).unwrap();
   let mut world = w.lock().unwrap();
   if world.agency_restarts_after.as_deref() == Some(name.as_str()) {
     world.agency_restarts_after = None;
     world.restarted();
   }
-  answer
+  if !status.is_success() {
+    return (status, axum::Json(told)).into_response();
+  }
+  send_end(&mut world, &session, told)
+}
+
+/// A turn's end as agency answers a send, its blocks left standing as the session's output.
+fn send_end(world: &mut World, session: &str, mut end: Value) -> Response {
+  world.runs_carried += 1;
+  let run = format!("run-{}", world.runs_carried);
+  let blocks = end.as_object_mut().unwrap().remove("text").unwrap_or_else(|| json!([end["answer"]]));
+  let text: Vec<&str> = blocks.as_array().unwrap().iter().filter_map(Value::as_str).collect();
+  world
+    .outputs
+    .insert(session.to_string(), json!({"run": run, "running": false, "text": text.join("\n\n")}));
+  end["run"] = json!(run);
+  (StatusCode::CREATED, axum::Json(end)).into_response()
+}
+
+async fn agency_session_output(State(w): State<Shared>, method: Method, uri: Uri, body: Bytes) -> Response {
+  keep(&w, "agency", &method, &uri, &body);
+  let session = uri.path().trim_start_matches("/sessions/").trim_end_matches("/output");
+  let world = w.lock().unwrap();
+  let Some(mut output) = world.outputs.get(session).cloned() else {
+    return (StatusCode::NOT_FOUND, axum::Json(json!({"code": "unknown-session"}))).into_response();
+  };
+  if world.output_of_another_run {
+    output["run"] = json!("run-of-another-send");
+  }
+  axum::Json(output).into_response()
 }
 
 async fn agency_translation(State(w): State<Shared>, method: Method, uri: Uri, body: Bytes) -> Response {
@@ -1287,7 +1333,8 @@ pub fn agency(world: Shared) -> Router {
     .route("/launch-room", get(agency_launch_room))
     .route("/repositories/{name}", get(agency_repository))
     .route("/translation-runs", post(agency_translation))
-    .route("/sessions/{session}/turns", post(agency_turn))
+    .route("/sessions/{session}/messages", post(agency_turn))
+    .route("/sessions/{session}/output", get(agency_session_output))
     .layer(axum::middleware::from_fn_with_state(world.clone(), agency_gate))
     .with_state(world)
 }
@@ -2112,7 +2159,7 @@ impl Ground {
     self
       .asked("agency")
       .into_iter()
-      .filter(|a| a.method == "POST" && a.path.ends_with("/turns") && a.body["name"] == name)
+      .filter(|a| a.method == "POST" && a.path.ends_with("/messages") && a.body["name"] == name)
       .map(|a| a.body)
       .collect()
   }

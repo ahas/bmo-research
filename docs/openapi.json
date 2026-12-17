@@ -4705,7 +4705,11 @@
       "unit": "agency"
     },
     {
-      "route": "POST /sessions/{sessionId}/turns",
+      "route": "POST /sessions/{sessionId}/messages",
+      "unit": "agency"
+    },
+    {
+      "route": "GET /sessions/{sessionId}/output",
       "unit": "agency"
     },
     {
