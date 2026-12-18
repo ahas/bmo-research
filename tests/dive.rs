@@ -1743,7 +1743,7 @@ async fn a_korean_side_failing_past_the_retries_is_still_asked_on_every_retry_wa
     (ItemState::Reported, vec!["ko".to_string(), "en".to_string()])
   );
   assert_eq!(ground.rewrites(70).last().unwrap()["labels"]["languages"], "ko,en");
-  assert_eq!(orders(&ground).len(), 1);
+  assert_eq!(orders(&ground).len(), 2, "the report, and the notice that the narration kept failing");
 }
 
 /// A road that cannot be read is no fault of the item's: agency not being reached for it hands the try back
