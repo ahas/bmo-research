@@ -206,8 +206,10 @@ pub struct World {
   pub cut_over: Option<usize>,
   /// While set, a text of more than two paragraphs is answered with its first two joined into one.
   pub merging: bool,
-  /// The script a deep dive's narration turn writes; none writes nothing.
+  /// The script a narration turn writes; a short one where none is set.
   pub narration: Option<String>,
+  /// How many narration turns write nothing before the script comes.
+  pub narration_blank: usize,
   /// What each research run's turns write as it stands, in place of its filed result.
   pub raw: BTreeMap<i64, String>,
   /// What an advisory run's scope turn writes; `IN SCOPE` where it is not set.
@@ -1070,8 +1072,13 @@ async fn research_turn(w: &Shared, name: &str) -> Response {
     let answer = world.preset.clone().unwrap_or_else(|| "default".into());
     return axum::Json(json!({"outcome": "answered", "answer": answer})).into_response();
   }
-  if name.ends_with("-narration") {
-    let script = world.narration.clone().unwrap_or_default();
+  if name.contains("-narration") {
+    let script = if world.narration_blank > 0 {
+      world.narration_blank -= 1;
+      String::new()
+    } else {
+      world.narration.clone().unwrap_or_else(|| "The answer is short and plain.".to_owned())
+    };
     return axum::Json(json!({"outcome": "answered", "answer": script})).into_response();
   }
   if check {

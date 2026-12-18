@@ -2750,28 +2750,62 @@ pub fn check_prompt(page: &str) -> String {
   format!("{}\n\n{page}", words::runner().check.question)
 }
 
-/// One check of a run's finished page (`docs/runner.md`, 「The page check」): a session of the run's role on the
-/// run's road, started as the seat that road gives and held under the run, one turn asked with `prompt` and
-/// waited on until it ends, the session then ended. Where no road of the role can carry the check now it is not
-/// asked and stays pending, for the page's next retry wait. Answers what the turn wrote, or why it wrote nothing.
+/// One check of a run's finished page (`docs/runner.md`, 「The page check」): asked apart with `prompt` under
+/// the check's instructions, each ask under a count of its own: a check asked again never runs under a name an
+/// earlier ask's stop still stands over.
 pub async fn check(app: &App, run: i64, prompt: &str) -> Result<String, String> {
-  let row = app.store.research_run(run).map_err(|why| why.to_string())?;
-  let line = LINE;
-  let role = app.settings.runner.role();
   let system = check_instructions()?;
-  // A stop stands over a turn's name until it is taken back, so each ask of a page's check is named under a
-  // count of its own: a check asked again never runs under a name an earlier ask's stop still stands over.
   let ask = app
     .store
     .count_check_ask(run)
     .map_err(|why| format!("the page check's ask was not counted: {why}"))?;
+  ask_apart(app, run, &system, ("page check", &format!("research-{run}-check-{ask}")), prompt).await
+}
+
+/// A run's missing narration asked apart (`docs/runner.md`, 「The narration」): a session under the narration's
+/// rulebook section is asked the narration alone, on try `tries` of the narration, and its script set after the
+/// result's `LISTEN:` and kept as what the run wrote. Answers the result with its script, or why none came.
+pub async fn narrate_apart(app: &App, run: i64, tries: i64) -> Result<String, String> {
+  let row = app.store.research_run(run).map_err(|why| why.to_string())?;
+  let Some(written) = row.written.clone().filter(|text| !text.trim().is_empty()) else {
+    return Err("the run's result is not kept".to_owned());
+  };
+  let ask = &words::runner().narration;
+  let rule = rulebook_sections(&ask.rulebook, std::slice::from_ref(&ask.section))?;
+  let system = format!("{rule}\n\n{}", guard());
+  let prompt = narration_prompt(&row.query, &written)?;
+  let name = format!("research-{run}-narration-{tries}");
+  let text = ask_apart(app, run, &system, ("narration", &name), &prompt).await?;
+  let script = narration_script(&text);
+  if script.is_empty() {
+    return Err(format!("the turn {name} wrote no script"));
+  }
+  let whole = format!("{}\n\nLISTEN:\n{script}\n", written.trim_end());
+  app.store.keep_research_written(run, &whole)?;
+  Ok(whole)
+}
+
+/// One turn asked in a session of its own: a session of the run's role on the run's road, started as the seat
+/// that road gives and held under the run, the turn `name` asked with `prompt` and waited on until it ends, the
+/// session then ended. Where no road of the role can carry it now it is not asked. Answers what the turn
+/// wrote, or why it wrote nothing; `what` names the ask in the reasons.
+async fn ask_apart(
+  app: &App,
+  run: i64,
+  system: &str,
+  (what, name): (&str, &str),
+  prompt: &str,
+) -> Result<String, String> {
+  let row = app.store.research_run(run).map_err(|why| why.to_string())?;
+  let line = LINE;
+  let role = app.settings.runner.role();
   let named = (!row.provider.is_empty() && !row.model.is_empty())
     .then_some((row.provider.as_str(), row.model.as_str()));
   let held = app
     .peers
     .role(role, row.asked_by.as_deref())
     .await
-    .map_err(|fault| format!("agency's role {role} was not read for the page check: {fault}"))?;
+    .map_err(|fault| format!("agency's role {role} was not read for the {what}: {fault}"))?;
   let mut session: Option<String> = None;
   let answered = async {
     for seat in seats(&held, named) {
@@ -2779,7 +2813,7 @@ pub async fn check(app: &App, run: i64, prompt: &str) -> Result<String, String> 
         line,
         role,
         seat: &seat,
-        system: &system,
+        system,
         record: &row.record,
         capabilities: &[],
         demand: None,
@@ -2789,26 +2823,25 @@ pub async fn check(app: &App, run: i64, prompt: &str) -> Result<String, String> 
           session = Some(started);
           break;
         }
-        // The road cannot carry the check now: the next seat of it is asked in its place.
+        // The road cannot carry the ask now: the next seat of it is asked in its place.
         Err(fault) if fault.closed => continue,
-        Err(fault) => return Err(format!("agency started no session for the page check: {fault}")),
+        Err(fault) => return Err(format!("agency started no session for the {what}: {fault}")),
       }
     }
     let started = session
       .clone()
-      .ok_or_else(|| "no road of the role can carry the page check now".to_string())?;
-    let name = format!("research-{run}-check-{ask}");
-    let title = format!("{line} research {run} page check");
+      .ok_or_else(|| format!("no road of the role can carry the {what} now"))?;
+    let title = format!("{line} research {run} {what}");
     let body = turn_body(
       prompt,
       &Turn {
-        name: &name,
+        name,
         title: &title,
         chat: 0,
       },
     );
     let turned = sent_turn(app, run, &started, &body).await;
-    let _ = app.store.keep_research_turn(run, &name, None);
+    let _ = app.store.keep_research_turn(run, name, None);
     let turned = turned.map_err(|fault| format!("the turn {name} did not come back: {fault}"))?;
     let text = written(&turned);
     if text.trim().is_empty() {

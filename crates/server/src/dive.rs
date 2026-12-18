@@ -1631,11 +1631,36 @@ async fn finish(
     &format!("item {}'s English script was not read", lead.id),
     english_script(app, document_id, source),
   )?;
-  let lacking = LANGUAGES
-    .into_iter()
-    .any(|code| script.is_some() && !state.narrations.iter().any(|had| had == code));
+  let lacking = LANGUAGES.into_iter().any(|code| !state.narrations.iter().any(|had| had == code));
   let next = now_ms() + app.settings.retry_minutes * 60_000;
   let claimed = app.store.claim_page(document_id, next, ask_korean, lacking).map_err(unread).ok()?;
+  // A result with no script is asked for it apart, and the page goes on from the result that holds it.
+  let mut script = script;
+  let mut source = source;
+  let refreshed;
+  let mut missing = None;
+  if script.is_none() && lacking {
+    let asked = match runner::narrate_apart(app, run, claimed.narration_tries).await {
+      Ok(_) => self::source(app, run),
+      Err(why) => Err(why),
+    };
+    match asked {
+      Ok(drawn) => {
+        refreshed = drawn;
+        source = &refreshed;
+        script = crate::unread(
+          &format!("item {}'s English script was not read", lead.id),
+          english_script(app, document_id, source),
+        )?;
+        let _ = app.store.log_research(run, "narration", "The narration was asked apart and came back.");
+      }
+      Err(why) => {
+        eprintln!("bmo-research: item {}'s narration was not asked: {why}", lead.id);
+        let _ = app.store.log_research(run, "narration", &format!("The narration did not come: {why}"));
+        missing = Some(why);
+      }
+    }
+  }
   let mut fresh = false;
   if ask_korean {
     let english = English {
@@ -1660,7 +1685,8 @@ async fn finish(
   let mut sounds: Vec<String> = state.narrations.clone();
   let (mut heard, mut unheard) =
     make_sounds(app, owner, page, (script.as_deref(), check.as_ref()), &LANGUAGES, &mut sounds).await;
-  let whole = script.is_none() || LANGUAGES.iter().all(|code| sounds.iter().any(|had| had == code));
+  unheard = unheard.or(missing);
+  let whole = LANGUAGES.iter().all(|code| sounds.iter().any(|had| had == code));
   if checking
     && check.is_none()
     && whole
@@ -1732,10 +1758,8 @@ async fn finish(
   if rendering.is_none() {
     pending.push(KOREAN.to_string());
   }
-  if script.is_some() {
-    for code in LANGUAGES.into_iter().filter(|code| !sounds.iter().any(|had| had == code)) {
-      pending.push(format!("narration-{code}"));
-    }
+  for code in LANGUAGES.into_iter().filter(|code| !sounds.iter().any(|had| had == code)) {
+    pending.push(format!("narration-{code}"));
   }
   match check.as_ref() {
     None if checking => pending.push(CHECK.to_string()),
