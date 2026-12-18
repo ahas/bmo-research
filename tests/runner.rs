@@ -1183,7 +1183,15 @@ async fn a_room_s_document_whose_sound_fails_is_told_at_once_and_its_narration_a
   assert_eq!(told.len(), 1, "the room is told at the sound's first failure");
   assert!(told[0].body["said"]["order"].as_str().unwrap().contains("https://share.example/d901"));
   assert_eq!(ground.world.lock().unwrap().kept_labels[&901]["pending"], "narration-ko");
-  assert!(ground.world.lock().unwrap().attachments.iter().all(|one| !one.name.starts_with("picture")));
+  assert!(
+    ground
+      .world
+      .lock()
+      .unwrap()
+      .attachments
+      .iter()
+      .all(|one| !one.name.starts_with("picture"))
+  );
   assert!(
     ground.app.store.run_pages_due(now_ms()).unwrap().is_empty(),
     "asked again on its retry wait"
@@ -1245,7 +1253,9 @@ async fn a_room_s_result_whose_narration_came_back_empty_is_asked_for_it_again_a
   let (ground, _base, client) = served().await;
   {
     let mut world = ground.world.lock().unwrap();
-    world.raw.insert(1, mapped_result(&USUAL, &[]).replace("TITLE: Thing-7B", "TITLE: Research 1"));
+    world
+      .raw
+      .insert(1, mapped_result(&USUAL, &[]).replace("TITLE: Thing-7B", "TITLE: Research 1"));
     world.narration_blank = 1;
   }
   client
@@ -1853,7 +1863,15 @@ async fn a_picture_with_no_source_entry_is_left_out_and_nothing_is_fetched() {
   let filed = ground.run_documents();
   let body = filed[0]["body"].as_str().unwrap();
   assert!(!body.contains("picture-01"), "the picture is left out: {body}");
-  assert!(ground.world.lock().unwrap().attachments.iter().all(|one| !one.name.starts_with("picture")));
+  assert!(
+    ground
+      .world
+      .lock()
+      .unwrap()
+      .attachments
+      .iter()
+      .all(|one| !one.name.starts_with("picture"))
+  );
   let calls = ground.asked_path("tool-host", "POST", "/tool-calls");
   assert!(
     calls.iter().all(|ask| ask.body["name"] != "fetch_raster"),
@@ -2956,7 +2974,7 @@ fn the_review_is_told_a_candidate_shown_in_no_picture_is_a_fault_and_a_stated_ab
     ask.question
   );
   assert!(
-    ask.rewrite.contains("in its own pictures or say in its part that none was to be found"),
+    ask.rewrite.contains("in its own pictures or write inside it a PICTURES: none line"),
     "and the rewrite is given the way to settle it: {}",
     ask.rewrite
   );
@@ -3332,4 +3350,20 @@ async fn the_retired_browse_key_is_refused_and_answers_what_the_keys_are() {
   assert!(said["error"].as_str().unwrap().contains("search"), "{}", said["error"]);
   assert!(!said["error"].as_str().unwrap().contains("browse:"), "{}", said["error"]);
   assert!(ground.asked_path("agency", "POST", "/slot-requests").is_empty(), "nothing is asked");
+}
+
+#[test]
+fn the_task_and_the_fill_mark_an_unfound_node_as_the_document_reads_it() {
+  let task = std::fs::read_to_string(
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("prompts/search/task.md"),
+  )
+  .unwrap();
+  let en = words::search_document("en").not_established.clone();
+  let ko = words::search_document("ko").not_established.clone();
+  assert!(task.contains(&format!("\"({en})\"")), "task.md names the English mark");
+  assert!(task.contains(&format!("\"({ko})\"")), "task.md names the Korean mark");
+  let fill = words::runner().fill.node.clone();
+  assert!(fill.contains(&format!("`({en})`")) && fill.contains(&format!("`({ko})`")), "{fill}");
+  let why = words::runner().review.node_missing_why.clone();
+  assert!(why.contains(&format!("`({en})`")), "{why}");
 }

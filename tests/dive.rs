@@ -1572,7 +1572,11 @@ async fn a_part_the_translator_finds_too_large_is_halved_and_asked_again() {
   let texts: Vec<&str> = asks.iter().map(|a| a["text"].as_str().unwrap()).collect();
   let part = format!("# Report 60\n\n{}", english_body(60, &content));
   let whole = texts.iter().position(|t| *t == sent(&part)).expect("the part was asked whole first");
-  let taken: Vec<&str> = texts[whole + 1..].iter().copied().filter(|t| t.chars().count() <= 200 && !t.contains("The answer is short and plain")).collect();
+  let taken: Vec<&str> = texts[whole + 1..]
+    .iter()
+    .copied()
+    .filter(|t| t.chars().count() <= 200 && !t.contains("The answer is short and plain"))
+    .collect();
   assert!(taken.len() >= 2, "{taken:#?}");
   assert_eq!(taken.join("\n\n"), sent(&part), "the halves are the part's pieces, in order");
   let kept = ground.app.store.rendering(60).unwrap().expect("the Korean side is kept");
@@ -1724,7 +1728,11 @@ async fn a_korean_side_failing_past_the_retries_is_still_asked_on_every_retry_wa
     settle(&ground).await;
   }
 
-  assert_eq!(translations(&ground).len(), 6, "the first try and every retry, past `retries`, each with the script");
+  assert_eq!(
+    translations(&ground).len(),
+    6,
+    "the first try and every retry, past `retries`, each with the script"
+  );
   let state = page_of(&ground, item.id);
   assert_eq!(state.translation_tries, 3);
   assert!(state.retry_at.is_some(), "it is not given up");
@@ -3036,7 +3044,8 @@ async fn a_translation_part_that_fails_is_asked_again_alone_and_the_parts_had_ar
 
   let first: Vec<String> =
     translations(&ground).iter().map(|a| a["text"].as_str().unwrap().to_string()).collect();
-  let first: Vec<String> = first.into_iter().filter(|t| !t.contains("The answer is short and plain")).collect();
+  let first: Vec<String> =
+    first.into_iter().filter(|t| !t.contains("The answer is short and plain")).collect();
   assert_eq!(first, ["It is a thing. It does more.".to_string(), sent(&parts[0]), sent(&parts[1])]);
   assert!(orders(&ground).is_empty());
 

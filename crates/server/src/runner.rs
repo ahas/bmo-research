@@ -2828,9 +2828,7 @@ async fn ask_apart(
         Err(fault) => return Err(format!("agency started no session for the {what}: {fault}")),
       }
     }
-    let started = session
-      .clone()
-      .ok_or_else(|| format!("no road of the role can carry the {what} now"))?;
+    let started = session.clone().ok_or_else(|| format!("no road of the role can carry the {what} now"))?;
     let title = format!("{line} research {run} {what}");
     let body = turn_body(
       prompt,
@@ -3230,19 +3228,19 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
       Ok::<String, String>(whole)
     };
     let made = {
-    tokio::pin!(narrate);
-    let patience = Duration::from_secs(words::runner().narration.tell_after_minutes * 60);
-    tokio::select! {
-      made = &mut narrate => made,
-      () = tokio::time::sleep(patience) => {
-        if !told_before {
-          note(app, run, "filed", "The narration has not come yet, so the room is told now without its sound.");
-          tell_linked(app, owner, row, &ask, &written, document_id).await;
-          told_early = true;
+      tokio::pin!(narrate);
+      let patience = Duration::from_secs(words::runner().narration.tell_after_minutes * 60);
+      tokio::select! {
+        made = &mut narrate => made,
+        () = tokio::time::sleep(patience) => {
+          if !told_before {
+            note(app, run, "filed", "The narration has not come yet, so the room is told now without its sound.");
+            tell_linked(app, owner, row, &ask, &written, document_id).await;
+            told_early = true;
+          }
+          narrate.await
         }
-        narrate.await
       }
-    }
     };
     match made {
       Ok(whole) => {
