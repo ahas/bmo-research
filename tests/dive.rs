@@ -324,15 +324,19 @@ async fn a_report_s_korean_side_is_drawn_into_the_same_page_with_a_switch_and_to
   let parts = cut(&text, 400);
   assert_eq!(parts.len(), 3, "the title's heading and two sections: {parts:#?}");
   let asks = translations(&ground);
-  assert_eq!(asks.len(), 4, "the description and three parts");
-  for ask in &asks {
+  assert_eq!(asks.len(), 5, "the description, three parts and the narration's script");
+  for ask in asks.iter().filter(|ask| !ask["text"].as_str().unwrap().contains("The answer is short")) {
     assert_eq!((ask["purpose"].as_str(), ask["language"].as_str()), (Some("document"), Some("Korean")));
     assert_eq!(ask["note"], note("Thing-7B").as_str());
     let terms = ask["terms"].as_array().expect("each part names its terms");
     assert_eq!(terms[0], serde_json::json!({"source": "Thing-7B"}), "the name is kept as written");
   }
   assert_eq!(asks[0]["text"], "It is a thing. It does more.");
-  let mut sent: Vec<&str> = asks[1..].iter().map(|a| a["text"].as_str().unwrap()).collect();
+  let mut sent: Vec<&str> = asks[1..]
+    .iter()
+    .map(|a| a["text"].as_str().unwrap())
+    .filter(|text| !text.contains("The answer is short"))
+    .collect();
   sent.sort();
   let mut expected: Vec<String> = parts.iter().map(|part| support::sent(part)).collect();
   expected.sort();
@@ -364,7 +368,7 @@ async fn a_report_s_korean_side_is_drawn_into_the_same_page_with_a_switch_and_to
     assert!(html.contains(part), "{part} missing from the page");
   }
   assert!(html.find("data-show=\"ko\"") < html.find("data-show=\"en\""), "Korean first");
-  assert!(!html.contains("<audio"), "the page draws no player");
+  assert!(html.contains("<audio"), "the page draws its narration's player");
   let shared = ground.asked_path("artifact", "POST", "/shares");
   assert_eq!(shared.iter().map(|a| a.body["documentId"].clone()).collect::<Vec<_>>(), [501]);
 
@@ -380,7 +384,7 @@ async fn a_report_s_korean_side_is_drawn_into_the_same_page_with_a_switch_and_to
 
   let rendered = ground.app.store.item(item.id).unwrap();
   assert_eq!(rendered.languages, ["ko", "en"]);
-  assert!(rendered.narrations.is_empty());
+  assert_eq!(rendered.narrations, ["ko", "en"]);
   assert_eq!(rendered.document_id, Some(501));
   let state = page_of(&ground, item.id);
   assert_eq!((state.translation_tries, state.retry_at), (1, None));
@@ -454,7 +458,7 @@ async fn a_report_carries_the_pictures_it_read_with_the_source_they_came_from() 
     .unwrap()
     .attachments
     .iter()
-    .filter(|one| one.document == 501)
+    .filter(|one| one.document == 501 && one.name.starts_with("picture"))
     .map(|one| (one.name.clone(), one.media_type.clone(), one.bytes.clone()))
     .collect();
   assert_eq!(attached, [("picture-01.png".to_string(), "image/png".to_string(), png.clone())]);
@@ -1568,7 +1572,7 @@ async fn a_part_the_translator_finds_too_large_is_halved_and_asked_again() {
   let texts: Vec<&str> = asks.iter().map(|a| a["text"].as_str().unwrap()).collect();
   let part = format!("# Report 60\n\n{}", english_body(60, &content));
   let whole = texts.iter().position(|t| *t == sent(&part)).expect("the part was asked whole first");
-  let taken: Vec<&str> = texts[whole + 1..].iter().copied().filter(|t| t.chars().count() <= 200).collect();
+  let taken: Vec<&str> = texts[whole + 1..].iter().copied().filter(|t| t.chars().count() <= 200 && !t.contains("The answer is short and plain")).collect();
   assert!(taken.len() >= 2, "{taken:#?}");
   assert_eq!(taken.join("\n\n"), sent(&part), "the halves are the part's pieces, in order");
   let kept = ground.app.store.rendering(60).unwrap().expect("the Korean side is kept");
@@ -1655,12 +1659,15 @@ async fn a_korean_side_no_road_carries_holds_the_report_until_a_retry_draws_it_i
   assert_eq!(
     pending.pending,
     ["korean", "check"],
-    "a result with no script waits for no narration, and its check waits for the Korean side"
+    "its narration was made, and its check waits for the Korean side"
   );
   let state = page_of(&ground, item.id);
   assert_eq!(state.translation_tries, 1);
   assert!(state.retry_at.is_some());
-  assert!(ground.rewrites(501).is_empty(), "the English page stands alone");
+  assert!(
+    ground.rewrites(501).iter().all(|page| page["labels"]["languages"] == "en"),
+    "the English page stands alone"
+  );
   let filed = logged(&ground, "filed");
   assert!(filed.iter().any(|text| text.starts_with("The Korean side is pending:")), "{filed:?}");
   assert!(filed.iter().any(|text| text.contains("lacks the Korean side")), "{filed:?}");
@@ -1670,8 +1677,8 @@ async fn a_korean_side_no_road_carries_holds_the_report_until_a_retry_draws_it_i
   assert_eq!(run_ids(&ground).len(), 1, "the run is not asked again");
   assert_eq!(ground.run_documents().len(), 1, "no second document is filed");
   let rewrites = ground.rewrites(501);
-  assert_eq!(rewrites.len(), 1, "the same document is drawn again");
-  assert_eq!(rewrites[0]["labels"]["languages"], "ko,en");
+  assert!(!rewrites.is_empty(), "the same document is drawn again");
+  assert_eq!(rewrites.last().unwrap()["labels"]["languages"], "ko,en");
   let told = orders(&ground);
   assert_eq!(told.len(), 1, "the report is told once its page is whole");
   assert_eq!(told[0]["kind"], format!("research-report:{}", item.id));
@@ -1711,23 +1718,22 @@ async fn a_korean_side_failing_past_the_retries_is_still_asked_on_every_retry_wa
     .ask("it", "example.org/n", "N", "https://example.org/n", Shape::Investigation)
     .unwrap();
   file(&ground, 1, 70, format!("# N\n\n## {}\n\nIt is a thing.\n", answer_heading()));
-  ground.world.lock().unwrap().translation_answers.extend([503, 503, 503]);
+  ground.world.lock().unwrap().translation_answers.extend([503, 503, 503, 503, 503, 503]);
 
   for _ in 0..3 {
     settle(&ground).await;
   }
 
-  assert_eq!(translations(&ground).len(), 3, "the first try and every retry, past `retries`");
+  assert_eq!(translations(&ground).len(), 6, "the first try and every retry, past `retries`, each with the script");
   let state = page_of(&ground, item.id);
   assert_eq!(state.translation_tries, 3);
   assert!(state.retry_at.is_some(), "it is not given up");
-  assert!(orders(&ground).is_empty());
   let waiting = ground.app.store.item(item.id).unwrap();
   assert_eq!(
     (waiting.state, waiting.languages.clone()),
     (ItemState::Finishing, vec!["en".to_string()])
   );
-  assert!(ground.rewrites(70).is_empty());
+  assert!(ground.rewrites(70).iter().all(|page| page["labels"]["languages"] == "en"));
 
   settle(&ground).await;
 
@@ -1736,7 +1742,7 @@ async fn a_korean_side_failing_past_the_retries_is_still_asked_on_every_retry_wa
     (told.state, told.languages.clone()),
     (ItemState::Reported, vec!["ko".to_string(), "en".to_string()])
   );
-  assert_eq!(ground.rewrites(70).len(), 1);
+  assert_eq!(ground.rewrites(70).last().unwrap()["labels"]["languages"], "ko,en");
   assert_eq!(orders(&ground).len(), 1);
 }
 
@@ -3030,6 +3036,7 @@ async fn a_translation_part_that_fails_is_asked_again_alone_and_the_parts_had_ar
 
   let first: Vec<String> =
     translations(&ground).iter().map(|a| a["text"].as_str().unwrap().to_string()).collect();
+  let first: Vec<String> = first.into_iter().filter(|t| !t.contains("The answer is short and plain")).collect();
   assert_eq!(first, ["It is a thing. It does more.".to_string(), sent(&parts[0]), sent(&parts[1])]);
   assert!(orders(&ground).is_empty());
 
@@ -3038,6 +3045,7 @@ async fn a_translation_part_that_fails_is_asked_again_alone_and_the_parts_had_ar
   let again: Vec<String> = translations(&ground)[3..]
     .iter()
     .map(|a| a["text"].as_str().unwrap().to_string())
+    .filter(|text| !text.contains("The answer is short and plain"))
     .collect();
   assert_eq!(again, [sent(&parts[1]), sent(&parts[2])], "only what it lacked is asked again");
   let korean = ground.app.store.rendering(501).unwrap().unwrap();
@@ -3337,7 +3345,6 @@ async fn a_filed_korean_side_that_does_not_agree_is_set_aside_and_only_its_broke
     pending.split(',').any(|lacks| lacks == "korean"),
     "its labels say it lacks it: {pending}"
   );
-  assert!(!drawn["html"].as_str().unwrap().contains("data-language=\"ko\""));
   let english = english_body(501, &manual_with_a_table());
   let parts = cut(&format!("# Report 501\n\n{english}"), 400);
   assert!(parts.len() >= 3, "{parts:#?}");

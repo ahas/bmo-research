@@ -100,8 +100,10 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
   turns.push("research-1-narration".to_string());
   assert_eq!(run.turns, turns, "a result with no script is reviewed, then asked for its narration");
   assert!(
-    run.pending.is_empty() && run.narrations.is_empty(),
-    "a turn that wrote none leaves no sound"
+    run.pending.is_empty() && run.narrations == ["en"],
+    "the narration asked apart is spoken: {:?} {:?}",
+    run.pending,
+    run.narrations
   );
 
   assert!(ground.run_slots().is_empty(), "a run asks no slot and stands in no role's line");
@@ -1181,7 +1183,7 @@ async fn a_room_s_document_whose_sound_fails_is_told_at_once_and_its_narration_a
   assert_eq!(told.len(), 1, "the room is told at the sound's first failure");
   assert!(told[0].body["said"]["order"].as_str().unwrap().contains("https://share.example/d901"));
   assert_eq!(ground.world.lock().unwrap().kept_labels[&901]["pending"], "narration-ko");
-  assert!(ground.world.lock().unwrap().attachments.is_empty());
+  assert!(ground.world.lock().unwrap().attachments.iter().all(|one| !one.name.starts_with("picture")));
   assert!(
     ground.app.store.run_pages_due(now_ms()).unwrap().is_empty(),
     "asked again on its retry wait"
@@ -1236,6 +1238,42 @@ fn unheard_told(ground: &support::Ground) -> Vec<Value> {
     .map(|asked| asked.body)
     .filter(|body| body["kind"].as_str().is_some_and(|kind| kind.starts_with("research-unheard:")))
     .collect()
+}
+
+#[tokio::test]
+async fn a_room_s_result_whose_narration_came_back_empty_is_asked_for_it_again_and_spoken() {
+  let (ground, _base, client) = served().await;
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.raw.insert(1, mapped_result(&USUAL, &[]).replace("TITLE: Thing-7B", "TITLE: Research 1"));
+    world.narration_blank = 1;
+  }
+  client
+    .ask_research(&ResearchRunAsk {
+      key: "search".into(),
+      query: "Which engine serves Thing-7B fastest?".into(),
+      room_id: Some(5),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+  closed_saying(&ground, 1, "told", "was told").await;
+  for _ in 0..3000 {
+    if ground.app.store.page_state(901).is_ok_and(|state| state.narrations == ["en"]) {
+      break;
+    }
+    tokio::time::sleep(Duration::from_millis(10)).await;
+  }
+  let log: Vec<String> = ground
+    .app
+    .store
+    .research_log(1)
+    .unwrap()
+    .into_iter()
+    .filter(|l| l.kind == "narration")
+    .map(|l| l.text)
+    .collect();
+  assert_eq!(ground.app.store.page_state(901).unwrap().narrations, ["en"], "{log:?}");
 }
 
 #[tokio::test]
@@ -1716,7 +1754,7 @@ async fn a_room_s_document_keeps_the_pictures_it_read_and_names_their_source() {
     .unwrap()
     .attachments
     .iter()
-    .filter(|one| one.document == 901)
+    .filter(|one| one.document == 901 && one.name.starts_with("picture"))
     .map(|one| (one.name.clone(), one.media_type.clone(), one.bytes.clone()))
     .collect();
   assert_eq!(attached, [("picture-01.png".to_string(), "image/png".to_string(), png)]);
@@ -1815,7 +1853,7 @@ async fn a_picture_with_no_source_entry_is_left_out_and_nothing_is_fetched() {
   let filed = ground.run_documents();
   let body = filed[0]["body"].as_str().unwrap();
   assert!(!body.contains("picture-01"), "the picture is left out: {body}");
-  assert!(ground.world.lock().unwrap().attachments.is_empty());
+  assert!(ground.world.lock().unwrap().attachments.iter().all(|one| !one.name.starts_with("picture")));
   let calls = ground.asked_path("tool-host", "POST", "/tool-calls");
   assert!(
     calls.iter().all(|ask| ask.body["name"] != "fetch_raster"),
@@ -2123,7 +2161,7 @@ fn a_run_s_language_gives_a_room_s_document_its_narration_and_language() {
   let result = "TITLE: Thing\nLISTEN:\nIt is fast.\n\nVERDICT:\nIt is fast.\n";
   let drawn = draw(result, words::search_document("en"));
   let query = "Which is fastest?";
-  let pending = research_server::document::room_pending(&drawn, "ko");
+  let pending = research_server::document::room_pending("ko");
   assert_eq!(pending, ["narration-ko"]);
   let labels = research_server::document::room_labels(&drawn, 7, "search", query, "ko", &pending);
   assert_eq!(labels["languages"], "ko");

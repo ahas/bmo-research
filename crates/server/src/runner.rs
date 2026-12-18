@@ -3055,7 +3055,7 @@ async fn ended(app: &App, going: &Going, model: &str, result: Result<Finished, S
             &format!("The result was filed as document {}: {}", filed.id, filed.link),
           );
           // The document's page is opened before the run closes, so a restart finds what it lacks.
-          pending = document::room_pending(&drawn, code);
+          pending = document::room_pending(code);
           let retry = (!pending.is_empty()).then(|| now_ms() + app.settings.retry_minutes * 60_000);
           if let Err(why) = app.store.open_page(filed.id, None, &[code.to_owned()], &pending, retry) {
             eprintln!("bmo-research: research {run}'s document {} was not kept as a page: {why}", filed.id);
@@ -3180,9 +3180,10 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
     }
   };
   let code = document::run_language(row.language.as_deref(), &row.query);
-  let drawn = document::draw(&written, words::search_document(code));
+  let mut written = written;
+  let mut drawn = document::draw(&written, words::search_document(code));
   let script = drawn.narration.clone().filter(|script| !script.trim().is_empty());
-  let lacking = script.is_some() && !state.narrations.iter().any(|had| had == code);
+  let lacking = !state.narrations.iter().any(|had| had == code);
   let next = now_ms() + app.settings.retry_minutes * 60_000;
   let claimed = match app.store.claim_page(document_id, next, false, lacking) {
     Ok(claimed) => claimed,
@@ -3201,20 +3202,37 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
   let mut failed_first = false;
   let mut unheard = None;
   let mut told_early = false;
-  if let (true, Some(script)) = (lacking, script.as_deref()) {
+  if lacking {
     let name = dive::sound_name(code);
-    let narrate = dive::narration(
-      app,
-      owner,
-      (run, document_id),
-      (code, Speech::Written(script)),
-      &name,
-      Some("head"),
-      row.asked_by.as_deref(),
-    );
+    let narrate = async {
+      let (whole, script) = match script.clone() {
+        Some(script) => (written.clone(), script),
+        None => {
+          let whole = narrate_apart(app, run, claimed.narration_tries).await?;
+          let drawn = document::draw(&whole, words::search_document(code));
+          let script = drawn
+            .narration
+            .filter(|script| !script.trim().is_empty())
+            .ok_or_else(|| "the narration asked apart left no script in the result".to_owned())?;
+          (whole, script)
+        }
+      };
+      dive::narration(
+        app,
+        owner,
+        (run, document_id),
+        (code, Speech::Written(&script)),
+        &name,
+        Some("head"),
+        row.asked_by.as_deref(),
+      )
+      .await?;
+      Ok::<String, String>(whole)
+    };
+    let made = {
     tokio::pin!(narrate);
     let patience = Duration::from_secs(words::runner().narration.tell_after_minutes * 60);
-    let made = tokio::select! {
+    tokio::select! {
       made = &mut narrate => made,
       () = tokio::time::sleep(patience) => {
         if !told_before {
@@ -3224,9 +3242,14 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
         }
         narrate.await
       }
+    }
     };
     match made {
-      Ok(()) => {
+      Ok(whole) => {
+        if whole != written {
+          drawn = document::draw(&whole, words::search_document(code));
+          written = whole;
+        }
         narrations.push(code.to_owned());
         let _ = app.store.keep_narrations(document_id, &narrations);
         note(app, run, "narration", &format!("The {code} narration was attached."));
@@ -3265,9 +3288,10 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
       );
     }
   }
-  let pending = match &script {
-    Some(_) if !narrations.iter().any(|had| had == code) => vec![format!("narration-{code}")],
-    _ => Vec::new(),
+  let pending = if narrations.iter().any(|had| had == code) {
+    Vec::new()
+  } else {
+    vec![format!("narration-{code}")]
   };
   let _ = app.store.pend_page(document_id, &pending, (!pending.is_empty()).then_some(next));
   if failed_first {

@@ -513,8 +513,11 @@ type before it uses one.
 - **The script is written words.** It keeps names, acronyms and figures as written, since it is the
   narration's transcript as well as what is heard: the voice unit derives the spoken words from it
   (`docs/api.md`, 「The page」).
-- **A narration turn that writes nothing,** or fails, leaves the result as it stands, and the document has no
-  sound. Where the rounds' session never started, the first answer stands without one.
+- **A result still without a script is asked for it again** until it has one: a document's finishing, a
+  room's or a deep dive's, asks the narration alone in a session of its own (`research-<run>-narration-<try>`,
+  the narration's rulebook section and the rule against destroying the system as its instructions) and keeps the
+  script under `LISTEN:` in `written`. A turn that writes nothing, or fails, leaves the document lacking its
+  narration, asked again on the next retry wait, and counts toward the failing notice (「The narration's sound」).
 
 ## The narration's sound
 
@@ -542,8 +545,8 @@ of it once the sound is attached, or without it where the sound does not come so
   the sound is attached.
 - **The room is told once the sound is attached,** once: the answer in brief and the document's one live
   link (「The room」), its link the artifact service's `GET /shares` answers, else one made with
-  `POST /shares`, else the link the document was filed with. A result with no script — its narration turn
-  wrote none — is whole as it is filed, and its room is told at once.
+  `POST /shares`, else the link the document was filed with. A result with no script yet
+  is asked for it first, within `tell_after_minutes`, and lacks its narration until it has one.
 - **A sound that does not come soon does not hold the room back:** where its first try fails, or is not
   attached within `tell_after_minutes` of `[narration]` in `prompts/runner.toml` while it goes on, the room is
   told then, the same brief and link, and the sound is still followed, asked again on every retry wait and

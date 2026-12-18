@@ -612,12 +612,9 @@ pub fn labels(drawn: &Drawn, run: i64, key: &str, query: &str) -> Value {
 }
 
 /// What a room's document lacks as it is filed (`docs/runner.md`, 「The narration's sound」): its narration's
-/// sound in the run's language, where the result has a script; nothing where it has none.
-pub fn room_pending(drawn: &Drawn, language: &str) -> Vec<String> {
-  match drawn.narration.as_deref().map(str::trim).filter(|script| !script.is_empty()) {
-    Some(_) => vec![format!("narration-{language}")],
-    None => Vec::new(),
-  }
+/// sound in the run's language, whether or not the result carries the script yet.
+pub fn room_pending(language: &str) -> Vec<String> {
+  vec![format!("narration-{language}")]
 }
 
 /// The labels a room's document carries: a run's document's, with the language it is written in as
@@ -654,7 +651,7 @@ pub fn filing(
     .clone()
     .filter(|title| !title.trim().is_empty())
     .ok_or("it has no TITLE: line")?;
-  let labels = room_labels(drawn, run, key, query, language, &room_pending(drawn, language));
+  let labels = room_labels(drawn, run, key, query, language, &room_pending(language));
   Ok(json!({
     "kind": if drawn.learning { "learning" } else { "search" },
     "title": title,
