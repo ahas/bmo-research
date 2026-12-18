@@ -168,6 +168,7 @@ fn every_template_reads_and_fills_what_it_names() {
     &report.name,
     &report.plan,
     &report.restore,
+    &report.unheard,
     &report.worker,
     &report.stuck,
     &report.stuck_failed,

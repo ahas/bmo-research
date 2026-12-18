@@ -1030,7 +1030,11 @@ pub async fn narration(
         let _ = app.store.log_research(run, "narration", &said);
       }
       let key = synthesis_key(document_id, code, app.store.narration_renewed(document_id, code)?);
-      let id = app.peers.ask_synthesis(spoken, code, &key, asked_by).await?;
+      let (id, instead) = app.peers.ask_synthesis(spoken, code, &key, asked_by).await?;
+      if let Some(instead) = instead {
+        let said = format!("The {code} narration is spoken in a voice that is served now: {instead}.");
+        let _ = app.store.log_research(run, "narration", &said);
+      }
       app.store.keep_synthesis(document_id, code, id, kept as i64)?;
       (id, kept as i64)
     }
@@ -1344,9 +1348,40 @@ async fn drawn_again(
   })
 }
 
+/// A narration that keeps failing told once to the category's recipients, once it has been tried
+/// `tell_failing_after_tries` times, the run's log keeping that it was told.
+async fn tell_unheard(app: &App, lead: &Item, run: i64, (tries, why): (i64, &str), link: &str) {
+  if tries < words::runner().narration.tell_failing_after_tries {
+    return;
+  }
+  let Some(log) = crate::unread(&format!("research {run}'s log was not read"), app.store.research_log(run))
+  else {
+    return;
+  };
+  if log.iter().any(|line| line.kind == runner::UNHEARD) {
+    return;
+  }
+  let Some(category) = crate::unread(
+    &format!(
+      "item {}'s category {} was not read, so its unheard notice is not told",
+      lead.id, lead.category_name
+    ),
+    app.store.category(&lead.category_name),
+  ) else {
+    return;
+  };
+  let notice = fill(
+    &words::report().unheard,
+    &[("name", &lead.name), ("tries", &tries.to_string()), ("why", why), ("link", link)],
+  );
+  notify(app, &category, lead, &notice, runner::UNHEARD).await;
+  let said = format!("The recipients were told the narration has failed {tries} times.");
+  let _ = app.store.log_research(run, runner::UNHEARD, &said);
+}
+
 /// The narrations a page lacks made and attached, each under the name it is kept under now: the page's
 /// script, where it has one, spoken in each of `asked` that `sounds` does not hold yet. Answers whether any
-/// was attached, each added to `sounds`.
+/// was attached, each added to `sounds`, and the last failure of one that was not made.
 async fn make_sounds(
   app: &App,
   owner: Owner,
@@ -1354,10 +1389,11 @@ async fn make_sounds(
   (script, check): (Option<&str>, Option<&PageCheck>),
   asked: &[&str],
   sounds: &mut Vec<String>,
-) -> bool {
+) -> (bool, Option<String>) {
   let Some(script) = script else {
-    return false;
+    return (false, None);
   };
+  let mut failure = None;
   let asked_by = app.store.research_run(run).ok().and_then(|row| row.asked_by);
   let mut heard = false;
   let lacking: Vec<&str> =
@@ -1386,11 +1422,12 @@ async fn make_sounds(
         eprintln!("bmo-research: item {}'s {code} narration was not made: {why}", lead.id);
         let said = format!("The {code} narration was not made: {why}");
         let _ = app.store.log_research(run, "narration", &said);
+        failure = Some(why);
       }
     }
   }
   sounds.sort_by_key(|code| LANGUAGES.iter().position(|had| had == code));
-  heard
+  (heard, failure)
 }
 
 /// The page's one check asked (`docs/runner.md`, 「The page check」): the finished page handed to the run's
@@ -1598,7 +1635,7 @@ async fn finish(
     .into_iter()
     .any(|code| script.is_some() && !state.narrations.iter().any(|had| had == code));
   let next = now_ms() + app.settings.retry_minutes * 60_000;
-  app.store.claim_page(document_id, next, ask_korean, lacking).map_err(unread).ok()?;
+  let claimed = app.store.claim_page(document_id, next, ask_korean, lacking).map_err(unread).ok()?;
   let mut fresh = false;
   if ask_korean {
     let english = English {
@@ -1621,7 +1658,7 @@ async fn finish(
   }
   let page = (run, lead, document_id);
   let mut sounds: Vec<String> = state.narrations.clone();
-  let mut heard =
+  let (mut heard, mut unheard) =
     make_sounds(app, owner, page, (script.as_deref(), check.as_ref()), &LANGUAGES, &mut sounds).await;
   let whole = script.is_none() || LANGUAGES.iter().all(|code| sounds.iter().any(|had| had == code));
   if checking
@@ -1646,7 +1683,10 @@ async fn finish(
     &format!("item {}'s English script was not read", lead.id),
     english_script(app, document_id, source),
   )?;
-  heard |= make_sounds(app, owner, page, (script.as_deref(), check.as_ref()), &dropped, &mut sounds).await;
+  let (made, failed) =
+    make_sounds(app, owner, page, (script.as_deref(), check.as_ref()), &dropped, &mut sounds).await;
+  heard |= made;
+  unheard = failed.or(unheard);
   if fresh || heard || !fixed.is_empty() {
     let names = played(&sounds, check.as_ref());
     match redraw(app, owner, lead, document_id, (source, &english), rendering.as_ref(), &names).await {
@@ -1684,6 +1724,9 @@ async fn finish(
         .narrations;
       }
     }
+  }
+  if let Some(why) = unheard {
+    tell_unheard(app, lead, run, (claimed.narration_tries, &why), &filed.share_url).await;
   }
   let mut pending = Vec::new();
   if rendering.is_none() {

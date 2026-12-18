@@ -435,7 +435,7 @@ the one to read.
   told once it lacks nothing, `docs/runner.md`, 「The narration's sound」; empty where it lacks nothing or no
   document was filed).
 - **Its log** answers `items`, each `id`, `runId`, `at`, `kind` (`asked`, `admitted`, `answer`, `node`,
-  `round`, `branch`, `whole`, `review`, `narration`, `filed`, `check`, `told` or `ended`) and `text`, the run's own
+  `round`, `branch`, `whole`, `review`, `narration`, `filed`, `check`, `told`, `unheard` or `ended`) and `text`, the run's own
   notes from the ask to its end, and how its document was finished after it (「The page」): every narration sound the
   document was given or not, and why, under `narration`; why a deep dive's Korean side is pending, and what
   its report or its room's telling waits on each time that changes, under `filed`; what each review of the
@@ -937,6 +937,12 @@ search runner applies it, and the run writes its document in English, the questi
 - **An engine that does not come** is told to the private room of the account owning the run alone, once per run waiting for its
   card, with `restore`, the registration, its service and the minutes waited set in, under the kind
   `research-restore:<registration>`.
+- **A narration that keeps failing** is told once, when its page has been tried `tell_failing_after_tries`
+  (`[narration]` of `prompts/runner.toml`) times and the run's log holds no `unheard` line: to the
+  category's recipients as `unheard` (a report row of that kind), with the thing's name, the tries, the last
+  failure and the document's link set in, the run's log saying so under `unheard`; and, for a run told to
+  its room, to the room that asked it as `research-unheard:<run>`, the log line kept only once the room
+  took it, so a notice that was refused is told again on the next try.
 - **A recipient that refuses** is said in the log and kept as a report row in the state `refused`; the
   others are told all the same.
 
@@ -1116,7 +1122,9 @@ token stands below: a record is issued, read and taken back under the key, else 
   it is filed, `expiresAt` a day ahead, its live link, read again as a room's document is told, one made
   with no `expiresAt` where none stands then.
 - **the voice unit:** at the address and with the token its own settings file under `env/` names
-  (`docs/settings.md`, 「Peers」): `GET /voices`, the first voice where the settings name none;
+  (`docs/settings.md`, 「Peers」): `GET /voices`, read page by page (`after`, until `more` is false) for the first voice with `served` true,
+  the voice spoken in where the settings name none or the voice unit refuses the one they name with a 422
+  `retired-voice` or a 404 `not-found`, the synthesis then asked once more under the same `key`;
   `POST /syntheses` with `voiceName`, `text`, the narration's written words, `language`, the narration's own
   (`ko` or `en`), `key`, the narration's (「The page」), so a repeat while that synthesis is waiting, speaking
   or done is answered with it and one after it failed makes a new one, `askedBy`, the supervisor whose turn

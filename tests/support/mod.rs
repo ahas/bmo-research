@@ -167,6 +167,8 @@ pub struct World {
   pub branch_holding: bool,
   /// While set, the receiver holds every instruction it is sent before it answers.
   pub receiver_holding: bool,
+  /// While set, the receiver refuses every instruction whose kind starts with it.
+  pub receiver_refusing: Option<String>,
   /// How many ends of a session are answered busy before one is answered.
   pub busy_ends: u32,
   /// How many sends of a turn are answered busy, the session in a turn an earlier send lost, before one is
@@ -273,6 +275,9 @@ pub struct World {
   pub voice_failing_on: Option<String>,
   /// Whether the voice unit refuses every synthesis it is asked, as it refuses spoken words it cannot clear.
   pub voice_refusing: bool,
+  /// The voice names the voice unit refuses with a status and a code, as it refuses one it has retired (422
+  /// `retired-voice`) or does not know (404 `not-found`).
+  pub voice_refused_names: Vec<(String, u16, String)>,
   /// What each synthesis waits on, one sentence for each reading of it in turn, before it is spoken.
   pub voice_waiting_on: Vec<String>,
   /// While set, every synthesis waits for its card, every card in use, however often it is read.
@@ -1562,6 +1567,14 @@ async fn receiver_instruction(State(w): State<Shared>, method: Method, uri: Uri,
   while w.lock().unwrap().receiver_holding {
     tokio::time::sleep(std::time::Duration::from_millis(10)).await;
   }
+  let asked: Value = serde_json::from_slice(&body).unwrap_or_default();
+  let refused = w.lock().unwrap().receiver_refusing.clone();
+  if let Some(kind) = refused
+    && asked["kind"].as_str().is_some_and(|had| had.starts_with(&kind))
+  {
+    return (StatusCode::BAD_REQUEST, axum::Json(json!({"code": "refused", "error": "no"})))
+      .into_response();
+  }
   let n = w.lock().unwrap().asked.len() as i64;
   (StatusCode::CREATED, axum::Json(json!({"id": n}))).into_response()
 }
@@ -1573,10 +1586,19 @@ pub fn receiver(world: Shared) -> Router {
     .with_state(world)
 }
 
+// Two pages: a voice not served now, then the one served, as the voice unit lists them past a cursor.
 async fn voice_voices(State(w): State<Shared>, method: Method, uri: Uri, body: Bytes) -> Response {
   keep(&w, "voice", &method, &uri, &body);
-  axum::Json(json!({"items": [{"name": "voice-a", "language": "ko", "emotions": []}], "more": false}))
-    .into_response()
+  let past = uri.query().is_some_and(|query| query.contains("after=voice-old"));
+  let page = match past {
+    false => {
+      json!({"items": [{"name": "voice-old", "language": "ko", "emotions": [], "served": false}], "more": true})
+    }
+    true => {
+      json!({"items": [{"name": "voice-a", "language": "ko", "emotions": [], "served": true}], "more": false})
+    }
+  };
+  axum::Json(page).into_response()
 }
 
 async fn voice_synthesize(State(w): State<Shared>, method: Method, uri: Uri, body: Bytes) -> Response {
@@ -1587,6 +1609,11 @@ async fn voice_synthesize(State(w): State<Shared>, method: Method, uri: Uri, bod
     let refused =
       json!({"code": "unconverted-run", "error": "The spoken words still hold the run Thing-7B."});
     return (StatusCode::UNPROCESSABLE_ENTITY, axum::Json(refused)).into_response();
+  }
+  let refused = world.voice_refused_names.iter().find(|(name, ..)| asked["voiceName"] == *name).cloned();
+  if let Some((_, status, code)) = refused {
+    let said = json!({"code": code, "error": "the voice is not served"});
+    return (StatusCode::from_u16(status).unwrap(), axum::Json(said)).into_response();
   }
   // A repeat under the key of a synthesis that has not failed is answered with it, as the voice unit does.
   let key = asked["key"].as_str().map(str::to_string);

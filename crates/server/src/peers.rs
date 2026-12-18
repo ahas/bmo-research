@@ -20,6 +20,9 @@ const BUSY_EVERY: Duration = Duration::from_secs(2);
 
 /// The code agency answers a call with while the session it names is in a turn.
 const SESSION_BUSY: &str = "session-busy";
+/// The voice unit's code for a voice it has retired, and for a name it does not know.
+const RETIRED_VOICE: &str = "retired-voice";
+const NOT_FOUND: &str = "not-found";
 
 /// The code agency answers a call with while it drains for its stop.
 const STOPPING: &str = "stopping";
@@ -745,8 +748,10 @@ impl Peers {
       .ok_or_else(|| Untranslated::Failed("agency's translation answered no text".into()))
   }
 
-  /// One text asked of the voice unit to speak in the settings' voice, else the first it lists, as a line of
-  /// `language`: the synthesis's id, answered at once while it waits for its card. `asked_by`, where a
+  /// One text asked of the voice unit to speak in the settings' voice, else the first voice it serves now, as
+  /// a line of `language`: the synthesis's id, answered at once while it waits for its card, and the voice
+  /// spoken in where that is not the one the settings name. A named voice the voice unit has retired or does
+  /// not know is replaced by the first it serves, asked once more under the same `key`. `asked_by`, where a
   /// supervisor's turn asked the run, is sent as `askedBy`.
   pub async fn ask_synthesis(
     &self,
@@ -754,34 +759,91 @@ impl Peers {
     language: &str,
     key: &str,
     asked_by: Option<&str>,
-  ) -> Result<i64, String> {
+  ) -> Result<(i64, Option<String>), String> {
     let voice = self.voice()?;
-    let name = match self.settings.voice.name.trim() {
-      "" => {
-        let listed = self
-          .call(&voice, self.request(&voice, reqwest::Method::GET, "/voices"), "GET /voices")
-          .await?;
-        listed["items"][0]["name"]
-          .as_str()
-          .map(str::to_owned)
-          .ok_or_else(|| "the voice unit lists no voice".to_string())?
-      }
-      named => named.to_owned(),
-    };
-    let mut body = json!({ "voiceName": name, "text": text, "language": language, "key": key });
+    let named = self.settings.voice.name.trim();
+    let first = if named.is_empty() { self.served_voice(&voice).await? } else { named.to_owned() };
+    let mut body = json!({ "voiceName": first, "text": text, "language": language, "key": key });
     if let Some(supervisor) = asked_by {
       body["askedBy"] = json!(supervisor);
     }
-    let made = self
-      .call(
-        &voice,
-        self.request(&voice, reqwest::Method::POST, "/syntheses").json(&body),
-        "POST /syntheses",
-      )
-      .await?;
-    made["id"]
+    let mut instead = None;
+    let made = match self.post_synthesis(&voice, &body).await? {
+      Ok(made) => made,
+      Err((status, code, said)) => {
+        let replaceable = (status == 422 && code.as_deref() == Some(RETIRED_VOICE))
+          || (status == 404 && code.as_deref() == Some(NOT_FOUND));
+        if named.is_empty() || !replaceable {
+          return Err(said);
+        }
+        let served = self.served_voice(&voice).await?;
+        body["voiceName"] = json!(served);
+        instead = Some(format!("{named} -> {served}"));
+        self.post_synthesis(&voice, &body).await?.map_err(|(_, _, said)| said)?
+      }
+    };
+    let id = made["id"]
       .as_i64()
-      .ok_or_else(|| "the voice unit answered the synthesis with no id".to_string())
+      .ok_or_else(|| "the voice unit answered the synthesis with no id".to_string())?;
+    Ok((id, instead))
+  }
+
+  /// The first voice the voice unit lists that it serves now, its pages read through.
+  async fn served_voice(&self, voice: &Peer) -> Result<String, String> {
+    let mut after: Option<String> = None;
+    loop {
+      let path = match &after {
+        Some(name) => {
+          format!(
+            "/voices?after={}",
+            url::form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>()
+          )
+        }
+        None => "/voices".to_owned(),
+      };
+      let listed = self
+        .call(voice, self.request(voice, reqwest::Method::GET, &path), "GET /voices")
+        .await?;
+      let items = listed["items"].as_array().cloned().unwrap_or_default();
+      if let Some(name) = items
+        .iter()
+        .find(|item| item["served"].as_bool() == Some(true))
+        .and_then(|item| item["name"].as_str())
+      {
+        return Ok(name.to_owned());
+      }
+      let last = items.last().and_then(|item| item["name"].as_str()).map(str::to_owned);
+      match (listed["more"].as_bool() == Some(true), last) {
+        (true, Some(last)) => after = Some(last),
+        _ => return Err("the voice unit lists no voice it serves".to_string()),
+      }
+    }
+  }
+
+  /// One `POST /syntheses` asked: the answer read, or the refusal's status, code and words for the caller to
+  /// judge; a call that did not come through is the error.
+  async fn post_synthesis(
+    &self,
+    voice: &Peer,
+    body: &Value,
+  ) -> Result<Result<Value, (u16, Option<String>, String)>, String> {
+    let request = self.request(voice, reqwest::Method::POST, "/syntheses").json(body);
+    let answer = self
+      .sent(voice, request)
+      .await
+      .map_err(|e| format!("{} POST /syntheses: {e}", voice.name))?;
+    let status = answer.status().as_u16();
+    let said = answer
+      .text()
+      .await
+      .map_err(|e| format!("{} POST /syntheses: the answer did not come: {e}", voice.name))?;
+    if !(200..300).contains(&status) {
+      let why = format!("{} POST /syntheses answered {status}: {said}", voice.name);
+      return if status >= 500 { Err(why) } else { Ok(Err((status, code_of(&said), why))) };
+    }
+    serde_json::from_str(&said)
+      .map(Ok)
+      .map_err(|e| format!("{} POST /syntheses: the answer did not read: {e}", voice.name))
   }
 
   /// One reading of a synthesis: how it stands, or the failure, lost where the voice unit was not reached or

@@ -86,6 +86,7 @@ pub struct ReportWords {
   pub stuck: String,
   pub stuck_failed: String,
   pub restore: String,
+  pub unheard: String,
   pub sources: SourceColumns,
 }
 
@@ -609,6 +610,9 @@ pub struct NarrationAsk {
   /// The minutes a room's sound is waited for before the room is told without it (`docs/runner.md`, 「The
   /// narration's sound」).
   pub tell_after_minutes: u64,
+  /// The tries of a narration after which one that keeps failing is told, once (`docs/runner.md`, 「The
+  /// narration's sound」).
+  pub tell_failing_after_tries: i64,
 }
 
 /// What a deep dive's session is asked where its result is short of its shape: the question, with `{missing}`

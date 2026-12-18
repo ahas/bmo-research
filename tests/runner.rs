@@ -1228,6 +1228,75 @@ async fn a_room_s_document_whose_sound_fails_is_told_at_once_and_its_narration_a
   assert_eq!(ground.synthesis_keys().len(), 2, "a sound attached is not made again");
 }
 
+/// The instructions the receiver was asked that tell a run's narration keeps failing.
+fn unheard_told(ground: &support::Ground) -> Vec<Value> {
+  ground
+    .asked_path("receiver", "POST", "/instructions")
+    .into_iter()
+    .map(|asked| asked.body)
+    .filter(|body| body["kind"].as_str().is_some_and(|kind| kind.starts_with("research-unheard:")))
+    .collect()
+}
+
+#[tokio::test]
+async fn a_room_whose_narration_keeps_failing_is_told_once_at_the_third_try_and_again_where_it_was_not_told()
+ {
+  let (ground, _base, client) = served().await;
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.raw.insert(1, narrated_result(1, "Thing-7B is a model."));
+    world.voice_failing = true;
+    world.receiver_refusing = Some("research-unheard:".to_string());
+  }
+  client
+    .ask_research(&ResearchRunAsk {
+      key: "search".into(),
+      query: "Which engine serves Thing-7B?".into(),
+      room_id: Some(5),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+  closed_saying(&ground, 1, "told", "was told").await;
+  assert_eq!(ground.app.store.page_state(901).unwrap().narration_tries, 1);
+  assert!(unheard_told(&ground).is_empty(), "not at the first try");
+
+  for tries in [2, 3, 4] {
+    let row = ground.app.store.research_run(1).unwrap();
+    finish_told(&ground.app, &row).await;
+    assert_eq!(ground.app.store.page_state(901).unwrap().narration_tries, tries);
+    let asked = unheard_told(&ground).len();
+    assert_eq!(
+      asked,
+      usize::from(tries >= 3) * (tries as usize - 2),
+      "after try {tries}: asked {asked}"
+    );
+    if tries == 3 {
+      ground.world.lock().unwrap().receiver_refusing = None;
+    }
+  }
+  // Try 3 was refused, try 4 asked again and delivered; after it none is asked.
+  let told = unheard_told(&ground);
+  assert_eq!(told.len(), 2);
+  let order = told[1]["said"]["order"].as_str().unwrap();
+  assert!(order.contains("https://share.example/d901") && !order.contains('{'), "{order}");
+  assert_eq!(told[1]["room"], 5);
+  let kept: Vec<String> = ground
+    .app
+    .store
+    .research_log(1)
+    .unwrap()
+    .into_iter()
+    .filter(|line| line.kind == "unheard")
+    .map(|line| line.text)
+    .collect();
+  assert_eq!(kept.len(), 1, "kept only once it was delivered: {kept:?}");
+
+  let row = ground.app.store.research_run(1).unwrap();
+  finish_told(&ground.app, &row).await;
+  assert_eq!(unheard_told(&ground).len(), 2, "told once it was delivered, and not again");
+}
+
 #[tokio::test]
 async fn a_room_s_document_gone_after_its_link_was_told_is_told_whole_once_and_not_asked_again() {
   let (ground, _base, client) = served().await;

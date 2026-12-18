@@ -732,7 +732,12 @@ async fn a_failing_narration_is_asked_again_on_every_retry_wait_until_it_is_made
   assert!(state.retry_at.is_some(), "no count of tries gives it up");
   assert_eq!(ground.app.store.item(item.id).unwrap().state, ItemState::Finishing);
   assert_eq!(ground.rewrites(501).len(), 1, "the Korean side alone");
-  assert!(orders(&ground).is_empty());
+  assert_eq!(
+    orders(&ground).len(),
+    unheard(&ground).len(),
+    "no report, only the one notice of the failing"
+  );
+  assert_eq!(unheard(&ground).len(), 1);
   let waits: Vec<String> = logged(&ground, "filed").into_iter().filter(|t| t.contains("waits")).collect();
   assert_eq!(waits.len(), 1, "what it waits on is said once while it stands: {waits:?}");
 
@@ -746,7 +751,8 @@ async fn a_failing_narration_is_asked_again_on_every_retry_wait_until_it_is_made
     (ItemState::Fit, vec!["ko".to_string(), "en".to_string()])
   );
   assert_eq!(page_of(&ground, item.id).narration_tries, 4);
-  assert_eq!(orders(&ground).len(), 1);
+  assert_eq!(orders(&ground).len() - unheard(&ground).len(), 1, "the report, besides the one notice");
+  assert_eq!(unheard(&ground).len(), 1, "the failing is told once");
 }
 
 #[tokio::test]
@@ -799,6 +805,82 @@ async fn a_narration_goes_to_the_voice_as_its_written_words_and_a_refusal_leaves
   let told = ground.app.store.item(item.id).unwrap();
   assert_eq!(told.narrations, ["ko", "en"]);
   assert_eq!(orders(&ground).len(), 1);
+}
+
+/// The notices told that a narration keeps failing.
+fn unheard(ground: &Ground) -> Vec<Value> {
+  orders(ground)
+    .into_iter()
+    .filter(|order| order["summary"].as_str().is_some_and(|said| said.starts_with("research unheard")))
+    .collect()
+}
+
+#[tokio::test]
+async fn a_narration_is_spoken_in_a_served_voice_where_the_named_one_is_not() {
+  for (name, status, code) in
+    [("", 0, ""), ("voice-gone", 422, "retired-voice"), ("voice-unknown", 404, "not-found")]
+  {
+    let ground = support::ground(|s| {
+      s.retry_minutes = 0;
+      s.voice.name = name.to_string();
+    })
+    .await;
+    support::first_recipients(&ground.app).await;
+    ground.world.lock().unwrap().voice_refused_names = vec![(name.to_string(), status, code.to_string())];
+    let item = ground
+      .app
+      .store
+      .ask("it", "example.org/thing", "Thing-7B", "https://example.org/thing", Shape::Manual)
+      .unwrap();
+    file(&ground, 1, 501, narrated(manual_document()));
+
+    settle(&ground).await;
+
+    let asked = ground.asked_path("voice", "POST", "/syntheses");
+    let voices: Vec<&str> = asked.iter().filter_map(|made| made.body["voiceName"].as_str()).collect();
+    let expected: Vec<&str> = if name.is_empty() {
+      vec!["voice-a"; 2]
+    } else {
+      vec![name, "voice-a", name, "voice-a"]
+    };
+    assert_eq!(voices, expected, "{name}");
+    let keys: Vec<&str> = asked.iter().filter_map(|made| made.body["key"].as_str()).collect();
+    if !name.is_empty() {
+      assert_eq!(keys[0], keys[1], "the same key is asked again under the served voice: {keys:?}");
+    }
+    assert_eq!(ground.app.store.item(item.id).unwrap().narrations, ["ko", "en"], "{name}");
+    let narrated = logged(&ground, "narration");
+    let said = narrated.iter().any(|text| text.contains("voice that is served now"));
+    assert_eq!(said, !name.is_empty(), "{name}: {narrated:?}");
+    assert!(
+      name.is_empty() || narrated.iter().any(|text| text.contains(&format!("{name} -> voice-a"))),
+      "{name}: {narrated:?}"
+    );
+  }
+}
+
+#[tokio::test]
+async fn a_narration_that_keeps_failing_is_told_once_after_its_third_try() {
+  let ground = support::ground(|s| s.retry_minutes = 0).await;
+  support::first_recipients(&ground.app).await;
+  let item = ground
+    .app
+    .store
+    .ask("it", "example.org/thing", "Thing-7B", "https://example.org/thing", Shape::Manual)
+    .unwrap();
+  file(&ground, 1, 501, narrated(manual_document()));
+  ground.world.lock().unwrap().voice_failing = true;
+
+  for tries in 1..=4 {
+    settle(&ground).await;
+    assert_eq!(page_of(&ground, item.id).narration_tries, tries);
+    let told = unheard(&ground);
+    assert_eq!(told.len(), usize::from(tries >= 3), "after try {tries}: {told:?}");
+    assert_eq!(logged(&ground, "unheard").len(), usize::from(tries >= 3), "after try {tries}");
+  }
+  let said = unheard(&ground)[0]["said"]["order"].as_str().unwrap().to_string();
+  assert!(said.contains("Thing-7B") && said.contains("3"), "{said}");
+  assert!(!said.contains('{'), "{said}");
 }
 
 #[tokio::test]
@@ -3125,8 +3207,9 @@ async fn a_narration_s_synthesis_is_asked_under_its_key_and_under_a_new_one_once
   );
 
   // A repeat of a key whose synthesis is done is answered with it, and makes none.
-  let voice = ground.app.peers.ask_synthesis("again", "en", "research:501:en", None).await.unwrap();
-  assert_eq!(voice, 2);
+  let (voice, instead) =
+    ground.app.peers.ask_synthesis("again", "en", "research:501:en", None).await.unwrap();
+  assert_eq!((voice, instead), (2, None));
   assert_eq!(ground.world.lock().unwrap().syntheses.len(), 3);
 }
 

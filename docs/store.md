@@ -143,7 +143,7 @@ The items (`docs/api.md`, 「queue」).
 | `id` | The report's key |
 | `item_id` | The item told |
 | `recipient` | Who was told: `room:<roomId>` or `agent:<agentName>` |
-| `kind` | `report`, told once its page is whole; `stuck`, the notice that a stuck item's repair was handed off; `stuck_failed`, the notice that it could not be filed; `part`, a touched repository's part to its worker |
+| `kind` | `report`, told once its page is whole; `stuck`, the notice that a stuck item's repair was handed off; `stuck_failed`, the notice that it could not be filed; `unheard`, the notice that its narration keeps failing; `part`, a touched repository's part to its worker |
 | `instruction_id` | The receiver's instruction, or null for a turn |
 | `state`, `error` | `sent` or `refused`, and why |
 | `at` | When it was sent |

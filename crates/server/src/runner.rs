@@ -3087,7 +3087,9 @@ async fn ended(app: &App, going: &Going, model: &str, result: Result<Finished, S
       note(app, run, "filed", &said);
       finish_told(app, &row).await;
     }
-    _ => tell(app, run, &told).await,
+    _ => {
+      tell(app, run, &told).await;
+    }
   }
 }
 
@@ -3134,7 +3136,8 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
   // A document gone before its room was told leaves the result to be told whole, once.
   if dive::gone(app, owner, run, document_id).await {
     note(app, run, "filed", "The document is gone, so its room is told the result whole.");
-    return tell(app, run, &whole_instruction(run, &ask, &row.model, &Ok(written))).await;
+    tell(app, run, &whole_instruction(run, &ask, &row.model, &Ok(written))).await;
+    return;
   }
   let state = match app.store.page_state(document_id) {
     Ok(state) => state,
@@ -3148,10 +3151,13 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
   let script = drawn.narration.clone().filter(|script| !script.trim().is_empty());
   let lacking = script.is_some() && !state.narrations.iter().any(|had| had == code);
   let next = now_ms() + app.settings.retry_minutes * 60_000;
-  if let Err(why) = app.store.claim_page(document_id, next, false, lacking) {
-    eprintln!("bmo-research: research {run}'s document {document_id} could not be claimed: {why}");
-    return;
-  }
+  let claimed = match app.store.claim_page(document_id, next, false, lacking) {
+    Ok(claimed) => claimed,
+    Err(why) => {
+      eprintln!("bmo-research: research {run}'s document {document_id} could not be claimed: {why}");
+      return;
+    }
+  };
   let mut narrations = state.narrations.clone();
   // The room told already, at a sound's earlier failure, is not told again.
   let Some(log) = crate::unread(&format!("research {run}'s log was not read"), app.store.research_log(run))
@@ -3160,6 +3166,7 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
   };
   let told_before = log.iter().any(|line| line.kind == "told");
   let mut failed_first = false;
+  let mut unheard = None;
   let mut told_early = false;
   if let (true, Some(script)) = (lacking, script.as_deref()) {
     let name = dive::sound_name(code);
@@ -3195,7 +3202,34 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
         eprintln!("bmo-research: research {run}'s {code} narration was not made: {why}");
         note(app, run, "narration", &format!("The {code} narration was not made: {why}"));
         failed_first = !told_before && !told_early;
+        unheard = Some(why);
       }
+    }
+  }
+  if let Some(why) = unheard
+    && claimed.narration_tries >= words::runner().narration.tell_failing_after_tries
+    && !log.iter().any(|line| line.kind == UNHEARD)
+  {
+    let link = match app.peers.share(owner, document_id).await {
+      Ok(link) => link,
+      Err(_) => row.link.clone().unwrap_or_default(),
+    };
+    let said = fill(
+      &words::report().unheard,
+      &[
+        ("name", &row.query),
+        ("tries", &claimed.narration_tries.to_string()),
+        ("why", &why),
+        ("link", &link),
+      ],
+    );
+    if tell(app, run, &unheard_instruction(run, ask.room_id, said)).await {
+      note(
+        app,
+        run,
+        UNHEARD,
+        &format!("The room was told the narration has failed {} times.", claimed.narration_tries),
+      );
     }
   }
   let pending = match &script {
@@ -3267,7 +3301,7 @@ fn cut_error(why: &str, loss: &str) -> String {
 
 /// The room a run's end is told in: the one it names, else its owning account's private room. A run a unit
 /// owns, or one naming no owner, that names no room has none to tell, and its log says so.
-async fn tell(app: &App, run: i64, told: &Value) {
+async fn tell(app: &App, run: i64, told: &Value) -> bool {
   let _telling = app.stop.tell();
   let mut told = told.clone();
   if told["room"].is_null() {
@@ -3279,12 +3313,21 @@ async fn tell(app: &App, run: i64, told: &Value) {
     };
     match room {
       Ok(room) => told["room"] = json!(room),
-      Err(why) => return note(app, run, "told", &format!("The room was not told: {why}")),
+      Err(why) => {
+        note(app, run, "told", &format!("The room was not told: {why}"));
+        return false;
+      }
     }
   }
   match app.peers.instruct_end(&told).await {
-    Ok(()) => note(app, run, "told", "The room was told."),
-    Err(why) => note(app, run, "told", &format!("The room was not told: {why}")),
+    Ok(()) => {
+      note(app, run, "told", "The room was told.");
+      true
+    }
+    Err(why) => {
+      note(app, run, "told", &format!("The room was not told: {why}"));
+      false
+    }
   }
 }
 
@@ -3329,6 +3372,23 @@ fn instruction(run: i64, room: Option<i64>, said: String, summary: String) -> Va
     "kind": format!("research-ended:{run}"),
     "summary": summary,
     "events": [format!("research-ended:{run}")],
+  })
+}
+
+/// The run's log kind of the notice that its narration keeps failing, told once.
+pub const UNHEARD: &str = "unheard";
+
+/// The notice that a run's document has no narration yet and the daemon goes on trying, for the room the run
+/// names or its owning account's private room.
+fn unheard_instruction(run: i64, room: Option<i64>, said: String) -> Value {
+  let kind = format!("research-unheard:{run}");
+  json!({
+    "room": room.filter(|room| *room != 0),
+    "said": { "order": said },
+    "sort": "notice",
+    "kind": kind,
+    "summary": format!("The research {run}'s narration is not made"),
+    "events": [kind],
   })
 }
 

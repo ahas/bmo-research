@@ -59,6 +59,9 @@ section = "The narration"
 # The minutes a room's sound is waited for before its room is told without it (docs/runner.md, 「The narration's
 # sound」).
 tell_after_minutes = 3
+# The tries of a narration after which one that keeps failing is told, once, to the room that asked the run or
+# the category's recipients (docs/runner.md, 「The narration's sound」).
+tell_failing_after_tries = 3
 
 # What a deep dive's session is asked where its result is short of its shape (docs/runner.md, 「The deep
 # dive's page」): the question, `{missing}` set to what the result lacks.

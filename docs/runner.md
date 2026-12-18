@@ -549,8 +549,12 @@ of it once the sound is attached, or without it where the sound does not come so
   told then, the same brief and link, and the sound is still followed, asked again on every retry wait and
   attached to the document when it is made, with no second telling. A voice that is slow or a road that cannot
   speak the narration thus leaves the result read, never unheard.
+- **A sound that keeps failing is told once:** once the document has been tried `tell_failing_after_tries`
+  times, the room that asked the run is told, with `research-unheard:<run>`, the document's link, the
+  reason and that the daemon goes on trying; the run's log keeps `unheard` only where the room took it, so a
+  refused notice is told on the next try.
 - The run's log says what the document waits on under `filed`, each sound made or not, and why, under
-  `narration`, and the telling under `told`.
+  `narration`, a voice spoken in instead of the settings' one among them, and the telling under `told`.
 - **The run is closed before its sound is made:** its sessions are ended and its card given back, so nothing
   of agency stands for it while the voice speaks. What the document lacks is asked again on every retry
   wait, by the daemon's loop as a deep dive's pending page is, and a restart takes it up the same way.

@@ -124,7 +124,7 @@ How a document's narration is spoken, a deep dive's page's and a room's research
 
 | Key | Default | Meaning |
 |---|---|---|
-| `name` | empty | The voice the narration is spoken in; empty for the first voice the voice unit lists |
+| `name` | empty | The voice the narration is spoken in; empty for the first voice the voice unit serves now. A name the voice unit refuses as retired or unknown is replaced by that voice, the run's log naming both |
 
 ## Peers
 
