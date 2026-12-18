@@ -215,6 +215,44 @@ fn the_dossier_is_the_last_fenced_block_held_to_its_fields_and_no_licence_drops_
 }
 
 #[test]
+fn a_dossier_with_empty_sections_renders_no_heading_and_no_line_saying_none() {
+  let dossier = references::Dossier {
+    subject: references::Subject {
+      name: "Chiikawa".into(),
+      aliases: Vec::new(),
+      kind: "character".into(),
+    },
+    description: "A small round white character.".into(),
+    features: Vec::new(),
+    constraints: Vec::new(),
+    candidates: Vec::new(),
+    sources: Vec::new(),
+    unresolved: Vec::new(),
+  };
+  let words = words::document().reference("en");
+  let body = references::render(&dossier, words);
+  for heading in [
+    &words.appearance,
+    &words.aliases,
+    &words.constraints,
+    &words.candidates,
+    &words.sources,
+    &words.unresolved,
+  ] {
+    assert!(
+      !body.contains(&format!("## {heading}")),
+      "{heading} stands though it holds nothing: {body}"
+    );
+  }
+  assert!(body.contains(&format!("## {}", words.what)), "the description still stands: {body}");
+  assert!(body.contains(&format!("## {}", words.json)), "the candidate JSON still stands: {body}");
+  assert!(
+    !body.contains(&words.none),
+    "no line says there is none where a section holds nothing: {body}"
+  );
+}
+
+#[test]
 fn a_korean_dossier_is_written_in_korean_and_an_answer_with_no_dossier_is_not_one() {
   let english = DOSSIER;
   assert!(
