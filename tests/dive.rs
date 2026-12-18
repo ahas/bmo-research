@@ -607,6 +607,56 @@ async fn a_result_carrying_its_narration_asks_for_none() {
   assert_eq!(ground.spoken(), [translated(SCRIPT), SCRIPT.to_string()]);
 }
 
+#[tokio::test]
+async fn a_dive_s_result_whose_narration_came_back_empty_is_asked_apart_until_it_has_one() {
+  let ground = support::ground(|_| {}).await;
+  support::first_recipients(&ground.app).await;
+  let item = ground
+    .app
+    .store
+    .ask("it", "example.org/thing", "Thing-7B", "https://example.org/thing", Shape::Manual)
+    .unwrap();
+  file(&ground, 1, 501, manual_document());
+  ground.world.lock().unwrap().narration_blank = 1;
+
+  settle(&ground).await;
+
+  assert_eq!(ground.turns_named("research-1-narration").len(), 1, "the run's own ask came back empty");
+  let apart = ground.turns_named("research-1-narration-1");
+  assert_eq!(apart.len(), 1, "the missing script is asked apart, under the try's name");
+  let script = "The answer is short and plain.";
+  let written = ground.app.store.research_run(1).unwrap().written.unwrap();
+  assert!(
+    written.trim_end().ends_with(&format!("LISTEN:\n{script}")),
+    "the script is kept after the result: {written}"
+  );
+  assert_eq!(
+    ground.spoken(),
+    [translated(script), script.to_string()],
+    "both narrations speak the script"
+  );
+  let attached: Vec<String> = ground
+    .world
+    .lock()
+    .unwrap()
+    .attachments
+    .iter()
+    .filter(|a| a.document == 501)
+    .map(|a| a.name.clone())
+    .collect();
+  assert_eq!(
+    attached,
+    ["narration-ko.ogg", "narration-en.ogg"],
+    "both languages' sounds are attached"
+  );
+  assert_eq!(ground.app.store.item(item.id).unwrap().narrations, ["ko", "en"]);
+  let said = logged(&ground, "narration");
+  assert!(
+    said.contains(&"The narration was asked apart and came back.".to_string()),
+    "the log says the apart ask brought the script: {said:?}"
+  );
+}
+
 /// The lines the first run's log holds under `kind`.
 fn logged(ground: &Ground, kind: &str) -> Vec<String> {
   ground
