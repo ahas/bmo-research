@@ -942,6 +942,42 @@ fn a_node_marked_not_established_is_an_item_of_the_unconfirmed_list_and_no_secti
     "{}",
     drawn.body
   );
+  // A `PICTURES:` line standing before the section's content is dropped with the section: the content
+  // stays its held line, and nothing of the section is drawn under the one before it.
+  let pictured = format!(
+    "TITLE: Thing\n\nVERDICT:\nIt runs.\n\nSECTION: Claims\nFast.\n\nSECTION: Purpose ({})\nPICTURES: none \
+     :: nothing worth naming\n- What it is for\n\nSOURCE [1]: https://example.org/a :: the page\n",
+    en.not_established
+  );
+  let drawn = draw(&pictured, en);
+  assert!(!drawn.body.contains("## Purpose"), "{}", drawn.body);
+  assert!(
+    drawn.body.contains(&unconfirmed),
+    "the content line is held, not the picture line: {}",
+    drawn.body
+  );
+  assert!(!drawn.body.contains("nothing worth naming"), "{}", drawn.body);
+  assert_eq!(
+    drawn.body.matches("What it is for").count(),
+    1,
+    "the content stands once, in the unconfirmed list: {}",
+    drawn.body
+  );
+  // An `IMAGE:` line inside the section is dropped with it too: no picture is drawn under the section
+  // before it, while its `SOURCE` line still closes the sources.
+  let imaged = format!(
+    "TITLE: Thing\n\nVERDICT:\nIt runs.\n\nSECTION: Claims\nFast.\n\nSECTION: Purpose ({})\nIMAGE: \
+     https://example.org/p.jpg :: its shape\nSOURCE [1]: https://example.org/a :: the page\n",
+    en.not_established
+  );
+  let drawn = draw(&imaged, en);
+  assert!(
+    drawn.pictures.is_empty(),
+    "the section's picture is dropped with it: {:?}",
+    drawn.pictures
+  );
+  assert!(!drawn.body.contains("its shape"), "{}", drawn.body);
+  assert!(drawn.body.contains("[the page](https://example.org/a)"), "{}", drawn.body);
 }
 
 #[test]

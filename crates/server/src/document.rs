@@ -373,10 +373,14 @@ pub fn draw(result: &str, words: &Words) -> Drawn {
     }
     let line = raw.trim_end();
     let trimmed = line.trim();
-    if skipping && !opens(trimmed) && trimmed != "LISTEN:" && !boundary(trimmed) {
+    // The skip of an unestablished section ends only at the next block's boundary or at its `SOURCE`
+    // line, whose citation the sources list keeps; a structure line inside the section, a `PICTURES:`
+    // or `IMAGE:` line first of all, is dropped with it and held for nothing.
+    if skipping && !boundary(trimmed) && source_at(trimmed).is_none() {
       if let Some((_, held)) = unestablished.last_mut()
         && held.is_none()
         && !trimmed.is_empty()
+        && !opens(trimmed)
       {
         *held = Some(trimmed.strip_prefix("- ").unwrap_or(trimmed).to_owned());
       }
