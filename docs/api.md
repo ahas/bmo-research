@@ -792,7 +792,7 @@ search runner applies it, and the run writes its document in English, the questi
   speaks it translated as one text with the `narration_note`, the item's name set in: that it is a spoken
   narration kept as its transcript, to be translated in short sentences, its names, acronyms, figures and
   units kept as written. Each text handed to the voice is the narration's written words, and only those: the
-  voice unit derives the spoken words from it and checks them before it speaks. Each is spoken by the voice
+  voice unit says it as its mechanical conversion reads it. Each is spoken by the voice
   unit (「Calls this unit makes」) in the settings' voice, a
   text of at most the 4,000 characters the voice unit speaks: a longer one is spoken up to the last sentence
   that ends within them, and the run's log says so. Each synthesis is followed until it is spoken or has
@@ -859,8 +859,7 @@ search runner applies it, and the run writes its document in English, the questi
   `renderings`), and the page is drawn from what is kept: the English side from the checked English
   body where the check rewrote one, else from the run's result. A fix is counted applied once the page
   holding it is set in the archive.
-- **A narration that cannot be made** — no voice, a translation refused, a synthesis refused (the voice unit's
-  422 `unconverted-run` for spoken words it could not clear among them) or failed — leaves the
+- **A narration that cannot be made** — no voice, a translation refused, a synthesis refused or failed — leaves the
   document without that sound for now, and the sound is pending; why is written into the run's log under
   `narration`, the synthesis named with the length of the text it was asked to speak.
 - **A run told to its room has its document finished the same way** (`docs/runner.md`, 「The narration's
@@ -1128,8 +1127,8 @@ token stands below: a record is issued, read and taken back under the key, else 
   `POST /syntheses` with `voiceName`, `text`, the narration's written words, `language`, the narration's own
   (`ko` or `en`), `key`, the narration's (「The page」), so a repeat while that synthesis is waiting, speaking
   or done is answered with it and one after it failed makes a new one, `askedBy`, the supervisor whose turn
-  asked the run where one did, so the voice unit asks agency's transliterator seats as that supervisor, and no
-  `spoken`, so the voice unit derives the spoken words in that language, a narration spoken; `GET /syntheses/{synthesisId}` read every
+  asked the run where one did, which the voice unit only records, and no `spoken`, so the voice unit says the
+  text as its mechanical conversion reads it in that language, a narration spoken; `GET /syntheses/{synthesisId}` read every
   second until its `state` is `done` or `failed`, however long that takes, its `waitingOn` read as it
   stands, a 404 the synthesis gone, an unanswered read or a 5xx read again; and
   `GET /syntheses/{synthesisId}/sound`, the sound, OGG/Opus.
