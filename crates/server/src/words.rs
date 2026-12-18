@@ -484,20 +484,11 @@ pub struct SearchDocumentWords {
   pub review: String,
   pub news: String,
   pub picture_source: String,
-  /// The label an entry's `PICTURES:` line stands under: what the entry can be seen by.
-  pub pictures: String,
-  /// The word a `PICTURES: none` line's state is written as.
-  pub pictures_none: String,
-  /// What a section the runner writes for a node of the map nothing was established on is marked with and
-  /// says: the mark its name ends in, the labels of what was looked for and of why it stands empty, that
-  /// reason with `{sends}` set to the rewrites that asked for it, and why it shows no picture.
+  /// The word that says a value is absent, as a line's first field.
+  pub absent: String,
+  /// The mark a section's name ends in, in brackets, where the runner kept a node nothing was established
+  /// on, so the unconfirmed list carries it in place of a section.
   pub not_established: String,
-  pub looked_for: String,
-  pub empty_why: String,
-  pub empty_reason: String,
-  pub empty_picture: String,
-  pub mindmap: String,
-  pub links: String,
 }
 
 /// The words a run's document is written in, by language (`ko` or `en`, the two `document::language_of` gives).

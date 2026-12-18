@@ -871,28 +871,63 @@ fn a_summary_a_result_still_writes_is_folded_into_the_answer() {
 }
 
 #[test]
-fn an_entry_that_states_why_it_carries_no_picture_is_drawn_saying_so() {
+fn an_entry_that_states_why_it_carries_no_picture_draws_no_line_for_it() {
   let result = "TITLE: A cheap speaker\nTOPIC: Whether to buy it\n\nVERDICT:\nBuy the A.\n\n===ITEM===\n\
                 NAME: Speaker A\nA cheap speaker.\nPICTURES: none :: the listing and two reviews were \
                 opened, and neither shows the speaker itself\n";
 
-  let english = draw(result, words::search_document("en"));
-  assert!(
-    english.body.contains(
-      "- Pictures: None · the listing and two reviews were opened, and neither shows the speaker itself"
-    ),
-    "{}",
-    english.body
-  );
-  assert!(!english.body.contains("PICTURES"), "the line itself stands nowhere: {}", english.body);
-  assert!(english.pictures.is_empty(), "a reason fetches nothing: {:?}", english.pictures);
+  for language in ["en", "ko"] {
+    let drawn = draw(result, words::search_document(language));
+    assert!(!drawn.body.contains("PICTURES"), "the line itself stands nowhere: {}", drawn.body);
+    assert!(!drawn.body.contains("neither shows"), "{}", drawn.body);
+    assert!(drawn.body.contains("A cheap speaker."), "{}", drawn.body);
+    assert!(drawn.pictures.is_empty(), "a reason fetches nothing: {:?}", drawn.pictures);
+  }
+}
 
-  let ko = words::search_document("ko");
-  let korean = draw(result, ko);
+#[test]
+fn a_structure_line_that_says_only_that_nothing_is_there_is_not_drawn() {
+  for language in ["en", "ko"] {
+    let words = words::search_document(language);
+    let none = &words.absent;
+    let result = format!(
+      "TITLE: Speakers\n\nVERDICT:\nBuy the A.\n\n===ITEM===\nNAME: Speaker A\nADDRESS: none\nMAP:\n\
+       ROADVIEW: {none}\nRELEASED: none\nNEWER: {none}\nSTOCK: none :: x\nDEAL:\n\
+       REVIEW: none :: Loud and clear. :: https://example.org/r\nSTOCK: in stock :: 12\nUNCONFIRMED:\n"
+    );
+    let drawn = draw(&result, words);
+    for label in [&words.address, &words.map, &words.roadview, &words.released, &words.newer, &words.deal] {
+      assert!(!drawn.body.contains(label.as_str()), "{label}: {}", drawn.body);
+    }
+    assert!(!drawn.body.contains(none.as_str()), "{}", drawn.body);
+    assert!(
+      drawn
+        .body
+        .contains(&format!("> Loud and clear.\n> — {}, [↗](https://example.org/r)", words.review)),
+      "{}",
+      drawn.body
+    );
+    assert!(drawn.body.contains(&format!("- {}: in stock · 12", words.stock)), "{}", drawn.body);
+    assert!(!drawn.body.contains(&words.unconfirmed), "{}", drawn.body);
+  }
+}
+
+#[test]
+fn a_node_marked_not_established_is_an_item_of_the_unconfirmed_list_and_no_section() {
+  let en = words::search_document("en");
+  let result = format!(
+    "TITLE: Thing\n\nVERDICT:\nIt runs.\n\nSECTION: Claims\nFast.\n\nSECTION: Purpose ({})\nNODE: purpose\n\
+     - What it is for\n\nSOURCE [1]: https://example.org/a :: the page\n",
+    en.not_established
+  );
+  let drawn = draw(&result, en);
+  assert!(!drawn.body.contains("## Purpose"), "{}", drawn.body);
+  let unconfirmed = format!("## {}\n\n- Purpose: What it is for", en.unconfirmed);
+  assert!(drawn.body.contains(&unconfirmed), "{}", drawn.body);
   assert!(
-    korean.body.contains(&format!("- {}: {} · ", ko.pictures, ko.pictures_none)),
+    drawn.body.find(&unconfirmed) < drawn.body.find(&format!("## {}", en.sources)),
     "{}",
-    korean.body
+    drawn.body
   );
 }
 
@@ -2240,15 +2275,13 @@ async fn a_node_still_missing_is_sent_back_and_holds_nothing_back_once_the_sends
   let purpose = &map.nodes[6];
   let body = ground.run_documents()[0]["body"].as_str().unwrap().to_owned();
   let marked = format!("{} ({})", purpose.en, words.not_established);
-  for part in [
-    format!("## {marked}"),
-    format!("- {}: {}", words.looked_for, purpose.holds),
-    format!("- {}: The document was sent back {sends} times", words.empty_why),
-  ] {
-    assert!(body.contains(&part), "{part}: {body}");
-  }
+  let held = format!("- {}: {}", purpose.en, purpose.holds);
+  assert!(!body.contains(&format!("## {marked}")), "{body}");
+  assert!(!body.contains(&format!("## {}", purpose.en)), "{body}");
+  assert!(!body.contains("sent back"), "{body}");
+  assert!(body.contains(&held), "{held}: {body}");
   assert!(
-    body.find(&marked).unwrap() < body.find(&format!("## {}", words.unconfirmed)).unwrap(),
+    body.find(&held).unwrap() > body.find(&format!("## {}", words.unconfirmed)).unwrap(),
     "{body}"
   );
   let written = ground.app.store.research_run(1).unwrap().written.unwrap();
@@ -2281,12 +2314,10 @@ async fn a_korean_document_keeps_a_node_nothing_was_established_on_in_its_langua
 
   let words = words::search_document("ko");
   let body = ground.run_documents()[0]["body"].as_str().unwrap().to_owned();
-  for part in [
-    format!("## {} ({})", map.nodes[6].ko, words.not_established),
-    format!("- {}: {}", words.looked_for, support::translated(&map.nodes[6].holds).trim()),
-  ] {
-    assert!(body.contains(&part), "{part}: {body}");
-  }
+  let held = format!("- {}: {}", map.nodes[6].ko, support::translated(&map.nodes[6].holds).trim());
+  assert!(body.contains(&held), "{held}: {body}");
+  assert!(!body.contains(&format!("## {}", map.nodes[6].ko)), "{body}");
+  assert!(body.contains(&format!("## {}", words.unconfirmed)), "{body}");
 }
 
 #[tokio::test]
@@ -2890,12 +2921,11 @@ async fn a_section_with_no_picture_and_no_reason_is_sent_back_though_the_reviewe
   );
   assert!(said.contains("WHY: Every section carries one to three pictures"), "{said}");
   assert!(ground.turns_named("research-1-review-3").is_empty(), "the rewrite says where it looked");
+  let written = ground.app.store.research_run(1).unwrap().written.unwrap();
+  assert!(written.contains("two news pages carry text alone"), "the result kept is the rewrite");
   assert!(
-    ground.run_documents()[0]["body"]
-      .as_str()
-      .unwrap()
-      .contains("two news pages carry text alone"),
-    "the document filed is the rewrite"
+    !ground.run_documents()[0]["body"].as_str().unwrap().contains("carry text alone"),
+    "the document draws no line for it"
   );
 }
 

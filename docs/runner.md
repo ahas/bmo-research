@@ -261,12 +261,9 @@ link, because those are what the runner, and nothing else, gives a run.
 - **The result writes the map in map lines** under a `SECTION:` line: `NODE: <key>` marks the section as a
   preset node, `UNDER: <section name>` hangs it under another, `LINK: <section name> :: <relation>` links it to
   another.
-- **The document draws the map** where a section is marked with `NODE:`: its map lines stand nowhere, a section
-  headed by the map's word holds the Mermaid diagram right after the answer, the subject in its middle, and
-  under each linking node's heading a line names what it links to.
-- **A deep dive's page draws the map on both sides:** the translation keeps the diagram as written, so the
-  Korean side's is drawn again with the Korean headings standing where the English ones do and the Korean
-  title; a link keeps its relation as the result wrote it.
+- **The document draws no map:** a section marked with `NODE:` is a section like another; its map lines stand
+  nowhere in it and no diagram or links line is drawn for the map. A `mermaid` block a result writes itself
+  is drawn as written.
 
 ## The node passes
 
@@ -319,7 +316,7 @@ link, because those are what the runner, and nothing else, gives a run.
     reader is shown it, so a picture no reader ever sees fills nothing, and a picture shown for one product
     fills nothing for another. The reason is the entry's own `PICTURES: none :: <where it was looked for>`
     line, saying a picture was searched for and none passed; the fill is asked for the picture all the same,
-    and the line stays in the document for its reader. Written loose in the body it counts for no entry, and a
+    and the line is read by the run alone, the document drawing nothing for it. Written loose in the body it counts for no entry, and a
     `PICTURES:` line naming no reason states a fact alone.
 - **A result short of any of them is asked to fill them,** in a session of its own started as the run's seat
   with a page budget of its own, `pages` of `[fill]` in `prompts/runner.toml`, opening no branch and holding
@@ -424,10 +421,12 @@ link, because those are what the runner, and nothing else, gives a run.
     would have carried), `caption` and `marks`, each `x`, `y` and `label`.
   - **its charts and diagrams:** a fenced `chart` block (a Vega-Lite spec as JSON) and a fenced `mermaid` block
     stand in the body as the result wrote them.
-  - **its word on a picture that could not be had:** an entry's or a section's `PICTURES:` line stands as a
-    line of that entry or section itself, the state it gives and the reason after it written in the run's language, under the
-    pictures label of `prompts/search/document.toml` (「The fill」 reads it as the entry's answer to the
-    demand for a picture of its own).
+  - **nothing that only says something is absent:** a `PICTURES:` line is read by the run's own checks and
+    never drawn (「The fill」 reads it as the entry's answer to the demand for a picture of its own). An
+    `ADDRESS:`, `MAP:`, `ROADVIEW:`, `RELEASED:`, `NEWER:`, `STOCK:` or `DEAL:` line whose first field is empty,
+    `none` or the language's word for it (`absent` in `prompts/search/document.toml`) is left out, a
+    `REVIEW:` line with such a rating is drawn without the rating, and an `UNCONFIRMED:` heading with nothing
+    under it is left out.
   - **the narration:** a `LISTEN:` script is lifted out of the body and given to the document as sound: a
     run told to its room has it attached at the document's head (「The narration's sound」), a deep dive's
     page beside its page (「The deep dive's page」).
@@ -682,10 +681,12 @@ daemon finishes, held first to the shape the deep dive asked for.
 - **A node of the run's map still standing in no section is a finding of the runner's the same way,** worded by
   `[review]` `node_missing` and `node_missing_why`, and holds the document back no further once the sends are
   spent.
-- **A node the document to be filed still lacks stands in it all the same,** as a section the runner writes at
-  the body's end, before the narration: marked as its node, its name ending in the mark for not established,
-  saying what was looked for (what the node holds, translated for a Korean document) and why it stands empty,
-  in the words of `prompts/search/document.toml`. So the map and the document keep every node of the run.
+- **A node the document to be filed still lacks stays in what the run wrote,** as a section the runner writes
+  at the body's end, before the narration: marked as its node, its name ending in the mark for not established
+  (`prompts/search/document.toml`), holding one line of what the node holds (translated for a Korean document).
+  The document draws no section for it: it is an item of the unconfirmed part, `- <name>: <that line>`, the
+  part made before the sources where the result has none. So the map keeps every node of the run and a node
+  with nothing in it is no heading of the document.
 - **Each finding sends the whole document back,** to a session of the run's own standing — its instructions, its
   record whole and every capability it was given — asked with the rewrite question (`prompts/runner.toml`,
   `[review]`) with the findings set in, the task and the document, and named `research-<run>-rewrite-<n>`. That

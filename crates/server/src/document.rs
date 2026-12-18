@@ -4,7 +4,7 @@
 //! pictures kept beside it — and nothing of the structure lines themselves; a deep dive's held to its shape
 //! and filed as a page; and the filing of it in the artifact service.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::time::Duration;
 
 use base64::Engine;
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::App;
-use crate::mindmap::{self, MindMap};
+use crate::mindmap;
 use crate::page::{self, Figure, Side};
 use crate::reading;
 use crate::runner::PageAsk;
@@ -219,9 +219,6 @@ pub struct Drawn {
   pub pictures: Vec<Picture>,
   /// The result's script for the ear, lifted out of the body.
   pub narration: Option<String>,
-  /// The mind map the body draws, its nodes named as their sections are headed; none where no section is
-  /// marked as a node.
-  pub map: Option<MindMap>,
 }
 
 // The lines that open a block of the body.
@@ -355,11 +352,13 @@ pub fn draw(result: &str, words: &Words) -> Drawn {
   let mut narration: Vec<String> = Vec::new();
   let mut mode = Mode::Body;
   let mut answered = false;
-  // Where each heading of the body opens, and the answer's.
-  let mut opened: Vec<usize> = Vec::new();
-  let mut answer_at = None;
-  let mut heading = |body: &mut Vec<String>, text: &str| {
-    opened.push(body.len());
+  // Where the unconfirmed heading opens.
+  let mut unconfirmed_at = None;
+  // The sections the runner marked as not established, each as its name and the one line it holds, which
+  // the unconfirmed list carries in their place.
+  let mut unestablished: Vec<(String, Option<String>)> = Vec::new();
+  let mut skipping = false;
+  let heading = |body: &mut Vec<String>, text: &str| {
     body.push(String::new());
     body.push(format!("## {text}"));
     body.push(String::new());
@@ -368,22 +367,22 @@ pub fn draw(result: &str, words: &Words) -> Drawn {
   let pictures: HashMap<usize, PictureLine> =
     picture_lines(result).into_iter().map(|line| (line.at, line)).collect();
   let mapping = mindmap::map_lines(&lines);
-  let map =
-    Some(mindmap::read(result))
-      .filter(|map| map.nodes.iter().any(|node| node.marked))
-      .map(|mut map| {
-        for node in &mut map.nodes {
-          node.name = section_heading(&node.name, words).to_owned();
-        }
-        map
-      });
-  let mut linked = HashSet::new();
   for (index, raw) in lines.iter().enumerate() {
     if mapping.contains(&index) {
       continue;
     }
     let line = raw.trim_end();
     let trimmed = line.trim();
+    if skipping && !opens(trimmed) && trimmed != "LISTEN:" && !boundary(trimmed) {
+      if let Some((_, held)) = unestablished.last_mut()
+        && held.is_none()
+        && !trimmed.is_empty()
+      {
+        *held = Some(trimmed.strip_prefix("- ").unwrap_or(trimmed).to_owned());
+      }
+      continue;
+    }
+    skipping = false;
     if mode == Mode::Narration && !opens(trimmed) {
       narration.push(line.to_owned());
       continue;
@@ -422,22 +421,19 @@ pub fn draw(result: &str, words: &Words) -> Drawn {
       if answered {
         body.push(String::new());
       } else {
-        answer_at = Some(body.len());
         heading(&mut body, &words.answer);
         answered = true;
       }
     } else if let Some(name) = after(trimmed, "SECTION:") {
-      let shown = section_heading(name, words);
-      heading(&mut body, shown);
-      if let Some(map) = &map
-        && let Some(node) = map.nodes.iter().find(|node| node.name == shown)
-        && linked.insert(node.key.as_str())
-        && let Some(links) = map.links_of(&node.key)
-      {
-        body.push(format!("{}: {links}", words.links));
-        body.push(String::new());
+      let mark = format!(" ({})", words.not_established);
+      if let Some(bare) = name.strip_suffix(mark.as_str()) {
+        unestablished.push((section_heading(bare.trim(), words).to_owned(), None));
+        skipping = true;
+      } else {
+        heading(&mut body, section_heading(name, words));
       }
     } else if trimmed == "UNCONFIRMED:" {
+      unconfirmed_at = Some(body.len());
       heading(&mut body, &words.unconfirmed);
     } else if trimmed == "===ITEM===" {
       body.push(String::new());
@@ -446,11 +442,17 @@ pub fn draw(result: &str, words: &Words) -> Drawn {
       body.push(format!("### {name}"));
       body.push(String::new());
     } else if let Some(value) = after(trimmed, "ADDRESS:") {
-      body.push(format!("- {}: {value}", words.address));
+      if !absent(value, words) {
+        body.push(format!("- {}: {value}", words.address));
+      }
     } else if let Some(value) = after(trimmed, "MAP:") {
-      body.push(format!("- [{}]({value})", words.map));
+      if !absent(value, words) {
+        body.push(format!("- [{}]({value})", words.map));
+      }
     } else if let Some(value) = after(trimmed, "ROADVIEW:") {
-      body.push(format!("- [{}]({value})", words.roadview));
+      if !absent(value, words) {
+        body.push(format!("- [{}]({value})", words.roadview));
+      }
     } else if let Some(value) = after(trimmed, "MENU:") {
       body.push(String::new());
       body.push(format!("#### {}", words.menu));
@@ -460,18 +462,26 @@ pub fn draw(result: &str, words: &Words) -> Drawn {
       }
       mode = Mode::Menu;
     } else if let Some(value) = after(trimmed, "RELEASED:") {
-      body.push(format!("- {}: {value}", words.released));
+      if !absent(value, words) {
+        body.push(format!("- {}: {value}", words.released));
+      }
     } else if let Some(value) = after(trimmed, "NEWER:") {
-      body.push(format!("- {}: {value}", words.newer));
+      if !absent(value, words) {
+        body.push(format!("- {}: {value}", words.newer));
+      }
     } else if let Some(value) = after(trimmed, "STOCK:") {
-      body.push(format!("- {}: {}", words.stock, parts(value).join(" · ")));
+      if !absent(value, words) {
+        body.push(format!("- {}: {}", words.stock, parts(value).join(" · ")));
+      }
     } else if let Some(value) = after(trimmed, "DEAL:") {
-      body.push(format!("- {}: {}", words.deal, parts(value).join(" · ")));
+      if !absent(value, words) {
+        body.push(format!("- {}: {}", words.deal, parts(value).join(" · ")));
+      }
     } else if let Some(value) = after(trimmed, "REVIEW:") {
       let review = parts(value);
       body.push(match review.as_slice() {
-        [rating, said, page, ..] => format!("> {said}\n> — {}: {rating}, [↗]({page})", words.review),
-        [rating, said] => format!("> {said}\n> — {}: {rating}", words.review),
+        [rating, said, page, ..] => format!("> {said}\n> — {}, [↗]({page})", rated(rating, words)),
+        [rating, said] => format!("> {said}\n> — {}", rated(rating, words)),
         _ => format!("> {value}"),
       });
     } else if let Some(picture) = pictures.get(&index) {
@@ -501,21 +511,8 @@ pub fn draw(result: &str, words: &Words) -> Drawn {
       });
     } else if after(trimmed, MARK).is_some() {
       // Read with the picture above it.
-    } else if let Some(value) = after(trimmed, "PICTURES:") {
-      let fields = parts(value);
-      let [state, reason @ ..] = fields.as_slice() else {
-        continue;
-      };
-      let said = if state.eq_ignore_ascii_case(NO_PICTURE) {
-        words.pictures_none.as_str()
-      } else {
-        state
-      };
-      if !said.is_empty() {
-        let mut shown: Vec<&str> = vec![said];
-        shown.extend(reason.iter().filter(|field| !field.is_empty()).copied());
-        body.push(format!("- {}: {}", words.pictures, shown.join(" · ")));
-      }
+    } else if after(trimmed, "PICTURES:").is_some() {
+      // Read by the run's own checks, never drawn.
     } else if let Some(value) = after(trimmed, "MORE:") {
       if !value.is_empty() {
         body.push(value.to_owned());
@@ -528,6 +525,33 @@ pub fn draw(result: &str, words: &Words) -> Drawn {
       body.push(line.to_owned());
     }
   }
+  let held: Vec<String> = unestablished
+    .into_iter()
+    .map(|(name, held)| match held {
+      Some(held) => format!("- {name}: {held}"),
+      None => format!("- {name}"),
+    })
+    .collect();
+  match unconfirmed_at {
+    Some(at) => {
+      let start = at;
+      let end = (start + 3..body.len())
+        .find(|line| body[*line].starts_with("## "))
+        .map_or(body.len(), |line| line - 1);
+      if held.is_empty()
+        && body[start..end].iter().all(|line| line.starts_with("##") || line.trim().is_empty())
+      {
+        body.drain(start..end);
+      } else {
+        body.splice(end..end, held);
+      }
+    }
+    None if !held.is_empty() => {
+      heading(&mut body, &words.unconfirmed);
+      body.extend(held);
+    }
+    None => {}
+  }
   if !sources.is_empty() {
     heading(&mut body, &words.sources);
     for (mark, url, what) in &sources {
@@ -535,26 +559,24 @@ pub fn draw(result: &str, words: &Words) -> Drawn {
       body.push(format!("- {mark}[{what}]({url})"));
     }
   }
-  if let Some(map) = &map {
-    // The map stands right after the answer: before the next heading, or first where there is no answer.
-    let next = opened.iter().find(|at| answer_at.is_none_or(|answer| **at > answer));
-    let at = next.copied().unwrap_or(body.len());
-    let title = drawn.title.as_deref().unwrap_or(&words.mindmap);
-    body.splice(
-      at..at,
-      [
-        String::new(),
-        format!("## {}", words.mindmap),
-        String::new(),
-        format!("```mermaid\n{}\n```", mindmap::mermaid(map, title)),
-        String::new(),
-      ],
-    );
-  }
-  drawn.map = map;
   drawn.body = tidy(&body);
   drawn.narration = Some(narration.join("\n").trim().to_owned()).filter(|text| !text.is_empty());
   drawn
+}
+
+// Whether a structure line's value says only that there is nothing to show: its first field empty, or the
+// word for none.
+fn absent(value: &str, words: &Words) -> bool {
+  let first = parts(value).first().copied().unwrap_or_default();
+  first.is_empty() || first.eq_ignore_ascii_case("none") || first.eq_ignore_ascii_case(&words.absent)
+}
+
+// A review's attribution: its label, with the rating after it where there is one.
+fn rated(rating: &str, words: &Words) -> String {
+  match absent(rating, words) {
+    true => words.review.clone(),
+    false => format!("{}: {rating}", words.review),
+  }
 }
 
 // The body's lines with runs of blank lines folded to one, none at either end.

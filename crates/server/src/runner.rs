@@ -1775,8 +1775,8 @@ async fn finished(
 }
 
 /// The document with each node of the run's map it still lacks, after every ask for it, standing as a section
-/// of its own marked as not established, saying what was looked for and why it stands empty, and kept as what
-/// the run wrote (`docs/runner.md`, 「The review」).
+/// of its own marked as not established, holding what the node was to hold, which the document draws as an item
+/// of its unconfirmed part, and kept as what the run wrote (`docs/runner.md`, 「The review」).
 async fn nodes_kept(app: &App, going: &Going, document: String) -> String {
   let lacking = going.lacking(&document);
   if lacking.is_empty() {
@@ -1784,8 +1784,6 @@ async fn nodes_kept(app: &App, going: &Going, document: String) -> String {
   }
   let run = going.run;
   let language = document::run_language(going.ask.language.as_deref(), &going.ask.query);
-  let words = words::search_document(language);
-  let sends = words::runner().review.sends.to_string();
   let subject = head_line(&document, "TITLE:").unwrap_or_default();
   let mut sections = Vec::new();
   let mut named = Vec::new();
@@ -1803,15 +1801,7 @@ async fn nodes_kept(app: &App, going: &Going, document: String) -> String {
         ),
       }
     }
-    sections.push(format!(
-      "SECTION: {name}{}\nNODE: {}\n- {}: {holds}\n- {}: {}\nPICTURES: none :: {}\n",
-      unestablished(language),
-      node.key,
-      words.looked_for,
-      words.empty_why,
-      fill(&words.empty_reason, &[("sends", &sends)]),
-      words.empty_picture,
-    ));
+    sections.push(format!("SECTION: {name}{}\nNODE: {}\n- {holds}\n", unestablished(language), node.key));
     named.push(mindmap::node_label(&node.key, name));
   }
   let kept = mindmap::with_sections(&document, &sections.join("\n"));

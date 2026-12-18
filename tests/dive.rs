@@ -387,7 +387,7 @@ async fn a_report_s_korean_side_is_drawn_into_the_same_page_with_a_switch_and_to
 }
 
 #[tokio::test]
-async fn a_mapped_report_s_korean_side_draws_its_map_under_the_korean_headings() {
+async fn a_mapped_report_s_two_sides_draw_no_map() {
   let ground = support::ground(|_| {}).await;
   support::first_recipients(&ground.app).await;
   ground
@@ -403,9 +403,11 @@ async fn a_mapped_report_s_korean_side_draws_its_map_under_the_korean_headings()
   let html = ground.rewrites(501)[0]["html"].as_str().unwrap().to_owned();
   let korean = html.split("<article data-language=\"ko\"").nth(1).unwrap();
   let korean = korean.split("</article>").next().unwrap();
-  for label in [format!("[&quot;{KO}Report 501&quot;]"), format!("[&quot;{KO}Claims&quot;]")] {
-    assert!(korean.contains(&label), "{label} missing: {korean}");
+  let english = html.split("<article data-language=\"en\"").nth(1).unwrap();
+  for side in [korean, english] {
+    assert!(!side.contains("mermaid"), "{side}");
   }
+  assert!(korean.contains(&format!("{KO}Claims")), "{korean}");
 }
 
 #[tokio::test]

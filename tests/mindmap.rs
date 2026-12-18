@@ -1,9 +1,9 @@
 //! The mind map a result holds (docs/runner.md, 「The mind map」): its sections read as nodes placed and linked
-//! by their map lines, the preset nodes it still lacks, and the map drawn as a Mermaid diagram.
+//! by their map lines and the preset nodes it still lacks.
 
 use bmo_research_client::{PresetMap, PresetNode};
 use research_server::document::draw;
-use research_server::mindmap::{self, Link, MindMap, Node};
+use research_server::mindmap::{self, Link, Node};
 use research_server::words;
 
 const RESULT: &str = "TITLE: Thing-7B\n\
@@ -109,51 +109,17 @@ fn a_node_is_missing_until_a_section_is_marked_with_its_key() {
 }
 
 #[test]
-fn the_diagram_holds_the_subject_between_its_branches_with_links_dotted_and_labelled() {
-  let drawn = mindmap::mermaid(&mindmap::read(RESULT), "Thing-7B");
-  assert_eq!(
-    drawn,
-    "flowchart TD\n\
-     \x20 subject([\"Thing-7B\"])\n\
-     \x20 n0[\"Claims\"]\n\
-     \x20 n1[\"Figures\"]\n\
-     \x20 n2[\"Price\"]\n\
-     \x20 subject --- n0\n\
-     \x20 n0 --- n1\n\
-     \x20 n2 --- subject\n\
-     \x20 n1 -. \"backs\" .-> n0\n\
-     \x20 n2 -.-> n1"
-  );
-}
-
-#[test]
-fn a_label_s_marks_are_written_as_the_diagram_s_entity_codes() {
-  let map = MindMap {
-    nodes: vec![node("a", "say \"no\" <b> & `c` #1", None, false)],
-    links: Vec::new(),
-  };
-  assert!(
-    mindmap::mermaid(&map, "S").contains("n0[\"say #quot;no#quot; #lt;b#gt; #amp; #96;c#96; #35;1\"]")
-  );
-}
-
-#[test]
-fn a_mapped_result_s_document_draws_the_map_after_the_answer_and_names_each_node_s_links() {
+fn a_mapped_result_s_document_draws_no_map_and_no_links() {
   let words = words::search_document("en");
   let drawn = draw(RESULT, words);
-  let diagram = mindmap::mermaid(drawn.map.as_ref().unwrap(), "Thing-7B");
   assert_eq!(
     drawn.body,
     format!(
-      "## {}\n\nIt serves.\n\n## {}\n\n```mermaid\n{diagram}\n```\n\n## Claims\n\nThe maker says it is fast.\n\n\
-       ## Figures\n\n{}: Claims (backs)\n\n40 ms.\n\n## Price\n\n{}: Figures\n\n9 USD.\n\n## {}\n\nNODE: purpose",
-      words.answer, words.mindmap, words.links, words.links, words.unconfirmed
+      "## {}\n\nIt serves.\n\n## Claims\n\nThe maker says it is fast.\n\n## Figures\n\n40 ms.\n\n\
+       ## Price\n\n9 USD.\n\n## {}\n\nNODE: purpose",
+      words.answer, words.unconfirmed
     )
   );
-
-  let plain = draw("TITLE: Thing-7B\nVERDICT:\nIt serves.\nSECTION: Claims\nFast.\n", words);
-  assert_eq!(plain.map, None);
-  assert!(!plain.body.contains("mermaid"), "{}", plain.body);
 }
 
 #[test]

@@ -398,35 +398,42 @@ fn web_url(text: &str) -> bool {
 /// the draw.
 pub fn render(dossier: &Dossier, words: &ReferenceWords) -> String {
   let mut out = String::new();
-  heading(&mut out, &words.what);
-  out.push_str(&dossier.description);
-  out.push_str("\n\n");
-  heading(&mut out, &words.appearance);
-  out.push_str(&bullets(&dossier.features, words));
-  heading(&mut out, &words.aliases);
-  out.push_str(&bullets(&dossier.subject.aliases, words));
-  heading(&mut out, &words.constraints);
-  out.push_str(&bullets(&dossier.constraints, words));
-  heading(&mut out, &words.candidates);
-  out.push_str(&table(&dossier.candidates, words));
-  out.push_str("\n\n");
-  heading(&mut out, &words.sources);
-  let sources: Vec<String> = dossier
-    .sources
-    .iter()
-    .map(|source| format!("- {}: {}", cell(&source.what), source.url))
-    .collect();
-  out.push_str(&if sources.is_empty() { words.none.clone() } else { sources.join("\n") });
-  out.push_str("\n\n");
-  heading(&mut out, &words.unresolved);
-  let unresolved: Vec<String> = dossier
-    .unresolved
-    .iter()
-    .enumerate()
-    .map(|(at, line)| format!("{}. {}", at + 1, line))
-    .collect();
-  out.push_str(&if unresolved.is_empty() { words.none.clone() } else { unresolved.join("\n") });
-  out.push_str("\n\n");
+  let list = |items: Vec<String>| (!items.is_empty()).then(|| items.join("\n"));
+  let bulleted = |items: &[String]| list(items.iter().map(|item| format!("- {}", cell(item))).collect());
+  let sources = list(
+    dossier
+      .sources
+      .iter()
+      .map(|source| format!("- {}: {}", cell(&source.what), source.url))
+      .collect(),
+  );
+  let unresolved = list(
+    dossier
+      .unresolved
+      .iter()
+      .enumerate()
+      .map(|(at, line)| format!("{}. {}", at + 1, line))
+      .collect(),
+  );
+  let sections = [
+    (&words.what, Some(dossier.description.clone()).filter(|text| !text.trim().is_empty())),
+    (&words.appearance, bulleted(&dossier.features)),
+    (&words.aliases, bulleted(&dossier.subject.aliases)),
+    (&words.constraints, bulleted(&dossier.constraints)),
+    (
+      &words.candidates,
+      (!dossier.candidates.is_empty()).then(|| table(&dossier.candidates, words)),
+    ),
+    (&words.sources, sources),
+    (&words.unresolved, unresolved),
+  ];
+  for (name, body) in sections {
+    if let Some(body) = body {
+      heading(&mut out, name);
+      out.push_str(&body);
+      out.push_str("\n\n");
+    }
+  }
   heading(&mut out, &words.json);
   out.push_str("```json\n");
   out.push_str(&serde_json::to_string_pretty(dossier).expect("a dossier always renders"));
@@ -436,13 +443,6 @@ pub fn render(dossier: &Dossier, words: &ReferenceWords) -> String {
 
 fn heading(out: &mut String, name: &str) {
   out.push_str(&format!("## {name}\n\n"));
-}
-
-fn bullets(items: &[String], words: &ReferenceWords) -> String {
-  let lines: Vec<String> = items.iter().map(|item| format!("- {}", cell(item))).collect();
-  let mut out = if lines.is_empty() { words.none.clone() } else { lines.join("\n") };
-  out.push_str("\n\n");
-  out
 }
 
 fn table(candidates: &[Candidate], words: &ReferenceWords) -> String {
