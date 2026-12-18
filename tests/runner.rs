@@ -910,6 +910,17 @@ fn a_structure_line_that_says_only_that_nothing_is_there_is_not_drawn() {
       drawn.body
     );
     assert!(drawn.body.contains(&format!("- {}: in stock · 12", words.stock)), "{}", drawn.body);
+    assert_eq!(
+      drawn.body.matches(&format!("- {}: ", words.stock)).count(),
+      1,
+      "the stock line is drawn once, for the value that has one: {}",
+      drawn.body
+    );
+    assert!(
+      !drawn.body.contains("none · x"),
+      "the stock line that says only none is not drawn: {}",
+      drawn.body
+    );
     assert!(!drawn.body.contains(&words.unconfirmed), "{}", drawn.body);
   }
 }
