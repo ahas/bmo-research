@@ -3414,3 +3414,66 @@ fn the_task_and_the_fill_mark_an_unfound_node_as_the_document_reads_it() {
   let why = words::runner().review.node_missing_why.clone();
   assert!(why.contains(&format!("`({en})`")), "{why}");
 }
+
+#[tokio::test]
+async fn a_room_s_run_that_fails_tells_its_room_the_receiver_s_fixed_line_with_its_reason() {
+  let (ground, _base, client) = served().await;
+  ground.world.lock().unwrap().raw.insert(1, "Thing-7B is a model.".into());
+  client
+    .ask_research(&ResearchRunAsk {
+      key: "search".into(),
+      query: "Which engine serves Thing-7B?".into(),
+      room_id: Some(5),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+  let run = closed(&ground, 1).await;
+  assert_eq!(run.outcome.as_deref(), Some("failed"), "{:?}", run.error);
+  let told = ground.asked_path("receiver", "POST", "/instructions");
+  assert_eq!(told.len(), 1);
+  let line = &told[0].body["line"];
+  assert_eq!(line["code"], "research-failed");
+  assert_eq!(line["run"], 1);
+  assert!(line["why"].as_str().unwrap().contains("no TITLE: line"), "{line}");
+  assert_eq!(Some(line["why"].as_str().unwrap()), run.error.as_deref());
+}
+
+#[tokio::test]
+async fn a_room_s_run_handed_back_cut_tells_its_room_the_fixed_line_and_an_answer_carries_none() {
+  let (ground, _base, client) = served().await;
+  ground.world.lock().unwrap().holding = true;
+  client
+    .ask_research(&ResearchRunAsk {
+      key: "search".into(),
+      query: "Which engine serves Thing-7B?".into(),
+      room_id: Some(5),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+  while ground.turns_named("research-1-preset").is_empty() {
+    tokio::time::sleep(Duration::from_millis(10)).await;
+  }
+  assert_eq!(research_server::runner::hand_back(&ground.app).await, 1);
+  let told = ground.asked_path("receiver", "POST", "/instructions");
+  assert_eq!(told.len(), 1);
+  let line = &told[0].body["line"];
+  assert_eq!((line["code"].as_str(), line["run"].as_i64()), (Some("research-failed"), Some(1)));
+  assert!(line["why"].as_str().unwrap().contains("research unit stopped"), "{line}");
+
+  let (ground, _base, client) = served().await;
+  ground.world.lock().unwrap().raw.insert(1, narrated_result(1, "Thing-7B serves fastest on the second engine."));
+  client
+    .ask_research(&ResearchRunAsk {
+      key: "search".into(),
+      query: "Which engine serves Thing-7B?".into(),
+      room_id: Some(5),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+  closed(&ground, 1).await;
+  let told = ground.asked_path("receiver", "POST", "/instructions");
+  assert!(told.iter().all(|asked| asked.body.get("line").is_none()), "an answer says no failure");
+}

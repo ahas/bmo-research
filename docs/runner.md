@@ -857,6 +857,9 @@ daemon finishes, held first to the shape the deep dive asked for.
   voice, then the link, and no grounds, sources or document text in the chat.
 - **A result that could not be filed** is told whole; **a run with no answer** is told what it could not do;
   **a cut run** hands what it had written as unfinished, or one line saying the work was cut off.
+- **A run that failed or was cut says so at once:** its instruction carries the receiver's fixed line
+  `research-failed` with the run and the reason it closed with, which the receiver says into the room as it
+  takes the instruction; the instruction itself goes to the chat agent as before, to explain.
 - **A run the daemon asks for its own deep dive tells no room:** the dive's notices are its report
   (`docs/api.md`, 「The deep dive」), and its document is the page the daemon finishes (「The deep dive's
   page」).

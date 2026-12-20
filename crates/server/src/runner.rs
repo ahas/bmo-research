@@ -3075,7 +3075,7 @@ async fn ended(app: &App, going: &Going, model: &str, result: Result<Finished, S
     Err(why) => match going.loss() {
       Some(loss) => {
         let told = match app.store.research_run(run) {
-          Ok(row) => Some(cut_instruction(&row)),
+          Ok(row) => Some(cut_instruction(&row, &cut_error(why, &loss))),
           Err(why) => {
             eprintln!(
               "bmo-research: research {run} was cut and its row was not read, so its room is not told: {why:?}"
@@ -3430,6 +3430,13 @@ fn instruction(run: i64, room: Option<i64>, said: String, summary: String) -> Va
   })
 }
 
+/// The instruction of a run that ended without an answer, with the receiver's fixed line saying so at once.
+fn failed_instruction(run: i64, room: Option<i64>, said: String, summary: String, why: &str) -> Value {
+  let mut body = instruction(run, room, said, summary);
+  body["line"] = json!({ "code": "research-failed", "run": run, "why": why });
+  body
+}
+
 /// The run's log kind of the notice that its narration keeps failing, told once.
 pub const UNHEARD: &str = "unheard";
 
@@ -3482,11 +3489,15 @@ pub fn whole_instruction(
       ask.query.trim()
     ),
   };
-  instruction(run, ask.room_id, said, format!("The research {run} ended"))
+  let summary = format!("The research {run} ended");
+  match result {
+    Ok(_) => instruction(run, ask.room_id, said, summary),
+    Err(why) => failed_instruction(run, ask.room_id, said, summary, why),
+  }
 }
 
 /// A cut run: what it had written, handed back as unfinished, or one line saying the work was cut off.
-pub fn cut_instruction(row: &ResearchRunRow) -> Value {
+pub fn cut_instruction(row: &ResearchRunRow, why: &str) -> Value {
   let asked = Some(row.query.trim())
     .filter(|q| !q.is_empty())
     .map(|q| format!(" (\"{q}\")"))
@@ -3503,7 +3514,7 @@ pub fn cut_instruction(row: &ResearchRunRow) -> Value {
       row.key
     ),
   };
-  instruction(row.id, row.room_id, said, format!("The research {} was cut", row.id))
+  failed_instruction(row.id, row.room_id, said, format!("The research {} was cut", row.id), why)
 }
 
 /// Everything an owner held of agency given back by the owner's release; the sessions agency ended with it, or
@@ -3615,7 +3626,7 @@ async fn give_back_runs(app: &Arc<App>, why: &str) -> (usize, Vec<(i64, String)>
     if closed == Some(true) {
       note(app, row.id, "ended", &format!("The research was cut: {why}."));
       if row.tells {
-        tell(app, row.id, &cut_instruction(row)).await;
+        tell(app, row.id, &cut_instruction(row, why)).await;
       }
     }
   }

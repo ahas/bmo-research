@@ -1159,7 +1159,9 @@ token stands below: a record is issued, read and taken back under the key, else 
   category's first recipient and where a run naming no room, or an engine that does not come, is told;
   `POST /instructions`, a report line, the notice
   that an engine has not come, or a research run's end (`room`, null where the run named none, `sort` `notice`,
-  `kind` `research-ended:<run>`, `said`, `summary` and `events`).
+  `kind` `research-ended:<run>`, `said`, `summary` and `events`); the end of a run that failed or was cut carries
+  also `line`, the receiver's fixed line `{"code": "research-failed", "run", "why"}` it says into the room at
+  once, `why` being the reason the run closed with.
 - **the tool host:** on its control socket, under this unit's key or, where that is refused, the issuer token it
   keeps (`docs/settings.md`,
   「The tool host」): `GET /namespaces/web/tools` page by page, read for each tool's `listing`;
