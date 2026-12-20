@@ -3463,7 +3463,12 @@ async fn a_room_s_run_handed_back_cut_tells_its_room_the_fixed_line_and_an_answe
   assert!(line["why"].as_str().unwrap().contains("research unit stopped"), "{line}");
 
   let (ground, _base, client) = served().await;
-  ground.world.lock().unwrap().raw.insert(1, narrated_result(1, "Thing-7B serves fastest on the second engine."));
+  ground
+    .world
+    .lock()
+    .unwrap()
+    .raw
+    .insert(1, narrated_result(1, "Thing-7B serves fastest on the second engine."));
   client
     .ask_research(&ResearchRunAsk {
       key: "search".into(),
