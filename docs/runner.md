@@ -250,6 +250,9 @@ link, because those are what the runner, and nothing else, gives a run.
 - **Which runs carry a map:** a room's `search` that of the preset it names; a room's `search` naming no
   preset and continuing no earlier run picks one in its choice turn before its first turn; a deep dive that
   of its category's preset, none where the category names none; a `references` run never.
+- **A `survey` map is for a question after the values several official sources state:** each subject's
+  official page is read, each value is cited with its page and date, and no maker figure is taken as a
+  baseline and no community review is added; it is not a deep dive, as `simple` is not.
 - **The choice turn** is named `research-<run>-preset` and lists every preset the store holds, each as its
   name, its purpose and its nodes' keys. Its first non-empty line, trimmed, must equal a preset's name; an
   empty answer, one naming no preset, or one that did not come back takes `default`, which the run's log

@@ -103,6 +103,49 @@ to = "answer"
 label = "뒷받침"
 
 [[presets]]
+name = "survey"
+purpose = "The nodes a question after the values or facts several official sources state is mapped by: what is looked for, what each source states, and how the values compare."
+
+[[presets.map.nodes]]
+key = "scope"
+ko = "조사 범위"
+en = "Scope"
+holds = "What is looked for, about which subjects, and as of when."
+
+[[presets.map.nodes]]
+key = "values"
+ko = "출처별 값"
+en = "Values by source"
+holds = "For each subject, the value its official page states, with the page and the date it stands as of."
+
+[[presets.map.nodes]]
+key = "comparison"
+ko = "비교"
+en = "Comparison"
+holds = "The values set side by side: what agrees, what differs, and where the unit or the term is not the same."
+
+[[presets.map.nodes]]
+key = "gaps"
+ko = "빈 곳과 어긋남"
+en = "Gaps and conflicts"
+holds = "What no official page states, where official pages disagree, and any value taken from an unofficial source, marked as such."
+
+[[presets.map.links]]
+from = "values"
+to = "scope"
+label = "범위"
+
+[[presets.map.links]]
+from = "comparison"
+to = "values"
+label = "비교"
+
+[[presets.map.links]]
+from = "gaps"
+to = "values"
+label = "보완"
+
+[[presets]]
 name = "troubleshoot"
 purpose = "The nodes a fault to be fixed is mapped by: what is seen, what causes it, what the maker and the community say, and what worked here."
 

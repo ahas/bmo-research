@@ -5,8 +5,8 @@
 use crate::support;
 
 use bmo_research_client::{
-  CategoryChange, CategoryShape, ItemState, NewCategory, NewSource, OriginKind, RecipientKind, Running,
-  Shape,
+  CategoryChange, CategoryShape, ItemState, NewCategory, NewSource, OriginKind, PresetPut, RecipientKind,
+  Running, Shape,
 };
 use research_server::relations::Object;
 use research_server::sources::{Candidate, ItemKind};
@@ -457,11 +457,12 @@ fn a_new_store_holds_the_seeded_presets_and_keeps_what_a_category_and_a_run_name
   let dir = support::scratch().join("research");
   let store = Store::open(&dir).unwrap();
   let names: Vec<String> = store.presets().unwrap().into_iter().map(|p| p.name).collect();
-  assert_eq!(names, ["default", "simple", "troubleshoot"]);
+  assert_eq!(names, ["default", "simple", "survey", "troubleshoot"]);
   let keys = |name: &str| -> Vec<String> {
     store.preset(name).unwrap().map.nodes.into_iter().map(|node| node.key).collect()
   };
   assert_eq!(keys("simple"), ["answer", "basis"]);
+  assert_eq!(keys("survey"), ["scope", "values", "comparison", "gaps"]);
   assert_eq!(
     keys("troubleshoot"),
     ["symptom", "causes", "maker-guidance", "community-fixes", "verification", "our-fix"]
@@ -635,4 +636,32 @@ fn a_category_takes_a_topic_beside_the_first_three() {
   );
   // A topic's items take its shape.
   assert_eq!(research_server::store::item_shape(CategoryShape::Topic, None), Shape::Topic);
+}
+
+#[test]
+fn a_store_at_version_29_gains_the_survey_preset_and_keeps_a_preset_the_owner_changed() {
+  let dir = support::scratch().join("research");
+  let kept = {
+    let store = Store::open(&dir).unwrap();
+    let changed = store.preset("default").unwrap();
+    store
+      .put_preset(
+        "default",
+        &PresetPut {
+          purpose: "Changed by the owner.".into(),
+          map: changed.map.clone(),
+        },
+      )
+      .unwrap();
+    store.preset("default").unwrap()
+  };
+  let conn = rusqlite::Connection::open(dir.join("research.db")).unwrap();
+  conn.execute("delete from presets where name = 'survey'", []).unwrap();
+  conn.pragma_update(None, "user_version", 29).unwrap();
+  drop(conn);
+
+  let store = Store::open(&dir).unwrap();
+  assert_eq!(store.version().unwrap(), 30);
+  assert_eq!(store.preset("survey").unwrap().map.nodes.len(), 4);
+  assert_eq!(store.preset("default").unwrap(), kept, "a preset the owner changed is left as it is");
 }

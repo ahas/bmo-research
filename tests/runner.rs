@@ -2090,7 +2090,7 @@ async fn a_room_s_run_naming_no_preset_picks_one_in_its_choice_turn() {
   let choice = ground.turns_named("research-1-preset");
   assert_eq!(choice.len(), 1);
   let choice_prompt = choice[0]["prompt"].as_str().unwrap();
-  for name in ["default", "simple", "troubleshoot"] {
+  for name in ["default", "simple", "survey", "troubleshoot"] {
     let preset = words::seed_preset(name);
     assert!(choice_prompt.contains(&format!("- {name} :: {}", preset.purpose)), "{choice_prompt}");
   }

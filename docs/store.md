@@ -1,7 +1,7 @@
 # The store
 
 One SQLite file, `research.db`, in the folder the settings' `store` names under the data root. Its schema
-starts at the 1.0.0 baseline, version 20 in the file's own `user_version`, and is at version 28 now: the
+starts at the 1.0.0 baseline, version 20 in the file's own `user_version`, and is at version 30 now: the
 daemon, and `bmo-research migrate`, make the baseline's tables as they start where the file has none, with
 the three first categories (`docs/api.md`, 「categories」), and then take each step after the baseline, each in
 a transaction of its own that records its version. Version 21 keeps the owner an item and a research run are
@@ -17,8 +17,8 @@ service (`docs/design.md`, 「Who reaches what」). A row standing before it own
 `bmo-research own` settles it. Version 27 adds `presets`, `preset` on `categories`, and `preset` and `nodes`
 on `research_runs`. Version 28 keeps `language` on `research_runs`, the language a room's research was asked
 in (`ko` or `en`), or null where none was named. Version 29 seeds `presets` from `prompts/presets.toml` in
-that step alone, with `default`, `simple` and `troubleshoot`, each inserted only where the store holds none
-of that name, so a change of one of them is kept.
+that step, with `default`, `simple` and `troubleshoot`; version 30 seeds `survey` the same way, each inserted
+only where the store holds none of that name, so a change of one of them is kept.
 An install from the last release before 1.0.0 holds version 20 and the baseline's schema,
 and takes the steps after it. A store of an older version is refused, with its version named: the last
 release before 1.0.0 brings it up first. One newer than the binary is refused too. A write that finds
@@ -47,8 +47,8 @@ read, refuse the read, naming the column and what it holds.
 ## `presets`
 
 The node sets a research's mind map starts from (`docs/api.md`, 「presets」). A store is seeded with `default`,
-for a thing somebody made, `simple`, for a question after one value or fact, and `troubleshoot`, for a fault
-to be fixed.
+for a thing somebody made, `simple`, for a question after one value or fact, `survey`, for a question after
+the values several official sources state, and `troubleshoot`, for a fault to be fixed.
 
 | Column | Holds |
 |---|---|

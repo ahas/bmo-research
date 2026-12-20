@@ -48,7 +48,7 @@ inside = "IN SCOPE"
 question = """
 Before any research, choose the mind-map preset the task below is researched with. The presets, each as its name, its purpose and the keys of the nodes it holds:
 {presets}
-Read the question the task asks and choose the one preset whose purpose fits it: a question after one value or fact, a question about a thing somebody made, a fault to be fixed. Where none fits plainly, take `default`. Write one line and nothing else: the chosen preset's name alone. Write no sentence, no heading, no list and nothing else."""
+Read the question the task asks and choose the one preset whose purpose fits it: a question after one value or fact, a question that gathers the values or facts several official sources state and sets them side by side, a question about a thing somebody made, a fault to be fixed. A question after what a maker's or provider's own pages state is the gathering kind, not the question about the thing itself: judging the thing is what `default` is for. Where none fits plainly, take `default`. Write one line and nothing else: the chosen preset's name alone. Write no sentence, no heading, no list and nothing else."""
 
 # What a run's session is asked where its result carries no `LISTEN:` script (docs/runner.md, 「The
 # narration」): the question, and the rulebook and its section the narration is written by.

@@ -31,7 +31,8 @@ const BASELINE: i64 = 20;
 /// owner of a category and of a stack row, and marks each owned thing whose owner relation the account service
 /// holds; the seventh keeps the node presets, the one a category names, and the one a research run was
 /// asked with beside its nodes as they stood then; the eighth keeps the language a room's research was
-/// asked in; and the ninth seeds the presets from `prompts/presets.toml` (`docs/store.md`).
+/// asked in; the ninth seeds the presets from `prompts/presets.toml`, and the tenth seeds those the file gained
+/// since (`docs/store.md`).
 const STEPS: &[&str] = &[
   "
   alter table queue add column owner_account integer;
@@ -77,10 +78,12 @@ const STEPS: &[&str] = &[
   ",
   // The table the seventh step made is filled by `seed_presets`, run in this step alone.
   "",
+  // `seed_presets` runs again, adding the presets the file gained since.
+  "",
 ];
 
-/// The version whose step seeds the presets, each only where the store holds none of that name.
-const PRESETS_VERSION: i64 = 29;
+/// The versions whose steps seed the presets, each only where the store holds none of that name.
+const PRESETS_VERSIONS: [i64; 2] = [29, 30];
 
 /// The preset a research is mapped by where none is named, which is never removed.
 pub const DEFAULT_PRESET: &str = "default";
@@ -2896,7 +2899,7 @@ fn migrate(conn: &Connection) -> Result<(), String> {
     let stepped = || -> rusqlite::Result<()> {
       let unit = conn.unchecked_transaction()?;
       unit.execute_batch(step)?;
-      if to == PRESETS_VERSION {
+      if PRESETS_VERSIONS.contains(&to) {
         seed_presets(&unit)?;
       }
       unit.pragma_update(None, "user_version", to)?;

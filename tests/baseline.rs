@@ -53,7 +53,7 @@ fn a_store_with_no_schema_takes_the_baseline_whole_with_its_first_categories() {
   installed(&install, 20);
   drop(Store::open(&install).unwrap());
 
-  assert_eq!(schema_version(), 29);
+  assert_eq!(schema_version(), 30);
   assert_eq!(shape(&dir.join("research.db")), shape(&install.join("research.db")));
   let queue = columns(&dir.join("research.db"), "queue");
   assert!(
@@ -99,7 +99,7 @@ fn an_install_at_the_last_release_before_the_baseline_takes_the_steps_after_it_o
 
   for _ in 0..2 {
     let store = Store::open(&dir).unwrap();
-    assert_eq!(store.version().unwrap(), 29);
+    assert_eq!(store.version().unwrap(), 30);
     assert!(store.categories().unwrap().is_empty(), "no category is seeded into an install");
     assert_eq!(store.presets().unwrap().len(), 3, "an install is seeded with the three presets, once");
     assert_eq!(store.item_owner(1).unwrap(), None, "an item standing before the step names no owner");
@@ -129,7 +129,7 @@ fn a_store_at_the_seeding_step_keeps_what_it_changed_and_gains_the_preset_it_lac
     .unwrap();
 
   let store = Store::open(&dir).unwrap();
-  assert_eq!(store.version().unwrap(), 29);
+  assert_eq!(store.version().unwrap(), 30);
   let kept = store.preset("troubleshoot").unwrap();
   assert_eq!((kept.purpose.as_str(), kept.map.nodes.len(), kept.map.links.len()), ("kept", 0, 0));
   assert_eq!(
