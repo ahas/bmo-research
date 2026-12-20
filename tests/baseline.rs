@@ -101,7 +101,7 @@ fn an_install_at_the_last_release_before_the_baseline_takes_the_steps_after_it_o
     let store = Store::open(&dir).unwrap();
     assert_eq!(store.version().unwrap(), 30);
     assert!(store.categories().unwrap().is_empty(), "no category is seeded into an install");
-    assert_eq!(store.presets().unwrap().len(), 3, "an install is seeded with the three presets, once");
+    assert_eq!(store.presets().unwrap().len(), 4, "an install is seeded with the four presets, once");
     assert_eq!(store.item_owner(1).unwrap(), None, "an item standing before the step names no owner");
     drop(store);
     assert_eq!(shape(&path), stepped);
