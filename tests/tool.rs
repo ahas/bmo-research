@@ -464,6 +464,12 @@ async fn stop_with_a_run_stops_that_one_run_and_refuses_one_that_ended() {
       nodes: None,
     })
     .unwrap();
+  research_server::relations::own(
+    &ground.app,
+    Some(support::account()),
+    &research_server::relations::Object::Run(run),
+  )
+  .await;
   let stopped = research_tool::answer(handed(&root, "research/stop", json!({"run": run}), &asking)).await;
   assert_eq!(stopped["isError"], false, "{stopped}");
   assert!(

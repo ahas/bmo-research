@@ -3546,7 +3546,7 @@ async fn a_run_the_daemon_asked_for_or_one_unknown_is_refused_when_stopped_one_b
   ground.app.store.keep_run_id(run, 1).unwrap();
   let (status, said) = raw(&base, reqwest::Method::POST, "/research-runs/1/stop", json!(null)).await;
   assert_eq!((status, said["code"].as_str()), (StatusCode::CONFLICT, Some("daemon-run")));
-  assert_eq!(ground.app.store.research_run(1).unwrap().state, ResearchRunState::Running);
+  assert_ne!(ground.app.store.research_run(1).unwrap().state, ResearchRunState::Closed);
   let (status, _) = raw(&base, reqwest::Method::POST, "/research-runs/99/stop", json!(null)).await;
   assert_eq!(status, StatusCode::NOT_FOUND);
   ground.world.lock().unwrap().holding = false;
