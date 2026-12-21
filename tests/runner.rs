@@ -158,7 +158,7 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
     ("owner", json!("the owner")),
     ("source", json!("search")),
     ("role", json!("voyager")),
-    ("branches", json!(5)),
+    ("branches", json!(3)),
     ("pages", json!(20)),
     ("branchPages", json!(6)),
     ("chat", json!(5)),
@@ -196,7 +196,7 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
   let turn = &ground.turns_named("research-1")[0];
   assert!(turn["prompt"].as_str().unwrap().contains("Which engine serves Thing-7B fastest?"));
   assert!(
-    turn["prompt"].as_str().unwrap().contains("may open up to 5 branches")
+    turn["prompt"].as_str().unwrap().contains("may open up to 3 branches")
       && turn["prompt"].as_str().unwrap().contains("at most 20 pages")
   );
   for part in ["provider", "model", "mapping", "workKey", "cwd"] {
@@ -791,6 +791,11 @@ async fn the_research_settings_are_read_changed_and_refused_where_they_do_not_st
   );
   let keys: Vec<&str> = read.keys.iter().map(|k| k.key.as_str()).collect();
   assert_eq!(keys, ["search", "references"]);
+  assert_eq!(read.keys[0].branches, 3);
+  assert_eq!(
+    (read.verify_provider.as_str(), read.verify_model.as_str()),
+    ("claude-code", "claude-sonnet-5-5")
+  );
   assert_eq!(read.engines.unwrap()[0].name, "example-engine");
   let issued = &ground.asked_path("tool-host", "POST", "/tool-sessions")[0].body;
   assert_eq!(issued["namespaces"], json!(["explorer"]));
@@ -802,9 +807,11 @@ async fn the_research_settings_are_read_changed_and_refused_where_they_do_not_st
     .set_research_settings(&ResearchSettingsChange {
       branch_role: Some("scout".into()),
       host_interval_ms: Some(Some(250)),
+      verify_provider: Some(String::new()),
+      verify_model: Some("tester-model".into()),
       keys: Some(vec![ResearchKeySettings {
         key: "search".into(),
-        branches: 3,
+        branches: 2,
         pages: None,
         branch_pages: Some(5),
       }]),
@@ -817,8 +824,10 @@ async fn the_research_settings_are_read_changed_and_refused_where_they_do_not_st
     ("set", "scout", Some(250))
   );
   let search = changed.keys.iter().find(|k| k.key == "search").unwrap();
-  assert_eq!((search.branches, search.pages, search.branch_pages), (3, Some(20), Some(5)));
-  assert_eq!(client.research_settings().await.unwrap().keys, changed.keys);
+  assert_eq!((search.branches, search.pages, search.branch_pages), (2, Some(20), Some(5)));
+  let again = client.research_settings().await.unwrap();
+  assert_eq!(again.keys, changed.keys);
+  assert_eq!((again.verify_provider.as_str(), again.verify_model.as_str()), ("", "tester-model"));
 
   let (_, said) =
     raw(&base, reqwest::Method::PUT, "/research-settings", json!({"hostIntervalMs": null})).await;
@@ -837,6 +846,21 @@ async fn the_research_settings_are_read_changed_and_refused_where_they_do_not_st
       "{body}"
     );
   }
+}
+
+#[tokio::test]
+async fn settings_kept_before_the_checking_road_read_with_its_default() {
+  let (ground, _, client) = served().await;
+  let kept = json!({"branchRole": "scout", "strategy": "direct-only", "hostIntervalMs": null,
+    "engineIntervalMs": null, "keys": {"search": {"branches": 5, "pages": 20, "branch_pages": 6}}});
+  ground.app.store.keep_research_settings(&kept.to_string()).unwrap();
+
+  let read = client.research_settings().await.unwrap();
+  assert_eq!((read.source.as_str(), read.branch_role.as_str(), read.keys[0].branches), ("set", "scout", 5));
+  assert_eq!(
+    (read.verify_provider.as_str(), read.verify_model.as_str()),
+    ("claude-code", "claude-sonnet-5-5")
+  );
 }
 
 #[test]

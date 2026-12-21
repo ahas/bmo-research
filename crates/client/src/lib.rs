@@ -934,6 +934,10 @@ pub struct ResearchSettings {
   pub host_interval_ms: Option<i64>,
   /// null where the web tools' default stands
   pub engine_interval_ms: Option<i64>,
+  /// the provider a document's review goes out on; empty for the run's own seat
+  pub verify_provider: String,
+  /// the model a document's review goes out on
+  pub verify_model: String,
   pub keys: Vec<ResearchKeySettings>,
   /// `default` where the settings file's stand, `set` once changed
   pub source: String,
@@ -962,6 +966,10 @@ pub struct ResearchSettingsChange {
   pub host_interval_ms: Option<Option<i64>>,
   #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
   pub engine_interval_ms: Option<Option<i64>>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub verify_provider: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub verify_model: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub keys: Option<Vec<ResearchKeySettings>>,
 }

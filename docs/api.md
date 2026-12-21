@@ -473,13 +473,14 @@ the one to read.
 | PUT | `/research-settings` | Change them; a field left out keeps what it holds. |
 
 - **The settings** (`docs/runner.md`, 「What a run is held to」) are `branchRole`, `strategy`,
-  `hostIntervalMs` and `engineIntervalMs` (null where the web tools' default stands), `keys` (each `key`,
-  `branches`, `pages` and `branchPages`, the last two null for no ceiling), `source` (`default`
+  `hostIntervalMs` and `engineIntervalMs` (null where the web tools' default stands), `verifyProvider` and
+  `verifyModel` (the road a document's review goes out on; an empty provider for the run's own seat), `keys`
+  (each `key`, `branches`, `pages` and `branchPages`, the last two null for no ceiling), `source` (`default`
   where the settings file's stand, `set` once changed), `engines` (each `name`, `category`, `state`, `reason`,
   `observedAt` and `suspendedUntil`, as the web tools answer them; null where they could not be read, or an
   engine names no `name` or `state`) and `enginesUnread` (why not, or null).
 - **A change** names any of `branchRole`, `strategy`, `hostIntervalMs`, `engineIntervalMs` (null returns to
-  the web tools' default) and `keys`; a key's `pages` or `branchPages` left out keeps what it holds. A role
+  the web tools' default), `verifyProvider`, `verifyModel` and `keys`; a key's `pages` or `branchPages` left out keeps what it holds. A role
   agency's `GET /roles` does not list, a strategy outside the three, a gap below 0, a key that is no research
   key, branches below 0 or a budget under a page is 400 `bad-request`; it is answered
   with the settings as they now stand.

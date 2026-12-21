@@ -31,6 +31,8 @@ link, because those are what the runner, and nothing else, gives a run.
 - **One set, the owner's,** kept in the store and changed through `PUT /research-settings`; where nothing was
   changed, the settings file's `[research_settings]` stand (`docs/settings.md`):
   - **the branch role:** the role a search's branches go out as, one agency's `GET /roles` lists;
+  - **the checking road:** the provider and model a document's review goes out on; an empty provider means the
+    run's own seat;
   - **each key's branches:** how many branches a run of it may open;
   - **each key's budget:** how many pages its first answer may fetch, and how many each branch may. The request
     states it as a ceiling; the record carries it as `pages` and `branchPages` for the web tools that hold a

@@ -98,11 +98,13 @@ What every research run is held to where the owner changed nothing through `PUT 
 | `strategy` | `direct-then-browser` | How the web tools read a page: `direct-then-browser`, `browser-first` or `direct-only` |
 | `host_interval_ms` | none | The gap between two direct requests to one host; the web tools' own where none is named |
 | `engine_interval_ms` | none | The gap between two requests to one search engine; the web tools' own where none is named |
+| `verify_provider` | `claude-code` | The provider a document's review goes out on; empty for the run's own seat |
+| `verify_model` | `claude-sonnet-5-5` | The model a document's review goes out on |
 | `keys` | below | Each research key's table: `branches`, and `pages` and `branch_pages` where a ceiling holds |
 
 | Key | `branches` | `pages` | `branch_pages` |
 |---|---|---|---|
-| `search` | 5 | 20 | 6 |
+| `search` | 3 | 20 | 6 |
 | `references` | 0 | 30 | none |
 
 A file naming `keys` names every key it keeps; the two above are the research keys, and a key a file leaves

@@ -237,6 +237,9 @@ pub struct ResearchDefaults {
   pub strategy: String,
   pub host_interval_ms: Option<i64>,
   pub engine_interval_ms: Option<i64>,
+  /// The road a document's review goes out on; an empty provider means the run's own seat.
+  pub verify_provider: String,
+  pub verify_model: String,
   pub keys: BTreeMap<String, KeyDefaults>,
 }
 
@@ -252,8 +255,10 @@ impl Default for ResearchDefaults {
       strategy: "direct-then-browser".into(),
       host_interval_ms: None,
       engine_interval_ms: None,
+      verify_provider: "claude-code".into(),
+      verify_model: "claude-sonnet-5-5".into(),
       keys: BTreeMap::from([
-        ("search".to_string(), key(5, Some(20), Some(6))),
+        ("search".to_string(), key(3, Some(20), Some(6))),
         ("references".to_string(), key(0, Some(30), None)),
       ]),
     }
