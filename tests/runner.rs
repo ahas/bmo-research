@@ -856,7 +856,10 @@ async fn settings_kept_before_the_checking_road_read_with_its_default() {
   ground.app.store.keep_research_settings(&kept.to_string()).unwrap();
 
   let read = client.research_settings().await.unwrap();
-  assert_eq!((read.source.as_str(), read.branch_role.as_str(), read.keys[0].branches), ("set", "scout", 5));
+  assert_eq!(
+    (read.source.as_str(), read.branch_role.as_str(), read.keys[0].branches),
+    ("set", "scout", 5)
+  );
   assert_eq!(
     (read.verify_provider.as_str(), read.verify_model.as_str()),
     ("claude-code", "claude-sonnet-5-5")
