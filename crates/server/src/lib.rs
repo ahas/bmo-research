@@ -3,7 +3,8 @@
 //! runner with its branches, its documents and the tool host it reads, the routes and the OpenAPI document
 //! (`docs/api.md`).
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 pub mod branches;
 pub mod callers;
@@ -62,6 +63,8 @@ pub struct App {
   pub repairs: dive::Repairs,
   /// Whether a stop was asked, which every part that starts work reads.
   pub stop: stop::Stop,
+  /// The signal of each research run going, which its owner's stop of that one run raises.
+  pub run_stops: Mutex<HashMap<i64, Arc<tokio::sync::Notify>>>,
 }
 
 impl App {
@@ -88,7 +91,29 @@ impl App {
       pages: dive::Pages::default(),
       repairs: dive::Repairs::default(),
       stop,
+      run_stops: Mutex::default(),
     }))
+  }
+}
+
+impl App {
+  /// The signal a run going waits on, made as the run is launched.
+  pub fn run_stop_signal(&self, run: i64) -> Arc<tokio::sync::Notify> {
+    let signal = Arc::new(tokio::sync::Notify::new());
+    self.run_stops.lock().unwrap_or_else(|e| e.into_inner()).insert(run, signal.clone());
+    signal
+  }
+
+  /// A run's signal raised; a run that has none going is none the worse.
+  pub fn stop_run(&self, run: i64) {
+    if let Some(signal) = self.run_stops.lock().unwrap_or_else(|e| e.into_inner()).get(&run) {
+      signal.notify_one();
+    }
+  }
+
+  /// A run's signal taken away once the run's task ends.
+  pub fn run_stopped(&self, run: i64) {
+    self.run_stops.lock().unwrap_or_else(|e| e.into_inner()).remove(&run);
   }
 }
 

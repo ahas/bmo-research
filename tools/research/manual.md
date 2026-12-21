@@ -137,7 +137,11 @@ A preset is the set of nodes and links a research's mind map starts from. `actio
     bmo use research/stop --json '{"category": "it"}'
 
 - `category`: default: every category. A run under way finishes. Tell the owner a stop before you make it.
+- `run`: one research run to stop by its number, instead of a category. It closes as cut at once, its turn is
+  interrupted and its room is not told; tell the owner yourself. Refused with `run-ended` where it has ended,
+  and with `daemon-run` where the daemon asked for it: its next pull takes it again, so stop its category.
 - Answer: each category with its state, one a line. Confirm with `research/queue`, whose `Held:` lines show it.
+  With `run`, one line naming the run and its state.
 
 ## Refusals
 

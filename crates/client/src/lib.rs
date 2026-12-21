@@ -1291,6 +1291,10 @@ impl ResearchClient {
     self.call(self.req(reqwest::Method::GET, &format!("/research-runs/{id}"))).await
   }
 
+  pub async fn stop_research_run(&self, id: i64) -> Result<ResearchRunView, String> {
+    self.call(self.req(reqwest::Method::POST, &format!("/research-runs/{id}/stop"))).await
+  }
+
   pub async fn research_map(&self, id: i64) -> Result<ResearchRunMap, String> {
     self.call(self.req(reqwest::Method::GET, &format!("/research-runs/{id}/map"))).await
   }

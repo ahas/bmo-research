@@ -31,6 +31,16 @@
         },
         "description": "conflict"
       },
+      "DaemonRun": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Failure"
+            }
+          }
+        },
+        "description": "daemon-run"
+      },
       "Failed": {
         "content": {
           "application/json": {
@@ -60,6 +70,16 @@
           }
         },
         "description": "not-found"
+      },
+      "RunEnded": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Failure"
+            }
+          }
+        },
+        "description": "run-ended"
       },
       "Unauthorized": {
         "content": {
@@ -3853,6 +3873,69 @@
         ]
       }
     },
+    "/research-runs/{runId}/stop": {
+      "post": {
+        "operationId": "stopResearchRun",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runId",
+            "required": true,
+            "schema": {
+              "description": "the research run's id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchRunView"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/RunEnded"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
+          }
+        },
+        "summary": "Stop one research run that is going: it closes as cut at once, its turns are interrupted and its sessions ended, and no room is told. A run already closed, or one the daemon asked for, is refused.",
+        "tags": [
+          "research runs"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "upstream-failed",
+          "bad-request",
+          "not-found",
+          "run-ended",
+          "daemon-run",
+          "failed"
+        ]
+      }
+    },
     "/research-settings": {
       "get": {
         "operationId": "getResearchSettings",
@@ -4710,6 +4793,10 @@
     },
     {
       "route": "GET /sessions/{sessionId}/output",
+      "unit": "agency"
+    },
+    {
+      "route": "POST /sessions/{sessionId}/interrupt",
       "unit": "agency"
     },
     {

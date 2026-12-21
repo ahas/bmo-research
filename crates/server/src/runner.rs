@@ -1342,22 +1342,29 @@ pub async fn launch(
     lost: Mutex::new(None),
     owner,
   };
-  tokio::spawn(go(app, going));
+  let signal = app.run_stop_signal(run);
+  tokio::spawn(go(app, going, signal));
   Ok(launched)
 }
 
 /// The run to its end: its seat settled and its first session started, its first answer, its rounds, its
 /// sessions ended, its document filed, closed in the ledger and told to its room.
-async fn go(app: Arc<App>, going: Going) {
+async fn go(app: Arc<App>, going: Going, signal: Arc<tokio::sync::Notify>) {
   let run = going.run;
   let mut sitting = Sitting::new();
-  let settled = settled(&app, &going, &mut sitting).await;
+  let settled = tokio::select! {
+    settled = settled(&app, &going, &mut sitting) => settled,
+    () = signal.notified() => Err(STOPPED.to_owned()),
+  };
   let model = match &settled {
     Ok(road) => road.model.clone(),
     Err(_) => said(&going.ask.model).unwrap_or_default().to_owned(),
   };
   let result = match settled {
-    Ok(road) => carried(&app, &going, &road, &mut sitting).await,
+    Ok(road) => tokio::select! {
+      carried = carried(&app, &going, &road, &mut sitting) => carried,
+      () = signal.notified() => Err(STOPPED.to_owned()),
+    },
     Err(why) => Err(why),
   };
   // The session the run last stood in is ended once its work has come to its end; every session before it was
@@ -1372,7 +1379,11 @@ async fn go(app: Arc<App>, going: Going) {
     pay_back(&app, Some(demand)).await;
   }
   ended(&app, &going, &model, result).await;
+  app.run_stopped(run);
 }
+
+/// The reason a run's row is closed with where its owner stopped it.
+pub const STOPPED: &str = "stopped by its owner";
 
 /// The run's seat settled and its first session started (`docs/runner.md`, 「One run, step by step」): the seats
 /// its role's configuration gave it walked in their order, each asked for a session of the standing the run's
@@ -3588,6 +3599,23 @@ pub async fn hand_back(app: &Arc<App>) -> usize {
   })
   .await;
   cut
+}
+
+/// One run stopped by its owner: its row closed as cut, its task told to leave its work, and every session it
+/// holds interrupted, so a turn going answers and its session ends. No room is told. Answers false where the
+/// run had closed already.
+pub async fn stop_run(app: &Arc<App>, run: i64) -> Result<bool, String> {
+  if !app.store.close_research_run(run, "cut", Some(STOPPED), None)? {
+    return Ok(false);
+  }
+  note(app, run, "ended", &format!("The research was cut: {STOPPED}."));
+  app.stop_run(run);
+  for (_, session) in app.store.holds(run)? {
+    if let Err(why) = app.peers.interrupt_session(&session).await {
+      eprintln!("bmo-research: the session {session} of research {run} was not interrupted: {why}");
+    }
+  }
+  Ok(true)
 }
 
 /// Every run held open closed as cut for `why` and its room told, and every session it or a closed run's page

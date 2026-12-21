@@ -333,6 +333,16 @@ pub async fn call(client: &ResearchClient, name: &str, arguments: &Value) -> Res
     "sources" => sources(client, arguments).await,
     "recipients" => recipients(client, arguments, false).await,
     "rooms" => recipients(client, arguments, true).await,
+    "stop" if arguments.get("run").is_some_and(|run| !run.is_null()) => {
+      let run = need_number(arguments, "run")?;
+      let stopped = client.stop_research_run(run).await?;
+      Ok(format!(
+        "Research run {} is {}: {}",
+        stopped.run_id,
+        stopped.state.as_str(),
+        stopped.error.unwrap_or_default()
+      ))
+    }
     "stop" | "resume" => {
       let state = if name == "stop" { Running::Stopped } else { Running::Running };
       let answered = client

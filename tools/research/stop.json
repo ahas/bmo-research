@@ -4,6 +4,10 @@
     "category": {
       "description": "The category to stop; every one where none is named.",
       "type": "string"
+    },
+    "run": {
+      "description": "One research run to stop, by its number; it closes as cut at once and no room is told. Leave out `category` with it. A run the daemon asked for is refused: stop its category.",
+      "type": "integer"
     }
   },
   "type": "object"

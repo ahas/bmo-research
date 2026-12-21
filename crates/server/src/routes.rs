@@ -48,6 +48,7 @@ pub fn router(app: Arc<App>) -> Router {
     .route("/facts", get(list_facts))
     .route("/research-runs", post(create_research_run))
     .route("/research-runs/{runId}", get(get_research_run))
+    .route("/research-runs/{runId}/stop", post(stop_research_run))
     .route("/research-runs/{runId}/log-lines", get(get_research_log))
     .route("/research-runs/{runId}/map", get(get_research_map))
     .route("/branches", post(create_branch))
@@ -1061,6 +1062,44 @@ async fn get_research_run(State(app): Shared, headers: HeaderMap, Path(id): Path
   match research_run_reached(&app, &headers, &id).await {
     Ok(id) => answered(app.store.research_run(id).map(|row| row.view()), StatusCode::OK),
     Err(answer) => *answer,
+  }
+}
+
+async fn stop_research_run(State(app): Shared, headers: HeaderMap, Path(id): Path<String>) -> Response {
+  let id = match number(&id, "research run").map_err(bad) {
+    Ok(id) => id,
+    Err(answer) => return answer,
+  };
+  let caller = match caller(&headers) {
+    Ok(caller) => caller,
+    Err(answer) => return *answer,
+  };
+  if let Err(answer) = reach(&app, caller, EDITOR, Object::Run(id), &format!("research run {id}")).await {
+    return *answer;
+  }
+  let ended = || failure(StatusCode::CONFLICT, "run-ended", format!("research run {id} has ended"));
+  match app.store.research_run(id) {
+    Ok(row) if row.state == bmo_research_client::ResearchRunState::Closed => return ended(),
+    Ok(_) => {}
+    Err(refusal) => return refused(refusal),
+  }
+  match app.store.research_run_tried(id) {
+    Ok(false) => {}
+    Ok(true) => {
+      return failure(
+        StatusCode::CONFLICT,
+        "daemon-run",
+        format!(
+          "research run {id} was asked by the daemon, whose next pull takes it again: stop its category"
+        ),
+      );
+    }
+    Err(why) => return failed(why),
+  }
+  match crate::runner::stop_run(&app, id).await {
+    Ok(true) => answered(app.store.research_run(id).map(|row| row.view()), StatusCode::OK),
+    Ok(false) => ended(),
+    Err(why) => failed(why),
   }
 }
 

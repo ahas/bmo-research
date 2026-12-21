@@ -885,6 +885,13 @@ async fn agency_owner_release(
     .into_response()
 }
 
+/// An interrupt ends the turn a hold keeps going, as agency's does.
+async fn agency_interrupt(State(w): State<Shared>, method: Method, uri: Uri, body: Bytes) -> Response {
+  keep(&w, "agency", &method, &uri, &body);
+  w.lock().unwrap().holding = false;
+  axum::Json(json!({})).into_response()
+}
+
 async fn agency_session_state(State(w): State<Shared>, method: Method, uri: Uri, body: Bytes) -> Response {
   keep(&w, "agency", &method, &uri, &body);
   let mut world = w.lock().unwrap();
@@ -1347,6 +1354,7 @@ pub fn agency(world: Shared) -> Router {
     .route("/translation-runs", post(agency_translation))
     .route("/sessions/{session}/messages", post(agency_turn))
     .route("/sessions/{session}/output", get(agency_session_output))
+    .route("/sessions/{session}/interrupt", post(agency_interrupt))
     .layer(axum::middleware::from_fn_with_state(world.clone(), agency_gate))
     .with_state(world)
 }

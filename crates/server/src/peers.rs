@@ -1321,6 +1321,21 @@ impl Peers {
     }
   }
 
+  /// A session's turn interrupted, so that it answers with what it wrote by then. A session already ended, or
+  /// in no turn, is no failure.
+  pub async fn interrupt_session(&self, session: &str) -> Result<(), String> {
+    let path = format!("/sessions/{}/interrupt", segment(session));
+    let what = format!("POST {path}");
+    let (_, answered) = self
+      .agency_answer(&what, |peers, agency| peers.request(agency, reqwest::Method::POST, &path))
+      .await
+      .map_err(|fault| fault.why)?;
+    match answered.status {
+      200..=299 | 404 | 409 | 410 => Ok(()),
+      status => Err(format!("agency {what} answered {status}: {}", answered.body)),
+    }
+  }
+
   /// Whether a launch may start now, and what holds it: agency's read of the machine it runs jobs on, which is
   /// the limit a deep dive waits on besides a card (`docs/design.md`, 「A node pulls」).
   pub async fn launch_room(&self) -> Result<LaunchRoom, String> {

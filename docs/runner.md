@@ -201,7 +201,9 @@ link, because those are what the runner, and nothing else, gives a run.
 - **A turn whose agent never ends is stopped, never timed out:** the owner interrupts it through agency, by
   the run name it goes out under (「One run, step by step」), and the turn answers with what it wrote by then,
   the run going on from there as from any turn that answered; the daemon's stop or restart cuts the whole
-  run (「A stop」, 「A restart」).
+  run (「A stop」, 「A restart」). The owner stops one run at once with `POST /research-runs/{runId}/stop`: its
+  row closes as cut, its task leaves the work it is in, and its sessions are interrupted and ended, with no
+  room told.
 
 ## What a run waits on
 
@@ -869,6 +871,8 @@ daemon finishes, held first to the shape the deep dive asked for.
 
 ## A cut run
 
+- **A run its owner stops is cut at once,** closed with the error `stopped by its owner`, and its room is not
+  told: the agent who stopped it answers in its own turn.
 - **A run is cut where what it stands on went away,** not failed. Agency being away is no loss: the call is
   asked again until agency answers (「Agency away」). Nor is a session agency dropped under a run already
   going: the run starts another on the same seat and goes on (「Agency lost the session」). The run meets a

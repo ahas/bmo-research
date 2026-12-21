@@ -438,3 +438,38 @@ fn a_record_held_in_a_role_names_no_asking_supervisor() {
   assert_eq!(research_tool::asking_supervisor(&supervisor).as_deref(), Some("sup-a"));
   assert_eq!(research_tool::asking_supervisor(&seat), None);
 }
+
+#[tokio::test]
+async fn stop_with_a_run_stops_that_one_run_and_refuses_one_that_ended() {
+  let (ground, root) = daemon().await;
+  let asking = ["research.ask"];
+  let run = ground
+    .app
+    .store
+    .open_research_run(&research_server::store::NewResearchRun {
+      owner: Some(support::account()),
+      key: "search",
+      line: "search",
+      query: "Q",
+      language: None,
+      asker: None,
+      asked_by: None,
+      options: None,
+      room_id: Some(5),
+      provider: "",
+      model: "",
+      branches_allowed: 0,
+      tells: true,
+      preset: None,
+      nodes: None,
+    })
+    .unwrap();
+  let stopped = research_tool::answer(handed(&root, "research/stop", json!({"run": run}), &asking)).await;
+  assert_eq!(stopped["isError"], false, "{stopped}");
+  assert!(
+    text(&stopped).contains("closed") && text(&stopped).contains("stopped by its owner"),
+    "{stopped}"
+  );
+  let again = research_tool::answer(handed(&root, "research/stop", json!({"run": run}), &asking)).await;
+  assert!(again["isError"] == true && text(&again).contains("run-ended"), "{again}");
+}

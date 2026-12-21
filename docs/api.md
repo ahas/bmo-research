@@ -70,6 +70,8 @@ the one to read.
 | 404 | `not-found` | nothing stands at the key the path names |
 | 409 | `conflict` | the member's state does not allow the change, or the key is taken |
 | 409 | `branch-refused` | a branch is not opened; the sentence says why (「research runs」) |
+| 409 | `run-ended` | a research run is stopped after it has closed |
+| 409 | `daemon-run` | a research run the daemon asked for is stopped one by one; its category is stopped instead |
 | 500 | `failed` | the daemon failed; the sentence is the failure |
 | 502 | `upstream-failed` | a unit the daemon called failed, or refused what it was asked; the sentence names it |
 | 503 | `unavailable` | a research run cannot go out now: agency could not be reached or failed on its side for its role, or the tool host gave no web listing; the sentence is theirs |
@@ -365,10 +367,15 @@ the one to read.
 |---|---|---|
 | POST | `/research-runs` | Ask a research: a search, for the owner its headers name; 202 with the run. |
 | GET | `/research-runs/{runId}` | One research run. |
+| POST | `/research-runs/{runId}/stop` | Stop one research run that is going; 200 with the run. |
 | GET | `/research-runs/{runId}/log-lines` | A research run's log, oldest first. |
 | GET | `/research-runs/{runId}/map` | A research run's mind map as its result holds it now. |
 | POST | `/branches` | Open a branch of a research run and answer once it ends. |
 
+- **A run is stopped** by `POST /research-runs/{runId}/stop`, for a caller holding `editor` on it: its row
+  closes as cut with the error `stopped by its owner`, its task leaves its work, and every session it holds is
+  interrupted at agency and ended. No room is told. A run already closed is 409 `run-ended`; a run the daemon
+  asked for, which its next pull would take again, is 409 `daemon-run`, and its category is stopped instead.
 - **A run's mind map** (`docs/runner.md`, 「The mind map」) is reached as the run is: its `subject`, its `nodes`
   (`key`, `name`, `parent`, whether the run was asked with it as `required`, whether the result holds its
   section as `stands`) and its `links` (`from`, `to`, `label`). A run with no map, one that has written
@@ -964,7 +971,7 @@ names none is refused, for every entry, the skill readers among them.
 | `research/sources` | `action` (`list`, `add`, `remove`) and the source's fields | `GET`, `POST`, `DELETE /sources` | `research.ask` |
 | `research/recipients` | `action` (`list`, `add`, `remove`), `category`, `room?` or `agent?` | `GET`, `POST`, `DELETE /categories/{categoryName}/recipients` | `research.ask` |
 | `research/rooms` | `action` (`list`, `add`, `remove`), `category`, `room?` | the same, for the recipients that are rooms | `research.ask` |
-| `research/stop` | `category?` | `PATCH /state` | `research.ask` |
+| `research/stop` | `category?`, `run?` | `PATCH /state`, or with `run` `POST /research-runs/{runId}/stop` | `research.ask` |
 | `research/resume` | `category?` | `PATCH /state` | `research.ask` |
 | `research/run` | `query`, `language`, `options?`, `roomId?`, `provider?`, `model?`, `asker?` | `POST /research-runs` | `research.ask` |
 | `research/rulebook` | `name` | none: it reads the skill from the deploy tree, and the asker's own rule from the data root | `web.rulebooks` |

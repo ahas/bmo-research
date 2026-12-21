@@ -2321,6 +2321,15 @@ impl Store {
       .ok_or_else(|| Refusal::NotFound(format!("no research run {id}")))
   }
 
+  /// Whether a try of the daemon's holds the research run: a run the daemon asked for, which its next pull
+  /// takes again once it is cut.
+  pub fn research_run_tried(&self, run: i64) -> Result<bool, String> {
+    self
+      .lock()
+      .query_row("select exists (select 1 from runs where run_id = ?1)", params![run], |r| r.get(0))
+      .map_err(|e| e.to_string())
+  }
+
   /// Every research run not yet closed.
   pub fn open_research_runs(&self) -> Result<Vec<ResearchRunRow>, String> {
     let conn = self.lock();
