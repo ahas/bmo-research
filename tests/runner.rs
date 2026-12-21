@@ -15,7 +15,7 @@ use bmo_research_client::*;
 use reqwest::StatusCode;
 use research_server::document::draw;
 use research_server::mindmap;
-use research_server::runner::{Filing, PageAsk, finish_told, launch, node_order, written};
+use research_server::runner::{Filing, PageAsk, finish_told, launch, node_order, review_seat, written};
 use research_server::store::{NewResearchRun, now_ms};
 use research_server::words;
 use serde_json::{Value, json};
@@ -235,8 +235,8 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
     .collect();
   assert_eq!(
     started.iter().map(|s| s["agent"].clone()).collect::<Vec<_>>(),
-    vec![json!("seat-01"); 5],
-    "every session the run sits through goes out as its one seat"
+    [json!("seat-01"), json!("seat-01"), json!("seat-01"), Value::Null, json!("seat-01")],
+    "every session the run sits through goes out as its one seat, the review's on the checking road"
   );
   let order: Vec<String> = ground
     .asked("agency")
@@ -1590,7 +1590,11 @@ async fn a_run_a_supervisor_asked_follows_it_where_its_seats_do_and_names_it_on_
   assert!(!started.is_empty());
   for body in &started {
     assert_eq!(body["askedBy"], "sup-a", "every session of the run names its supervisor: {body}");
-    assert_eq!((body["agent"].as_str(), body["model"].as_str()), (Some("seat-01"), Some("flash-next")));
+    let seat = match review_sessions(&ground).contains(body) {
+      true => (None, Some("claude-sonnet-5-5")),
+      false => (Some("seat-01"), Some("flash-next")),
+    };
+    assert_eq!((body["agent"].as_str(), body["model"].as_str()), seat, "{body}");
   }
 
   // Where the supervisor's road cannot answer, the walk goes on to the seat's own road.
@@ -1712,8 +1716,14 @@ async fn a_supervisors_research_setting_wins_over_its_seats_and_yields_to_a_name
   assert!(admitted(set.run_id).contains("research setting"), "{}", admitted(set.run_id));
   let started = sessions(&ground);
   assert!(started.len() > 1, "the search and its review: {started:?}");
+  let reviews = review_sessions(&ground);
+  assert!(!reviews.is_empty(), "{started:?}");
   for body in &started {
-    assert_eq!((body["model"].as_str(), body.get("agent")), (Some("research-pick"), None), "{body}");
+    let model = match reviews.contains(body) {
+      true => "claude-sonnet-5-5",
+      false => "research-pick",
+    };
+    assert_eq!((body["model"].as_str(), body.get("agent")), (Some(model), None), "{body}");
     assert_eq!(body["askedBy"], "sup-b");
   }
 
@@ -2748,6 +2758,9 @@ async fn an_end_agency_never_answers_before_the_stop_keeps_its_hold() {
   assert!(held.iter().any(|(kind, _)| kind == "session"), "{held:?}");
 }
 
+/// A review's session on the settings' own checking road, as `started_on` names it.
+const CHECKING: &str = "claude-code · claude-sonnet-5-5";
+
 /// The seats each session the stand-in started went out on, in order.
 fn started_on(ground: &support::Ground) -> Vec<String> {
   ground
@@ -2775,9 +2788,9 @@ async fn agency_restarting_after_a_turn_ends_the_session_it_dropped_and_the_roun
   assert!(ground.run_slots().is_empty(), "no slot is asked again, or at all");
   assert_eq!(
     started_on(&ground),
-    ["seat-01", "seat-01", "seat-01", "seat-01", "seat-01"],
-    "the task turn's, the passes', the rounds', the review's and the narration's sessions all go out as the \
-     run's seat"
+    ["seat-01", "seat-01", "seat-01", CHECKING, "seat-01"],
+    "the task turn's, the passes', the rounds' and the narration's sessions go out as the run's seat, the \
+     review's on the checking road"
   );
   assert!(
     ground
@@ -2804,8 +2817,9 @@ async fn agency_restarting_between_turns_sends_the_turn_again_on_a_new_session()
   assert_eq!((run.outcome.as_deref(), run.error.as_deref()), (Some("answered"), None));
   assert_eq!(
     started_on(&ground),
-    ["seat-01", "seat-01", "seat-01", "seat-01", "seat-01", "seat-01"],
-    "every session of the run, the one started again among them, goes out as its one seat"
+    ["seat-01", "seat-01", "seat-01", "seat-01", CHECKING, "seat-01"],
+    "every session of the run, the one started again among them, goes out as its one seat, the review's on the \
+     checking road"
   );
   let rounds = sessions(&ground);
   assert_eq!(rounds[2]["labels"], rounds[3]["labels"], "the session is started again the same way");
@@ -3184,6 +3198,47 @@ async fn a_section_still_unshown_once_the_sends_are_spent_is_logged_and_the_docu
   );
 }
 
+#[test]
+fn the_review_s_seat_is_the_checking_road_with_the_asker_kept_and_none_without_one() {
+  let ground_held = |provider: &str| research_server::runner::Held {
+    branch_role: "voyager".into(),
+    strategy: "direct-only".into(),
+    host_interval_ms: None,
+    engine_interval_ms: None,
+    verify_provider: Some(provider.into()),
+    verify_model: Some("tester-model".into()),
+    keys: Default::default(),
+  };
+  let seat = review_seat(&ground_held("tester-provider"), Some("sup-a".into())).unwrap();
+  assert_eq!(
+    seat.start("voyager"),
+    json!({"scope": "role", "role": "voyager", "provider": "tester-provider", "model": "tester-model",
+      "askedBy": "sup-a"})
+  );
+  assert_eq!(review_seat(&ground_held(""), None), None);
+}
+
+#[tokio::test]
+async fn a_review_whose_checking_road_is_refused_goes_out_on_the_run_s_seat() {
+  let (ground, _base, client) = served().await;
+  ground.world.lock().unwrap().closed_roads =
+    [("claude-code".to_string(), "claude-sonnet-5-5".to_string())].into();
+  ground.world.lock().unwrap().raw.insert(1, mapped_result(&USUAL, &[]));
+  client.ask_research(&basic_ask()).await.unwrap();
+
+  let run = closed(&ground, 1).await;
+  assert_eq!((run.outcome.as_deref(), run.error.as_deref()), (Some("answered"), None));
+  assert_eq!(ground.turns_named("research-1-review-1").len(), 1);
+  let reviews = review_sessions(&ground);
+  let used = reviews.last().unwrap();
+  assert!(used["agent"].is_string(), "the run's own seat: {used}");
+  let log = ground.app.store.research_log(1).unwrap();
+  assert!(
+    log.iter().any(|l| l.kind == "review" && l.text.contains("refused the checking road")),
+    "{log:?}"
+  );
+}
+
 #[tokio::test]
 async fn a_document_the_review_sends_back_is_rewritten_and_passed_on_the_next_review() {
   let ground = support::ground(|_| {}).await;
@@ -3219,6 +3274,17 @@ async fn a_document_the_review_sends_back_is_rewritten_and_passed_on_the_next_re
   assert_eq!(ground.turns_named("research-1-rewrite-1").len(), 1, "its faults are sent to its writer");
   assert_eq!(ground.turns_named("research-1-review-2").len(), 1, "the rewrite is reviewed again");
   assert!(ground.turns_named("research-1-review-3").is_empty(), "the second review passed it");
+
+  let reviews = review_sessions(&ground);
+  assert_eq!(reviews.len(), 2, "one session for each ask of the review");
+  for body in &reviews {
+    assert_eq!(
+      (body["provider"].as_str(), body["model"].as_str()),
+      (Some("claude-code"), Some("claude-sonnet-5-5")),
+      "{body}"
+    );
+    assert!(body.get("agent").is_none() && body.get("demandId").is_none(), "{body}");
+  }
 
   let first = &ground.turns_named("research-1-review-1")[0];
   let prompt = first["prompt"].as_str().unwrap();
@@ -3365,7 +3431,7 @@ async fn a_document_whose_last_review_names_a_fatal_fault_files_nothing_and_name
 }
 
 #[tokio::test]
-async fn the_review_goes_out_as_the_run_s_own_seat_reads_alone_and_is_told_no_web_listing() {
+async fn the_review_goes_out_on_the_checking_road_reads_alone_and_is_told_no_web_listing() {
   let (ground, _base, client) = served().await;
   let asked = client
     .ask_research(&ResearchRunAsk {
@@ -3377,7 +3443,7 @@ async fn the_review_goes_out_as_the_run_s_own_seat_reads_alone_and_is_told_no_we
     .unwrap();
   closed(&ground, asked.run_id).await;
   let review = &review_sessions(&ground)[0];
-  assert_eq!(review["agent"], "seat-01", "the reviewer goes out as the seat the writer did");
+  assert!(review.get("agent").is_none() && review["model"] == "claude-sonnet-5-5", "{review}");
   assert!(ground.run_slots().is_empty(), "a review asks nothing of its own");
   assert_eq!(
     review["toolsAllowed"],

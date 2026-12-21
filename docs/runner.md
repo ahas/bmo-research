@@ -68,7 +68,9 @@ link, because those are what the runner, and nothing else, gives a run.
   (`prompts/search/task.md`) with the web namespace's listing set in its `{tools}` mark, then the search
   rulebooks in the order `prompts/runner.toml` names — those binding only some searches given by the one
   section deciding whether each applies, the others whole — then the plain-writing rulebook and the rulebook
-  against destroying the system. The listing is the tool host's: the `listing` line of every tool under the
+  against destroying the system. The search task and the branch instructions tell a session holding the Agent
+  tool to hand bulk searching and page reading to `Explore` subagents on `haiku`, and checks of a claim against
+  its page to `Explore` on `sonnet`, writing the result itself. The listing is the tool host's: the `listing` line of every tool under the
   namespace `web`, by its order. A search whose listing cannot be had is refused 503 and nothing is asked.
 - **A rulebook binding only some searches** is read whole by the run, once its deciding section says it
   applies, with `research/rulebook`, which answers the rulebooks the record names under `rulebooks` alone,
@@ -177,7 +179,7 @@ link, because those are what the runner, and nothing else, gives a run.
     turn — a deep dive's result short of its shape is asked once more for the whole document (「The deep dive's
     page」), and a references run's answer whose last fenced block is not the dossier is asked once more whole
     (「The references dossier」).
- 10. **The review:** the document is handed to a review session of the run's own seat, and each fault its
+ 10. **The review:** the document is handed to a review session on the checking road, and each fault its
     answer names sends the whole document back to a session of the run's own standing for a rewrite, until the
     review passes or its sends are spent (「The review」). A references run is read over by no one and goes
     straight on.
@@ -218,9 +220,8 @@ link, because those are what the runner, and nothing else, gives a run.
 - **The run's sessions stand one after another:** the first answer's, then the node passes' where the run is
   mapped, then the rounds', which also asks the whole document and the fill, then the review's, then the
   document writer's again for each rewrite and for the narration. Each is started before the session the run stood in is ended, and every session is ended once its
-  work is over, so no session stands open for nothing. The run never asks a second seat for its review: the
-  reviewer goes out on the same road as the writer, on a session of its own, and costs the run one session
-  start apiece. Each session is started with the instructions, the record and the capabilities of its own
+  work is over, so no session stands open for nothing. The review alone goes out off the run's
+  seat, on the checking road (「The review」), and costs the run one session start apiece. Each session is started with the instructions, the record and the capabilities of its own
   kind, and what the run stands on keeps what the session on it was started with, so a session started again
   after agency lost it is of the kind it replaces and never another (「Agency lost the session」). The run's
   turns go out each under a run name of its own.
@@ -383,6 +384,8 @@ link, because those are what the runner, and nothing else, gives a run.
   sends it to the next seat of it, and once every road is closed the branch waits, while its run is running and
   however long the roads take. Its one turn carries the angle, framed as data; the turn is waited on until it
   ends (「A turn's send」), and the session is then ended.
+- **A branch delegates its reading** to subagents where its session holds the Agent tool, as the search does
+  (「The line's instructions」).
 - **A branch of a run holding a demand** asks the arbiter's master its own first, for the service the engine
   watch maps the branch's model to, `within` the run's demand, and waits for the grant however long it takes,
   while its run is running; its session stands on that demand, naming it as `demandId`, and it is given back
@@ -646,15 +649,18 @@ daemon finishes, held first to the shape the deep dive asked for.
 
 ## The review
 
-- **Every research's document is reviewed before it is filed,** by a session of the run's own model sitting on
-  the run's own seat: after the whole-document step and before the narration, so the script a room hears is
+- **Every research's document is reviewed before it is filed,** by a session of its own: after the whole-document step and before the narration, so the script a room hears is
   spoken from the text that passed and a rewrite never leaves a narration standing for a document nobody
   filed. A references run is the one that is not: its dossier is read by the drawing service, which checks
   every candidate itself (「The references dossier」).
 - **The reviewer and the writer are two sessions of two kinds,** never one session asked to mark its own
   work: the reviewer's instructions are the review's and carry none of the search's task, and the writer's are
   the run's own, which never sees a review question.
-- **The review's session** is started as the run's seat with the run's record opening no branch (`branches` 0
+- **The review goes out on the checking road** of the research settings (`verifyProvider`, `verifyModel`): a
+  start naming no agent and that road whole, the run's `askedBy` kept, and no `demandId`. Where the settings
+  name no provider or model, or agency refuses that start, it goes out on the run's own seat and demand, the
+  run's log saying under `review` why a refused road was not used.
+- **The review's session** is started with the run's record opening no branch (`branches` 0
   and no `branchesAt` or `branchesToken`) and with the capabilities the settings name that are `web.read` and
   `web.rulebooks` and no other: it opens the pages a document cites and reads the rulebooks it judges against,
   and holds nothing that fetches at large, opens a branch, files or tells. Its record carries `[review]` `pages`

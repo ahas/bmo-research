@@ -609,6 +609,7 @@ pub enum Ground {
   Setting,
   Follows,
   Own,
+  Checking,
 }
 
 impl Ground {
@@ -619,6 +620,7 @@ impl Ground {
       Ground::Setting => "the research setting of the supervisor that asked it",
       Ground::Follows => "the asking supervisor's road its agent follows",
       Ground::Own => "its agent's own road",
+      Ground::Checking => "the research settings' checking road",
     }
   }
 }
@@ -710,6 +712,20 @@ pub fn seats(held: &Value, named: Option<(&str, &str)>) -> Vec<Seat> {
     }],
     false => on,
   }
+}
+
+/// The seat a document's review goes out on: no agent, the settings' checking road named whole, asked by whom
+/// the run is; none where the settings name no road, so the review goes out on the run's own seat.
+pub fn review_seat(held: &Held, asked_by: Option<String>) -> Option<Seat> {
+  let provider = held.verify_provider.as_deref().filter(|word| !word.is_empty())?;
+  let model = held.verify_model.as_deref().filter(|word| !word.is_empty())?;
+  Some(Seat {
+    agent: None,
+    provider: provider.to_owned(),
+    model: model.to_owned(),
+    asked_by,
+    ground: Ground::Checking,
+  })
 }
 
 /// Whether a run still stands running: a branch of it waits for its road and its card only while it does.
@@ -1585,6 +1601,8 @@ async fn road_of(app: &App, going: &Going, seat: &Seat) -> Result<Road, String> 
 /// (`docs/runner.md`, 「Agency lost the session」).
 #[derive(Clone, PartialEq)]
 struct Seating {
+  /// A seat of the standing's own, on which it stands on no demand; none for the run's seat and demand.
+  seat: Option<Seat>,
   system: String,
   record: Value,
   capabilities: Vec<String>,
@@ -1595,6 +1613,7 @@ impl Seating {
   /// first answer, a document sent back for its rewrite and the run's branches all go out on it.
   fn of(road: &Road, going: &Going) -> Seating {
     Seating {
+      seat: None,
       system: going.system.clone(),
       record: road.record.clone(),
       capabilities: going.capabilities.clone(),
@@ -1605,6 +1624,7 @@ impl Seating {
   /// again whole go out on.
   fn bounded(&self) -> Seating {
     Seating {
+      seat: self.seat.clone(),
       system: self.system.clone(),
       record: round_record(&self.record),
       capabilities: self
@@ -1630,11 +1650,13 @@ impl Seating {
     paged
   }
 
-  /// A review's standing: the review's instructions, the run's record opening no branch, and the reading
+  /// A review's standing: the settings' checking road, the review's instructions, the run's record opening no branch, and the reading
   /// capabilities the settings grant alone — the reviewer opens the pages a document cites and reads its
   /// rulebooks, and holds nothing that files or tells.
   fn review(app: &App, going: &Going, road: &Road) -> Seating {
+    let asked_by = going.seats.first().and_then(|seat| seat.asked_by.clone());
     let mut reader = Seating {
+      seat: review_seat(&going.held, asked_by),
       system: going.review.clone(),
       record: round_record(&road.record),
       capabilities: app
@@ -1703,27 +1725,62 @@ async fn seated(
   {
     return Ok(session.clone());
   }
-  let seat = sitting.seat.clone().ok_or_else(|| format!("{what}: the run has no seat"))?;
-  let started = match started_on(app, going, &seat, sitting.demand, seating).await {
+  let mut standing = seating.clone();
+  let mut opened = opened_on(app, going, sitting, &standing, what).await?;
+  if let Err(fault) = &opened
+    && standing.seat.is_some()
+    && !fault.lost
+  {
+    note(
+      app,
+      going.run,
+      "review",
+      &format!(
+        "Agency refused the checking road, so the review goes out on the run's own seat: {}",
+        fault.why
+      ),
+    );
+    standing.seat = None;
+    opened = opened_on(app, going, sitting, &standing, what).await?;
+  }
+  let started = match opened {
     Ok(session) => session,
+    Err(fault) => return Err(going.met(fault, what)),
+  };
+  if let Some(before) = sitting.session.replace(started.clone()) {
+    end_session(app, going.run, &before).await;
+  }
+  sitting.started = Some(standing);
+  Ok(started)
+}
+
+/// A session opened for `seating`, on its own seat where it has one and on the run's seat and demand
+/// otherwise, a second one asked where agency lost the session the run stood in.
+async fn opened_on(
+  app: &App,
+  going: &Going,
+  sitting: &mut Sitting,
+  seating: &Seating,
+  what: &str,
+) -> Result<Result<String, Fault>, String> {
+  let (seat, demand) = match &seating.seat {
+    Some(own) => (own.clone(), None),
+    None => {
+      let seat = sitting.seat.clone().ok_or_else(|| format!("{what}: the run has no seat"))?;
+      (seat, sitting.demand)
+    }
+  };
+  match started_on(app, going, &seat, demand, seating).await {
     Err(fault) if fault.lost && !fault.away => {
       // Agency's restart took the session from under the run: the run goes on in one started again.
       if let Some(before) = sitting.session.take() {
         end_session(app, going.run, &before).await;
       }
       sitting.started = None;
-      match started_on(app, going, &seat, sitting.demand, seating).await {
-        Ok(session) => session,
-        Err(fault) => return Err(going.met(fault, what)),
-      }
+      Ok(started_on(app, going, &seat, demand, seating).await)
     }
-    Err(fault) => return Err(going.met(fault, what)),
-  };
-  if let Some(before) = sitting.session.replace(started.clone()) {
-    end_session(app, going.run, &before).await;
+    opened => Ok(opened),
   }
-  sitting.started = Some(seating.clone());
-  Ok(started)
 }
 
 /// A session started on the run's line as `seat`, carrying `seating` and standing on `demand`
