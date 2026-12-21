@@ -2104,6 +2104,26 @@ async fn a_room_s_run_naming_no_preset_picks_one_in_its_choice_turn() {
 }
 
 #[tokio::test]
+async fn a_choice_turn_naming_the_survey_preset_gives_the_run_the_survey_map() {
+  let (ground, _base, client) = served().await;
+  ground.world.lock().unwrap().preset = Some("survey".into());
+  let asked = client
+    .ask_research(&ResearchRunAsk {
+      key: "search".into(),
+      query: "What do the official docs of three engines say about their context limits?".into(),
+      room_id: Some(5),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+  let run = closed(&ground, asked.run_id).await;
+  assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
+  let (held, keys) = held_nodes(&ground, asked.run_id);
+  assert_eq!(held.as_deref(), Some("survey"));
+  assert_eq!(keys, ["scope", "values", "comparison", "gaps"]);
+}
+
+#[tokio::test]
 async fn a_choice_turn_naming_no_preset_takes_the_default_one() {
   for answer in ["", "I think the first one"] {
     let (ground, _base, client) = served().await;
@@ -3515,13 +3535,42 @@ async fn one_run_going_is_stopped_at_once_its_turn_interrupted_its_session_ended
     ground.asked("agency").iter().any(|asked| asked.path.ends_with("/interrupt")),
     "its turn was interrupted"
   );
+  assert!(
+    !ground.asked_path("agency", "DELETE", "/sessions/").is_empty(),
+    "its session was ended through agency"
+  );
   tokio::time::sleep(Duration::from_millis(200)).await;
+  assert!(
+    ground.turns_named("research-1").is_empty(),
+    "no turn follows the choice turn once stopped"
+  );
   assert!(ground.asked_path("receiver", "POST", "/instructions").is_empty(), "no room is told");
   let row = ground.app.store.research_run(1).unwrap();
   assert_eq!(row.error.as_deref(), Some("stopped by its owner"));
 
   let (status, said) = raw(&base, reqwest::Method::POST, "/research-runs/1/stop", json!(null)).await;
   assert_eq!((status, said["code"].as_str()), (StatusCode::CONFLICT, Some("run-ended")));
+}
+
+#[tokio::test]
+async fn a_caller_who_only_views_a_run_is_refused_when_stopping_it() {
+  let (ground, base, client) = served().await;
+  ground.world.lock().unwrap().holding = true;
+  client
+    .ask_research(&ResearchRunAsk {
+      key: "search".into(),
+      query: "Which engine serves Thing-7B?".into(),
+      room_id: Some(5),
+      ..ResearchRunAsk::default()
+    })
+    .await
+    .unwrap();
+  ground.world.lock().unwrap().relate("user:12", "viewer", "research/run:1");
+  let viewer = ResearchClient::new(&base).with_token("test-token").for_owner(Some(Owner::Account(12)));
+  let refused = viewer.stop_research_run(1).await.unwrap_err();
+  assert!(refused.starts_with("403 forbidden"), "{refused}");
+  assert_ne!(ground.app.store.research_run(1).unwrap().state, ResearchRunState::Closed);
+  ground.world.lock().unwrap().holding = false;
 }
 
 #[tokio::test]
