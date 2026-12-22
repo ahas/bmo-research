@@ -84,6 +84,45 @@ pub async fn run_card(app: &App, run: i64, road: &Road, model: &Watched) -> Opti
   asked(app, run, road, model, &wanted).await
 }
 
+/// What one asking of the master came to.
+enum Card {
+  Granted(i64),
+  Waiting(Demand),
+  /// The master no longer holds the demand, which is to be asked again.
+  Gone,
+  Failed(String),
+}
+
+/// The demand `held` read, or where none is held `ask` sent; `held` and the store then follow the answer.
+async fn ask_once(
+  app: &App,
+  ask: &Value,
+  held: &mut Option<i64>,
+  run: i64,
+  within: Option<i64>,
+  service: &str,
+) -> Card {
+  let read = match *held {
+    None => app.peers.ask_demand(ask).await.map(Some),
+    Some(id) => app.peers.read_demand(id, HOLD_OPEN_MS).await,
+  };
+  let demand = match read {
+    Ok(Some(demand)) => demand,
+    Ok(None) => {
+      if let Some(id) = held.take() {
+        let _ = app.store.drop_demand(id);
+      }
+      return Card::Gone;
+    }
+    Err(why) => return Card::Failed(why),
+  };
+  if *held != Some(demand.id) {
+    let _ = app.store.keep_demand(demand.id, Some(run), within, service);
+    *held = Some(demand.id);
+  }
+  if demand.granted() { Card::Granted(demand.id) } else { Card::Waiting(demand) }
+}
+
 /// One card asked of the master and waited on until it is granted: the demand kept in the store the while, the
 /// wait told to the run's owner once past `restore_wait_minutes`, and nothing left held where `wanted` answers that
 /// the work it was asked for no longer stands.
@@ -128,34 +167,22 @@ async fn asked(
       }
       break None;
     }
-    let read = match held {
-      None => app.peers.ask_demand(&ask).await.map(Some),
-      Some(id) => app.peers.read_demand(id, HOLD_OPEN_MS).await,
-    };
-    let demand = match read {
-      Ok(Some(demand)) => demand,
-      Ok(None) => {
-        if let Some(id) = held.take() {
-          let _ = app.store.drop_demand(id);
-        }
-        tokio::time::sleep(app.settings.paces.demand).await;
-        continue;
+    match ask_once(app, &ask, &mut held, run, None, &model.service).await {
+      Card::Granted(id) => {
+        app.waits.reached();
+        break Some(id);
       }
-      Err(why) => {
+      Card::Waiting(demand) => {
+        app.waits.reached();
+        waits(app, &key, &demand).await;
+      }
+      Card::Gone => {}
+      Card::Failed(why) => {
         app.waits.failed(why);
         tokio::time::sleep(Duration::from_secs(app.settings.tick_seconds.max(1))).await;
         continue;
       }
-    };
-    app.waits.reached();
-    if held != Some(demand.id) {
-      let _ = app.store.keep_demand(demand.id, Some(run), None, &model.service);
-      held = Some(demand.id);
     }
-    if demand.granted() {
-      break Some(demand.id);
-    }
-    waits(app, &key, &demand).await;
     tokio::time::sleep(app.settings.paces.demand).await;
   };
   app.waits.waiting.lock().unwrap().remove(&key);
@@ -327,34 +354,16 @@ pub async fn branch_card(
       }
       return Err(Uncarded::Ended);
     }
-    let read = match held {
-      None => app.peers.ask_demand(&ask).await.map(Some),
-      Some(id) => app.peers.read_demand(id, HOLD_OPEN_MS).await,
-    };
-    let demand = match read {
-      Ok(Some(demand)) => demand,
-      Ok(None) => {
-        if let Some(id) = held.take() {
-          let _ = app.store.drop_demand(id);
-        }
-        tokio::time::sleep(app.settings.paces.demand).await;
-        continue;
-      }
-      Err(why) => {
+    match ask_once(app, &ask, &mut held, run_id, Some(within), &model.service).await {
+      Card::Granted(id) => return Ok(Some(id)),
+      Card::Waiting(_) | Card::Gone => tokio::time::sleep(app.settings.paces.demand).await,
+      Card::Failed(why) => {
         if let Some(id) = held {
           give_back(app, id).await;
         }
         return Err(Uncarded::Failed(why));
       }
-    };
-    if held != Some(demand.id) {
-      let _ = app.store.keep_demand(demand.id, Some(run_id), Some(within), &model.service);
-      held = Some(demand.id);
     }
-    if demand.granted() {
-      return Ok(Some(demand.id));
-    }
-    tokio::time::sleep(app.settings.paces.demand).await;
   }
 }
 

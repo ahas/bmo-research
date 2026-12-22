@@ -3063,76 +3063,95 @@ async fn filed_dossier(
 /// The run's end: its result filed, the run closed in the ledger, and its room told.
 async fn ended(app: &App, going: &Going, model: &str, result: Result<Finished, String>) {
   let run = going.run;
-  let ask = &going.ask;
-  if let Ok(Finished::Skipped(floor)) = &result {
-    let said = format!("older than the age floor, {floor}");
-    note(
-      app,
-      run,
-      "ended",
-      &format!("The advisory is skipped: {said}; no document and no notice."),
-    );
-    match app.store.close_research_run(run, "skipped", Some(&said), None) {
-      Ok(true) => {}
-      Ok(false) => {}
-      Err(why) => eprintln!("bmo-research: research {run} was not closed: {why}"),
-    }
-    return;
-  }
   let result = match result {
+    Ok(Finished::Skipped(floor)) => {
+      let said = format!("older than the age floor, {floor}");
+      note(
+        app,
+        run,
+        "ended",
+        &format!("The advisory is skipped: {said}; no document and no notice."),
+      );
+      close(app, run, "skipped", Some(&said), None);
+      return;
+    }
     Ok(Finished::Written(text)) => Ok(text),
-    Ok(Finished::Skipped(_)) => unreachable!("the skipped outcome returns above"),
     Err(why) => Err(why),
   };
-  if let (Filing::Page(page), Ok(text)) = (&going.filing, &result) {
-    let (outcome, error, filed) = match file_page(app, going, page, text).await {
-      ("failed", Some(why), None) => match going.loss() {
-        Some(loss) => ("cut", Some(cut_error(&why, &loss)), None),
-        None => ("failed", Some(why), None),
-      },
-      other => other,
-    };
-    match app.store.close_research_run(run, outcome, error.as_deref(), filed.as_ref()) {
-      Ok(true) => note(app, run, "ended", &format!("The research ended {outcome}.")),
-      Ok(false) => {}
-      Err(why) => eprintln!("bmo-research: research {run} was not closed: {why}"),
-    }
-    return;
+  match (&going.filing, result) {
+    (Filing::Page(page), Ok(text)) => page_ended(app, going, page, &text).await,
+    (Filing::References, result) => references_ended(app, going, result).await,
+    (_, result) => room_ended(app, going, model, result).await,
   }
-  if matches!(going.filing, Filing::References) {
-    let reference = going.reference.as_ref().expect("a references filing holds its ask");
-    let (outcome, error, filed) = match &result {
-      Ok(text) => match filed_dossier(app, going, reference, text).await {
-        Ok(filed) => {
-          note(
-            app,
-            run,
-            "filed",
-            &format!("The dossier was filed as document {}: {}", filed.id, filed.link),
-          );
-          ("answered", None, Some(filed))
-        }
-        Err(why) => {
-          let why = format!("the dossier was not filed: {why}");
-          note(app, run, "filed", &why);
-          match going.loss() {
-            Some(loss) => ("cut", Some(cut_error(&why, &loss)), None),
-            None => ("failed", Some(why), None),
-          }
-        }
-      },
-      Err(why) => match going.loss() {
-        Some(loss) => ("cut", Some(cut_error(why, &loss)), None),
-        None => ("failed", Some(why.clone()), None),
-      },
-    };
-    match app.store.close_research_run(run, outcome, error.as_deref(), filed.as_ref()) {
-      Ok(true) => note(app, run, "ended", &format!("The research ended {outcome}.")),
-      Ok(false) => {}
-      Err(why) => eprintln!("bmo-research: research {run} was not closed: {why}"),
-    }
-    return;
+}
+
+/// The run closed as `outcome`, its log saying so unless it was skipped. Answers false where the run had been
+/// closed already.
+fn close(app: &App, run: i64, outcome: &str, error: Option<&str>, filed: Option<&RunDocument>) -> bool {
+  match app.store.close_research_run(run, outcome, error, filed) {
+    Ok(true) if outcome != "skipped" => note(app, run, "ended", &format!("The research ended {outcome}.")),
+    Ok(true) => {}
+    Ok(false) => return false,
+    Err(why) => eprintln!("bmo-research: research {run} was not closed: {why}"),
   }
+  true
+}
+
+/// The outcome and error of a run that came to nothing for `why`: cut where the run was lost, else failed.
+fn unfinished(going: &Going, why: &str) -> (&'static str, Option<String>) {
+  match going.loss() {
+    Some(loss) => ("cut", Some(cut_error(why, &loss))),
+    None => ("failed", Some(why.to_owned())),
+  }
+}
+
+/// A page's run ended on its result.
+async fn page_ended(app: &App, going: &Going, page: &PageAsk, text: &str) {
+  let (outcome, error, filed) = match file_page(app, going, page, text).await {
+    ("failed", Some(why), None) => {
+      let (outcome, error) = unfinished(going, &why);
+      (outcome, error, None)
+    }
+    other => other,
+  };
+  close(app, going.run, outcome, error.as_deref(), filed.as_ref());
+}
+
+/// A references run ended: its dossier filed, where it came to a result.
+async fn references_ended(app: &App, going: &Going, result: Result<String, String>) {
+  let run = going.run;
+  let reference = going.reference.as_ref().expect("a references filing holds its ask");
+  let filed = match &result {
+    Ok(text) => filed_dossier(app, going, reference, text).await.map_err(|why| {
+      let why = format!("the dossier was not filed: {why}");
+      note(app, run, "filed", &why);
+      why
+    }),
+    Err(why) => Err(why.clone()),
+  };
+  let (outcome, error, filed) = match filed {
+    Ok(filed) => {
+      note(
+        app,
+        run,
+        "filed",
+        &format!("The dossier was filed as document {}: {}", filed.id, filed.link),
+      );
+      ("answered", None, Some(filed))
+    }
+    Err(why) => {
+      let (outcome, error) = unfinished(going, &why);
+      (outcome, error, None)
+    }
+  };
+  close(app, run, outcome, error.as_deref(), filed.as_ref());
+}
+
+/// A room's run ended: its result filed as a document and its room told, each as far as it can be. A run that
+/// could not be closed still tells its room.
+async fn room_ended(app: &App, going: &Going, model: &str, result: Result<String, String>) {
+  let run = going.run;
+  let ask = &going.ask;
   let mut pending = Vec::new();
   let (told, outcome, error, filed) = match &result {
     Ok(text) => 'room: {
@@ -3195,10 +3214,8 @@ async fn ended(app: &App, going: &Going, model: &str, result: Result<Finished, S
       None => (Some(whole_instruction(run, ask, model, &result)), "failed", Some(why.clone()), None),
     },
   };
-  match app.store.close_research_run(run, outcome, error.as_deref(), filed.as_ref()) {
-    Ok(true) => note(app, run, "ended", &format!("The research ended {outcome}.")),
-    Ok(false) => return,
-    Err(why) => eprintln!("bmo-research: research {run} was not closed: {why}"),
+  if !close(app, run, outcome, error.as_deref(), filed.as_ref()) {
+    return;
   }
   let row = match app.store.research_run(run) {
     Ok(row) => row,

@@ -1811,9 +1811,7 @@ async fn render_again(app: Arc<App>, item: Item) {
   let owner = match page_owner(&app, run_id) {
     Ok(owner) => owner,
     Err(why) => {
-      eprintln!("bmo-research: item {}'s page cannot be drawn again now: {why}", item.id);
-      let next = now_ms() + app.settings.retry_minutes * 60_000;
-      let _ = app.store.pend_page(document_id, &item.pending, Some(next));
+      draw_later(&app, &item, document_id, &why);
       return;
     }
   };
@@ -1823,18 +1821,14 @@ async fn render_again(app: Arc<App>, item: Item) {
   let source = match source(&app, run_id) {
     Ok(source) => source,
     Err(why) => {
-      eprintln!("bmo-research: item {}'s page cannot be drawn again now: {why}", item.id);
-      let next = now_ms() + app.settings.retry_minutes * 60_000;
-      let _ = app.store.pend_page(document_id, &item.pending, Some(next));
+      draw_later(&app, &item, document_id, &why);
       return;
     }
   };
   let filed = match filed_of(&item, document_id) {
     Ok(filed) => filed,
     Err(why) => {
-      eprintln!("bmo-research: item {}'s page cannot be drawn again now: {why}", item.id);
-      let next = now_ms() + app.settings.retry_minutes * 60_000;
-      let _ = app.store.pend_page(document_id, &item.pending, Some(next));
+      draw_later(&app, &item, document_id, &why);
       return;
     }
   };
@@ -1848,6 +1842,13 @@ async fn render_again(app: Arc<App>, item: Item) {
     }
     Err(why) => eprintln!("bmo-research: item {}'s category could not be read: {why:?}", item.id),
   }
+}
+
+/// Says why the item's page cannot be drawn again now and keeps it to be drawn after the retry wait.
+fn draw_later(app: &App, item: &Item, document_id: i64, why: &str) {
+  eprintln!("bmo-research: item {}'s page cannot be drawn again now: {why}", item.id);
+  let next = now_ms() + app.settings.retry_minutes * 60_000;
+  let _ = app.store.pend_page(document_id, &item.pending, Some(next));
 }
 
 /// A finished page's report: told to every recipient once the page is whole while its item stands
