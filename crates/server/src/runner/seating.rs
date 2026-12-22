@@ -1,0 +1,412 @@
+//! The seat a run goes out as, and the session it sits in.
+
+use super::*;
+
+/// One agent of a run's role, and one road a run going out as it may take — what a run reads off its role's
+/// configuration in place of a slot (`docs/runner.md`, 「One run, step by step」): the agent's own road, or, on a
+/// run a supervisor asked, one of that supervisor's roads the agent follows it on. Where a road the ask named
+/// is one no agent of the role stands on, the seat names no agent and hands agency the road whole, which is then
+/// walked alone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seat {
+  pub agent: Option<String>,
+  pub provider: String,
+  pub model: String,
+  /// The supervisor whose turn asked the run, named on every session of it; none for a research no supervisor
+  /// asked.
+  pub asked_by: Option<String>,
+  /// Why the seat stands in the walk, which the run's log says of the road it went out on and of each it passed.
+  pub ground: Ground,
+}
+
+/// Why a seat stands in a run's walk, in the order the walk gives them: the road the research named, then the
+/// research setting of the supervisor that asked it, then that supervisor's roads an agent follows it on, then
+/// an agent's own road.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ground {
+  Named,
+  Setting,
+  Follows,
+  Own,
+  Checking,
+}
+
+impl Ground {
+  /// The words the run's log says the ground in.
+  pub fn said(self) -> &'static str {
+    match self {
+      Ground::Named => "the road the research named",
+      Ground::Setting => "the research setting of the supervisor that asked it",
+      Ground::Follows => "the asking supervisor's road its agent follows",
+      Ground::Own => "its agent's own road",
+      Ground::Checking => "the research settings' checking road",
+    }
+  }
+}
+
+impl Seat {
+  /// What a session's start names of this seat: its role, its agent where it has one, its road whole where it
+  /// has none, and the supervisor that asked the run where one did. A seat with an agent goes out on that
+  /// agent's own road, so its road is named with it only on a run a supervisor asked, where it may be one of
+  /// that supervisor's roads instead.
+  pub fn start(&self, role: &str) -> Value {
+    let mut asked = json!({ "scope": "role", "role": role });
+    if let Some(agent) = &self.agent {
+      asked["agent"] = json!(agent);
+    }
+    if self.agent.is_none() || self.asked_by.is_some() {
+      asked["provider"] = json!(self.provider);
+      asked["model"] = json!(self.model);
+    }
+    if let Some(supervisor) = &self.asked_by {
+      asked["askedBy"] = json!(supervisor);
+    }
+    asked
+  }
+
+  fn road(&self) -> (&str, &str) {
+    (self.provider.as_str(), self.model.as_str())
+  }
+}
+
+/// The seats a run may go out on, in the order its role's configuration gives them (`docs/runner.md`, 「One run,
+/// step by step」): on a run a supervisor asked, where the role was read for one, the roads that supervisor's
+/// research setting names first, each naming no agent and that road whole; then every agent switched on, on the
+/// roads of that supervisor it follows first and on its own road after them, an agent naming no road and
+/// following none going out on nothing; and where the ask named a road, only those standing on it, since a road
+/// named outright is walked alone. One seat naming that road and no agent stands where no seat holds it.
+pub fn seats(held: &Value, named: Option<(&str, &str)>) -> Vec<Seat> {
+  let asked_by = held["askedBy"].as_str().filter(|name| !name.is_empty()).map(str::to_owned);
+  let listed = |field: &str, of: &Value| of[field].as_array().cloned().unwrap_or_default();
+  let mut seated: Vec<Seat> = Vec::new();
+  let mut sit = |agent: Option<String>, road: &Value, ground: Ground| {
+    let part = |field: &str| road[field].as_str().filter(|word| !word.is_empty()).map(str::to_owned);
+    let (Some(provider), Some(model)) = (part("provider"), part("model")) else {
+      return;
+    };
+    let seat = Seat {
+      agent,
+      provider,
+      model,
+      asked_by: asked_by.clone(),
+      ground,
+    };
+    if !seated.iter().any(|held| held.agent == seat.agent && held.road() == seat.road()) {
+      seated.push(seat);
+    }
+  };
+  if asked_by.is_some() {
+    for road in listed("askerResearchRoads", held) {
+      sit(None, &road, Ground::Setting);
+    }
+  }
+  for agent in listed("agents", held) {
+    if agent["enabled"].as_bool() == Some(false) {
+      continue;
+    }
+    let name = agent["name"].as_str().filter(|word| !word.is_empty()).map(str::to_owned);
+    for road in listed("askerRoads", &agent) {
+      sit(name.clone(), &road, Ground::Follows);
+    }
+    sit(name, &agent, Ground::Own);
+  }
+  let Some((provider, model)) = named else {
+    return seated;
+  };
+  let on: Vec<Seat> = seated
+    .into_iter()
+    .filter(|seat| seat.road() == (provider, model))
+    .map(|seat| Seat {
+      ground: Ground::Named,
+      ..seat
+    })
+    .collect();
+  match on.is_empty() {
+    true => vec![Seat {
+      agent: None,
+      provider: provider.to_owned(),
+      model: model.to_owned(),
+      asked_by,
+      ground: Ground::Named,
+    }],
+    false => on,
+  }
+}
+
+/// The seat a document's review goes out on: no agent, the settings' checking road named whole, asked by whom
+/// the run is; none where the settings name no road, so the review goes out on the run's own seat.
+pub fn review_seat(held: &Held, asked_by: Option<String>) -> Option<Seat> {
+  let provider = held.verify_provider.as_deref().filter(|word| !word.is_empty())?;
+  let model = held.verify_model.as_deref().filter(|word| !word.is_empty())?;
+  Some(Seat {
+    agent: None,
+    provider: provider.to_owned(),
+    model: model.to_owned(),
+    asked_by,
+    ground: Ground::Checking,
+  })
+}
+
+/// The seats to walk now: the run's role read again, which is where a change of its model, its provider or its
+/// agents reaches a run that has not gone out yet; its seats as the run was asked for where the role cannot be
+/// read or names none.
+pub(super) async fn seats_of(app: &App, going: &Going) -> Vec<Seat> {
+  match run_seats(app, &going.role, &going.ask).await {
+    Ok(seats) if !seats.is_empty() => seats,
+    Ok(_) => going.seats.clone(),
+    Err(fault) => {
+      eprintln!("bmo-research: research {}: its role was not read again: {fault}", going.run);
+      going.seats.clone()
+    }
+  }
+}
+
+/// The card a run's own road needs: none where the watch names no master or the road is not one it watches, and
+/// else the arbiter's grant for that engine, waited on however long it takes (`docs/design.md`, 「The engine a
+/// run needs」).
+pub(super) async fn card_for(app: &App, going: &Going, seat: &Seat) -> Option<i64> {
+  let model = crate::engine::watched(app, &seat.provider, &seat.model)?;
+  crate::engine::run_card(app, going.run, &(seat.provider.clone(), seat.model.clone()), &model).await
+}
+
+/// The run's road as one seat gives it, its record composed on it (`docs/runner.md`, 「One run, step by
+/// step」). Nothing is kept in the ledger here: the walk keeps the road of the seat that carried the run, and a
+/// seat passed over leaves no road behind.
+pub(super) async fn road_of(app: &App, going: &Going, seat: &Seat) -> Result<Road, String> {
+  let run = going.run;
+  let (provider, model) = (seat.provider.clone(), seat.model.clone());
+  if model.is_empty() {
+    return Err("the run's role names no road to go out on".to_string());
+  }
+  let record = record(
+    app,
+    &Recorded {
+      run,
+      ask: &going.ask,
+      held: &going.held,
+      kept: going.kept,
+      provider: &provider,
+      model: &model,
+      rulebooks: &going.rulebooks,
+      owner: going.owner,
+    },
+  );
+  Ok(Road {
+    provider,
+    model,
+    record,
+  })
+}
+
+/// What a session of the run is filled with: the instructions it is composed of, the record it carries and the
+/// capabilities it holds. A session started again after agency lost the run's is filled with the same as the
+/// session it replaces, so a review's session never comes back holding the search's instructions
+/// (`docs/runner.md`, 「Agency lost the session」).
+#[derive(Clone, PartialEq)]
+pub(super) struct Seating {
+  /// A seat of the standing's own, on which it stands on no demand; none for the run's seat and demand.
+  seat: Option<Seat>,
+  system: String,
+  record: Value,
+  capabilities: Vec<String>,
+}
+
+impl Seating {
+  /// The run's own standing: its instructions, its record whole, and every capability it was given. The
+  /// first answer, a document sent back for its rewrite and the run's branches all go out on it.
+  pub(super) fn of(road: &Road, going: &Going) -> Seating {
+    Seating {
+      seat: None,
+      system: going.system.clone(),
+      record: road.record.clone(),
+      capabilities: going.capabilities.clone(),
+    }
+  }
+
+  /// The same standing opening no branch and reading no rulebook, which is what a round and a result asked
+  /// again whole go out on.
+  pub(super) fn bounded(&self) -> Seating {
+    Seating {
+      seat: self.seat.clone(),
+      system: self.system.clone(),
+      record: round_record(&self.record),
+      capabilities: self
+        .capabilities
+        .iter()
+        .filter(|c| c.as_str() != BRANCHES && c.as_str() != RULEBOOKS)
+        .cloned()
+        .collect(),
+    }
+  }
+
+  /// The standing of the node passes and of the fill: this one with a page budget of `pages` and the rulebook
+  /// reader kept. Each goes out in a session of its own, which read none of what the task turn read, and it is
+  /// held to what the products and pictures rulebooks set (`docs/runner.md`, 「The fill」).
+  pub(super) fn paged(&self, pages: u64) -> Seating {
+    let mut paged = self.clone();
+    if let Some(fields) = paged.record.as_object_mut() {
+      fields.insert("pages".into(), json!(pages));
+    }
+    if !paged.capabilities.iter().any(|c| c == RULEBOOKS) {
+      paged.capabilities.push(RULEBOOKS.to_owned());
+    }
+    paged
+  }
+
+  /// A review's standing: the settings' checking road, the review's instructions, the run's record opening no branch, and the reading
+  /// capabilities the settings grant alone — the reviewer opens the pages a document cites and reads its
+  /// rulebooks, and holds nothing that files or tells.
+  pub(super) fn review(app: &App, going: &Going, road: &Road) -> Seating {
+    let asked_by = going.seats.first().and_then(|seat| seat.asked_by.clone());
+    let mut reader = Seating {
+      seat: review_seat(&going.held, asked_by),
+      system: going.review.clone(),
+      record: round_record(&road.record),
+      capabilities: app
+        .settings
+        .runner
+        .capabilities
+        .iter()
+        .filter(|c| READER.contains(&c.as_str()))
+        .cloned()
+        .collect(),
+    };
+    if let Some(fields) = reader.record.as_object_mut() {
+      fields.insert("pages".into(), json!(words::runner().review.pages));
+    }
+    reader
+  }
+}
+
+/// What the run stands on in agency now (`docs/runner.md`, 「The run's sessions」): the session it works in, what
+/// that session was started with, the seat it goes out as, the demand its sessions stand on and the card it
+/// asked for itself. A session started again after agency lost the run's is started as the standing it replaces,
+/// so a review's session never comes back holding the search's instructions.
+pub(super) struct Sitting {
+  pub(super) session: Option<String>,
+  pub(super) started: Option<Seating>,
+  pub(super) seat: Option<Seat>,
+  /// The demand every session of the run stands on: the card its road needed, granted by the arbiter.
+  pub(super) demand: Option<i64>,
+  /// The same card, which the run gives back at its end while its road may still stand.
+  pub(super) asked: Option<i64>,
+}
+
+impl Sitting {
+  pub(super) fn new() -> Sitting {
+    Sitting {
+      session: None,
+      started: None,
+      seat: None,
+      demand: None,
+      asked: None,
+    }
+  }
+
+  /// The session the run stood in is gone: it and what that was started with let go, so the next session is
+  /// started afresh rather than handed an id agency no longer holds.
+  pub(super) fn lost(&mut self) {
+    self.session = None;
+    self.started = None;
+  }
+}
+
+/// The session the run works in for `seating`: the one it stands in already where that session holds this
+/// standing, else a new one started as it, the session the run worked in before then ended (`docs/runner.md`,
+/// 「The run's sessions」). Where agency starts none because it lost the session the run stood in — its restart
+/// ends every one — a second is started as the same standing, and a second refusal is the run's own
+/// (「Agency lost the session」). Answers why there is none, said after `what`.
+pub(super) async fn seated(
+  app: &App,
+  going: &Going,
+  sitting: &mut Sitting,
+  seating: &Seating,
+  what: &str,
+) -> Result<String, String> {
+  if let Some(session) = &sitting.session
+    && sitting.started.as_ref() == Some(seating)
+  {
+    return Ok(session.clone());
+  }
+  let mut standing = seating.clone();
+  let mut opened = opened_on(app, going, sitting, &standing, what).await?;
+  if let Err(fault) = &opened
+    && standing.seat.is_some()
+    && !fault.lost
+  {
+    note(
+      app,
+      going.run,
+      "review",
+      &format!(
+        "Agency refused the checking road, so the review goes out on the run's own seat: {}",
+        fault.why
+      ),
+    );
+    standing.seat = None;
+    opened = opened_on(app, going, sitting, &standing, what).await?;
+  }
+  let started = match opened {
+    Ok(session) => session,
+    Err(fault) => return Err(going.met(fault, what)),
+  };
+  if let Some(before) = sitting.session.replace(started.clone()) {
+    end_session(app, going.run, &before).await;
+  }
+  sitting.started = Some(standing);
+  Ok(started)
+}
+
+/// A session opened for `seating`, on its own seat where it has one and on the run's seat and demand
+/// otherwise, a second one asked where agency lost the session the run stood in.
+async fn opened_on(
+  app: &App,
+  going: &Going,
+  sitting: &mut Sitting,
+  seating: &Seating,
+  what: &str,
+) -> Result<Result<String, Fault>, String> {
+  let (seat, demand) = match &seating.seat {
+    Some(own) => (own.clone(), None),
+    None => {
+      let seat = sitting.seat.clone().ok_or_else(|| format!("{what}: the run has no seat"))?;
+      (seat, sitting.demand)
+    }
+  };
+  match started_on(app, going, &seat, demand, seating).await {
+    Err(fault) if fault.lost && !fault.away => {
+      // Agency's restart took the session from under the run: the run goes on in one started again.
+      if let Some(before) = sitting.session.take() {
+        end_session(app, going.run, &before).await;
+      }
+      sitting.started = None;
+      Ok(started_on(app, going, &seat, demand, seating).await)
+    }
+    opened => Ok(opened),
+  }
+}
+
+/// A session started on the run's line as `seat`, carrying `seating` and standing on `demand`
+/// (`docs/runner.md`, 「One run, step by step」).
+pub(super) async fn started_on(
+  app: &App,
+  going: &Going,
+  seat: &Seat,
+  demand: Option<i64>,
+  seating: &Seating,
+) -> Result<String, Fault> {
+  start_session(
+    app,
+    going.run,
+    &Start {
+      line: going.line,
+      role: &going.role,
+      seat,
+      system: &seating.system,
+      record: &seating.record,
+      capabilities: &seating.capabilities,
+      demand,
+    },
+  )
+  .await
+}
