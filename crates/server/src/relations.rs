@@ -118,8 +118,7 @@ pub async fn own(app: &App, owner: Option<Owner>, object: &Object) {
 }
 
 /// The owner relation of everything the store keeps with an owner and no relation written yet, written and
-/// marked, each failure said in the log and left for the next pass; what names no owner is said once a pass
-/// where it changed. Answers how many were written.
+/// marked, each failure said in the log and left for the next pass. Answers how many were written.
 pub async fn write_owed(app: &App) -> usize {
   let owed = match app.store.owed_relations() {
     Ok(owed) => owed,

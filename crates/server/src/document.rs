@@ -640,8 +640,8 @@ pub fn room_labels(
 }
 
 /// The document as the artifact service files it: its kind — `search`, or `learning` for study material —
-/// title, description (the topic), body, scope and labels, its narration's sound pending where it has a
-/// script; refused where the result has no `TITLE:` line.
+/// title, description (the topic), body, scope and labels, its narration's sound pending; refused where the
+/// result has no `TITLE:` line.
 pub fn filing(
   drawn: &Drawn,
   run: i64,

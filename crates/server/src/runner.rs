@@ -3659,8 +3659,8 @@ async fn release_owner(peers: &Peers, owner: &str) -> Option<Vec<String>> {
 pub async fn sweep(app: &Arc<App>) -> usize {
   let (cut, sessions) =
     give_back_runs(app, "the research unit restarted while the run was under way").await;
-  // A session left standing — the rounds' beside the first, or one still in a turn — is ended once its turn is
-  // over; a page's check left pending is asked again on its retry wait.
+  // A session left standing — the rounds' beside the first, a page check's, or one still in a turn — is ended
+  // once its turn is over.
   for (run, session) in sessions {
     let app = app.clone();
     tokio::spawn(async move { end_session(&app, run, &session).await });

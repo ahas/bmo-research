@@ -552,8 +552,6 @@ impl Store {
     self.category(name)
   }
 
-  /// A category taken away with its recipients, where no source and no waiting, running or stuck item names
-  /// it.
   /// Whether a category may be removed: refused where it does not stand, or still has sources or items under
   /// way.
   pub fn removable_category(&self, name: &str) -> Result<(), Refusal> {
@@ -562,6 +560,8 @@ impl Store {
     Ok(())
   }
 
+  /// A category taken away with its recipients, where no source and no waiting, running or stuck item names
+  /// it.
   pub fn remove_category(&self, name: &str) -> Result<(), Refusal> {
     self.category(name)?;
     let mut conn = self.lock();
@@ -1054,7 +1054,7 @@ impl Store {
       .ok_or_else(|| Refusal::NotFound(format!("no item {id}")))
   }
 
-  /// The items in the queue's order: the running ones, the waiting and stuck ones in their category's order,
+  /// The items in the queue's order: the running ones, then the waiting and stuck ones, each group by priority,
   /// then the rest newest first; narrowed to a category and to `states` where named, continued past `after`.
   pub fn queue(
     &self,
@@ -2562,7 +2562,7 @@ impl Store {
       .map_err(|e| e.to_string())
   }
 
-  /// A demand asked of the arbiter's master, kept until it is given back: for a try, or for a branch of the
+  /// A demand asked of the arbiter's master, kept until it is given back: for a run, or for a branch of the
   /// run `run_id` names within the demand `within` names.
   pub fn keep_demand(
     &self,

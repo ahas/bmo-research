@@ -2191,7 +2191,6 @@ impl Ground {
       .collect()
   }
 
-  /// The texts the voice unit was asked to speak, in order.
   /// The keys the voice unit's syntheses were asked under, in order.
   pub fn synthesis_keys(&self) -> Vec<String> {
     self
@@ -2201,6 +2200,7 @@ impl Ground {
       .collect()
   }
 
+  /// The texts the voice unit was asked to speak, in order.
   pub fn spoken(&self) -> Vec<String> {
     self
       .asked_path("voice", "POST", "/syntheses")
