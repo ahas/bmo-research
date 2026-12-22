@@ -162,7 +162,7 @@ impl<'a> ToolHost<'a> {
     let call = json!({ "namespace": namespace, "name": name, "input": input });
     let called = self.called(hyper::Method::POST, "/tool-calls", &issued.token, Some(&call)).await;
     issued.take_back().await;
-    let result = called?["result"].take();
+    let result = called?.get_mut("result").map(Value::take).unwrap_or_default();
     if result["isError"].as_bool() == Some(true) {
       return Err(said(&result, " "));
     }

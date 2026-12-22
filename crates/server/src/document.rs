@@ -721,8 +721,8 @@ pub fn figures(drawn: &Drawn, kept: &[KeptPicture]) -> Vec<Figure> {
 }
 
 /// The pictures kept beside a filed document, read back for a page drawn again: each picture the document
-/// keeps by the name the result gave it, at most the bound. None where the archive cannot be read; a
-/// picture whose bytes are not had is left out and drawn from its address.
+/// keeps by the name the result gave it, at most the bound. Empty where the archive cannot be read; a picture
+/// whose bytes are not had is left out, and `figures` draws it from its address.
 pub async fn kept_pictures(app: &App, owner: Owner, document: i64, drawn: &Drawn) -> Vec<KeptPicture> {
   if drawn.pictures.is_empty() {
     return Vec::new();

@@ -1054,8 +1054,9 @@ impl Store {
       .ok_or_else(|| Refusal::NotFound(format!("no item {id}")))
   }
 
-  /// The items in the queue's order: the running ones, then the waiting and stuck ones, each group by priority,
-  /// then the rest newest first; narrowed to a category and to `states` where named, continued past `after`.
+  /// The items in the queue's order: the running ones, then the waiting and stuck ones, each group by
+  /// priority, then the rest newest first; narrowed to a category and to `states` where named, continued past
+  /// `after`.
   pub fn queue(
     &self,
     category: Option<&str>,
