@@ -2073,14 +2073,21 @@ async fn a_room_s_run_naming_no_preset_picks_one_in_its_choice_turn() {
 
 #[tokio::test]
 async fn a_run_is_mapped_by_its_owner_s_preset_named_by_the_ask_or_chosen_as_its_default() {
-  let (ground, _base, client) = served().await;
+  let (ground, base, client) = served().await;
+  // A unit's own calls name no person, and a unit holding the owned presets' line asks a research for one.
+  ground.world.lock().unwrap().keys.insert("key-project".into(), "service:project".into());
+  let unit = ResearchClient::new(&base).with_token("test-token");
+  let asking = ResearchClient::new(&base)
+    .with_token("test-token")
+    .with_first_bearer("key-project")
+    .for_owner(Some(support::account()));
   let map = seed_preset("simple").map.clone();
   let own = PresetPut {
     purpose: "An owner's.".into(),
     map,
   };
-  client.put_owned_preset("group:1", "ours", &own).await.unwrap();
-  client
+  unit.put_owned_preset("group:1", "ours", &own).await.unwrap();
+  unit
     .change_owned_presets(
       "group:1",
       &OwnedPresetsChange {
@@ -2104,13 +2111,13 @@ async fn a_run_is_mapped_by_its_owner_s_preset_named_by_the_ask_or_chosen_as_its
     assert!(ground.turns_named(&format!("research-{}-preset", asked.run_id)).is_empty());
   }
   // The label of the route stands in for the room's.
-  let asked = client.ask_owned_research("group:1", &room(8, None)).await.unwrap();
+  let asked = asking.ask_owned_research("group:1", &room(8, None)).await.unwrap();
   closed(&ground, asked.run_id).await;
   assert_eq!(held_nodes(&ground, asked.run_id).0.as_deref(), Some("ours"));
   // A room paired with no owner, and another owner's label, reach no preset of this one.
   for refused in [
     client.ask_research(&room(8, Some("ours"))).await,
-    client.ask_owned_research("group:2", &room(5, Some("ours"))).await,
+    asking.ask_owned_research("group:2", &room(5, Some("ours"))).await,
   ] {
     let refused = refused.unwrap_err();
     assert!(

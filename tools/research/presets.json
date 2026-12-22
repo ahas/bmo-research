@@ -84,6 +84,10 @@
         ]
       }
     },
+    "owner": {
+      "description": "An owner's label, to work on the presets that owner keeps beside the shared ones; the shared presets alone where left out.",
+      "type": "string"
+    },
     "purpose": {
       "description": "What the preset is for; left out on a put, it keeps what it holds.",
       "type": "string"

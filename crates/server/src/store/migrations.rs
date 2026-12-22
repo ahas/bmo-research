@@ -17,7 +17,7 @@ pub(super) const BASELINE: i64 = 20;
 /// asked with beside its nodes as they stood then; the eighth keeps the language a room's research was
 /// asked in; the ninth seeds the presets from `prompts/presets.toml`, and the tenth seeds those the file gained
 /// since; the eleventh keeps the presets of the owners a label names, each one's default preset and the rooms
-/// paired with it (`docs/store.md`).
+/// paired with it; the twelfth keeps the last owner record revision followed (`docs/store.md`).
 pub(super) const STEPS: &[&str] = &[
   "
   alter table queue add column owner_account integer;
@@ -70,6 +70,9 @@ pub(super) const STEPS: &[&str] = &[
     map text not null, updated_at integer not null, primary key (owner, name));
   create table owned_preset_defaults (owner text primary key, name text not null, owned integer not null);
   create table owned_preset_rooms (room_id integer primary key, owner text not null);
+  ",
+  "
+  create table followed_owners (id integer primary key check (id = 1), revision integer not null);
   ",
 ];
 

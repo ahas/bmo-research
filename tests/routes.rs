@@ -762,31 +762,30 @@ async fn a_run_s_mind_map_is_read_from_what_it_wrote_and_reached_as_the_run_is()
 #[tokio::test]
 async fn an_owner_s_presets_stand_beside_the_shared_ones_for_that_owner_alone() {
   let (ground, base, client) = served().await;
+  // A unit's own calls name no person.
+  let unit = ResearchClient::new(&base).with_token("test-token");
   let owner = "group:1";
   let gpu = preset_of(&["power"], &[]);
-  assert!(!client.put_owned_preset(owner, "gpu", &gpu).await.unwrap().shared);
-  let refused = client.put_owned_preset(owner, "simple", &gpu).await.unwrap_err();
+  assert!(!unit.put_owned_preset(owner, "gpu", &gpu).await.unwrap().shared);
+  let refused = unit.put_owned_preset(owner, "simple", &gpu).await.unwrap_err();
   assert!(refused.starts_with("409 conflict"), "{refused}");
-  let malformed = client.put_owned_preset(owner, "Gpu", &gpu).await.unwrap_err();
+  let malformed = unit.put_owned_preset(owner, "Gpu", &gpu).await.unwrap_err();
   assert!(malformed.starts_with("400 bad-request"), "{malformed}");
 
   // A shared preset made later under the same name leaves the owner its own, still replaceable.
   client.put_preset("gpu", &preset_of(&["noise"], &[])).await.unwrap();
-  client
-    .put_owned_preset(owner, "gpu", &preset_of(&["power", "heat"], &[]))
-    .await
-    .unwrap();
-  let listed = client.owned_presets(owner).await.unwrap();
+  unit.put_owned_preset(owner, "gpu", &preset_of(&["power", "heat"], &[])).await.unwrap();
+  let listed = unit.owned_presets(owner).await.unwrap();
   let names = |presets: &[Preset]| presets.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
   assert_eq!((listed.default, names(&listed.presets)), (None, vec!["gpu".to_owned()]));
   assert_eq!(names(&listed.shared), ["default", "simple", "survey", "troubleshoot"]);
-  assert_eq!(client.owned_preset(owner, "gpu").await.unwrap().preset.map.nodes.len(), 2);
-  assert!(client.owned_preset(owner, "simple").await.unwrap().shared);
-  let other = client.owned_presets("group:2").await.unwrap();
+  assert_eq!(unit.owned_preset(owner, "gpu").await.unwrap().preset.map.nodes.len(), 2);
+  assert!(unit.owned_preset(owner, "simple").await.unwrap().shared);
+  let other = unit.owned_presets("group:2").await.unwrap();
   assert!(other.presets.is_empty() && names(&other.shared).contains(&"gpu".to_owned()));
   assert_eq!(client.preset("gpu").await.unwrap().map.nodes.len(), 1);
   assert!(
-    client
+    unit
       .remove_owned_preset(owner, "simple")
       .await
       .unwrap_err()
@@ -802,37 +801,37 @@ async fn an_owner_s_presets_stand_beside_the_shared_ones_for_that_owner_alone() 
     ..choose(Some("nothing"))
   };
   assert!(
-    client
+    unit
       .change_owned_presets(owner, &unknown)
       .await
       .unwrap_err()
       .starts_with("404 not-found")
   );
   assert_eq!(ground.app.store.room_owner(9).unwrap(), None, "a refused change changes nothing");
-  let chosen = client.change_owned_presets(owner, &choose(Some("gpu"))).await.unwrap();
+  let chosen = unit.change_owned_presets(owner, &choose(Some("gpu"))).await.unwrap();
   assert_eq!(chosen.default.map(|d| (d.name, d.shared)), Some(("gpu".to_owned(), false)));
-  assert!(client.remove_owned_preset(owner, "gpu").await.unwrap_err().starts_with("409 conflict"));
+  assert!(unit.remove_owned_preset(owner, "gpu").await.unwrap_err().starts_with("409 conflict"));
 
   // A removed shared preset takes back the defaults naming it, and no default of an owner's own.
-  client.change_owned_presets("group:2", &choose(Some("gpu"))).await.unwrap();
+  unit.change_owned_presets("group:2", &choose(Some("gpu"))).await.unwrap();
   client.remove_preset("gpu").await.unwrap();
-  assert_eq!(client.owned_presets("group:2").await.unwrap().default, None);
-  assert!(client.owned_presets(owner).await.unwrap().default.is_some());
-  let unchosen = client.change_owned_presets(owner, &choose(None)).await.unwrap();
+  assert_eq!(unit.owned_presets("group:2").await.unwrap().default, None);
+  assert!(unit.owned_presets(owner).await.unwrap().default.is_some());
+  let unchosen = unit.change_owned_presets(owner, &choose(None)).await.unwrap();
   assert_eq!(unchosen.default, None);
 
   let rooms = |rooms: &[i64]| OwnedPresetsChange {
     default: None,
     rooms: Some(rooms.to_vec()),
   };
-  client.change_owned_presets(owner, &rooms(&[5, 6])).await.unwrap();
-  client.change_owned_presets("group:2", &rooms(&[6])).await.unwrap();
+  unit.change_owned_presets(owner, &rooms(&[5, 6])).await.unwrap();
+  unit.change_owned_presets("group:2", &rooms(&[6])).await.unwrap();
   let paired = |room| ground.app.store.room_owner(room).unwrap();
   assert_eq!((paired(5), paired(6)), (Some(owner.to_owned()), Some("group:2".to_owned())));
-  client.change_owned_presets(owner, &choose(Some("simple"))).await.unwrap();
-  client.remove_owned_presets(owner).await.unwrap();
-  client.remove_owned_presets(owner).await.unwrap();
-  let emptied = client.owned_presets(owner).await.unwrap();
+  unit.change_owned_presets(owner, &choose(Some("simple"))).await.unwrap();
+  unit.remove_owned_presets(owner).await.unwrap();
+  unit.remove_owned_presets(owner).await.unwrap();
+  let emptied = unit.owned_presets(owner).await.unwrap();
   assert!(emptied.presets.is_empty() && emptied.default.is_none());
   assert_eq!((paired(5), paired(6)), (None, Some("group:2".to_owned())));
 

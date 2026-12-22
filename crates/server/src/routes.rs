@@ -4,11 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Extension, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
+use bmo_app_attach::OwnerRead;
 use bmo_research_client::*;
 use serde::de::DeserializeOwned;
 
@@ -69,8 +70,13 @@ pub fn router(app: Arc<App>) -> Router {
     .with_state(app)
 }
 
-/// Every route takes the daemon's own token, or a unit's key the account service holds the call's relation for.
-async fn auth(State(app): Shared, req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+/// Every route takes the daemon's own token, or a unit's key the account service holds the call's relation for;
+/// a person's call on an owner's presets is judged on the owner record too, which the route is handed.
+async fn auth(
+  State(app): Shared,
+  mut req: axum::extract::Request,
+  next: axum::middleware::Next,
+) -> Response {
   let bearer = req
     .headers()
     .get(axum::http::header::AUTHORIZATION)
@@ -80,11 +86,21 @@ async fn auth(State(app): Shared, req: axum::extract::Request, next: axum::middl
   let Some(bearer) = bearer else {
     return failure(StatusCode::UNAUTHORIZED, "unauthorized", "the call carries no bearer");
   };
-  if (app.token.is_empty() || bearer != app.token)
-    && let Err(refused) =
-      crate::callers::admit(&app, bearer, req.method(), req.uri().path(), req.headers()).await
-  {
-    return *refused;
+  let key = (app.token.is_empty() || bearer != app.token).then_some(bearer);
+  let (method, path) = (req.method(), req.uri().path());
+  let judged = if path.starts_with("/owned-presets/") {
+    crate::callers::presets(&app, key, method, path, req.headers()).await
+  } else if let Some(key) = key {
+    crate::callers::admit(&app, key, method, path, req.headers()).await.map(|()| None)
+  } else {
+    Ok(None)
+  };
+  match judged {
+    Ok(Some(record)) => {
+      req.extensions_mut().insert(record);
+    }
+    Ok(None) => {}
+    Err(refused) => return *refused,
   }
   next.run(req).await
 }
@@ -1053,24 +1069,34 @@ async fn list_facts(State(app): Shared, headers: HeaderMap, Query(q): Queries) -
 // research runs
 
 async fn create_research_run(State(app): Shared, headers: HeaderMap, bytes: Bytes) -> Response {
-  asked_research(app, headers, bytes, None).await
+  asked_research(app, headers, bytes, None, None).await
 }
 
 async fn create_owned_research_run(
   State(app): Shared,
   headers: HeaderMap,
   Path(label): Path<String>,
+  person: Option<Extension<OwnerRead>>,
   bytes: Bytes,
 ) -> Response {
+  // A person's research that names no room is told in the owner's.
+  let room = person.and_then(|Extension(record)| record.room?.parse().ok());
   match labelled(&label) {
-    Ok(label) => asked_research(app, headers, bytes, Some(label)).await,
+    Ok(label) => asked_research(app, headers, bytes, Some(label), room).await,
     Err(answer) => *answer,
   }
 }
 
-// A research asked for the owner its headers name, mapped by the presets `label` owns where it names one.
-async fn asked_research(app: Arc<App>, headers: HeaderMap, bytes: Bytes, label: Option<&str>) -> Response {
-  let (ask, owner) = match (body::<ResearchRunAsk>(&bytes), maker(&headers)) {
+// A research asked for the owner its headers name, mapped by the presets `label` owns where it names one and
+// told in `room` where the ask names none.
+async fn asked_research(
+  app: Arc<App>,
+  headers: HeaderMap,
+  bytes: Bytes,
+  label: Option<&str>,
+  room: Option<i64>,
+) -> Response {
+  let (mut ask, owner) = match (body::<ResearchRunAsk>(&bytes), maker(&headers)) {
     (Ok(a), Ok(o)) => (a, o),
     (Err(r), _) => return bad(r),
     (_, Err(answer)) => return *answer,
@@ -1081,6 +1107,7 @@ async fn asked_research(app: Arc<App>, headers: HeaderMap, bytes: Bytes, label: 
   {
     return bad(format!("{code} is no research language: ko or en"));
   }
+  ask.room_id = ask.room_id.or(room);
   let filing = if ask.key == crate::references::KEY {
     crate::runner::Filing::References
   } else {
@@ -1287,10 +1314,10 @@ async fn delete_preset(State(app): Shared, headers: HeaderMap, Path(name): Path<
   }
 }
 
-// an owner's presets, which the door leaves to the services holding their line
+// an owner's presets, which the door leaves to the services holding their line and to the owner's people
 
 /// The owner label a path names, which no answer says back.
-fn labelled(label: &str) -> Result<&str, Refused> {
+pub(crate) fn labelled(label: &str) -> Result<&str, Refused> {
   let reads =
     !label.is_empty() && label.chars().count() <= 120 && !label.chars().any(|c| c == '/' || c.is_control());
   reads
@@ -1326,7 +1353,12 @@ async fn list_owned_presets(State(app): Shared, Path(label): Path<String>) -> Re
   }
 }
 
-async fn change_owned_presets(State(app): Shared, Path(label): Path<String>, bytes: Bytes) -> Response {
+async fn change_owned_presets(
+  State(app): Shared,
+  Path(label): Path<String>,
+  person: Option<Extension<OwnerRead>>,
+  bytes: Bytes,
+) -> Response {
   let label = match labelled(&label) {
     Ok(label) => label,
     Err(answer) => return *answer,
@@ -1335,6 +1367,10 @@ async fn change_owned_presets(State(app): Shared, Path(label): Path<String>, byt
     Ok(change) => change,
     Err(why) => return bad(why),
   };
+  if person.is_some() && change.rooms.is_some() {
+    let why = "an owner's rooms follow its record, which no person writes";
+    return failure(StatusCode::FORBIDDEN, "forbidden", why);
+  }
   let default = change.default.as_ref().map(Option::as_deref);
   match app.store.change_owned(label, default, change.rooms.as_deref()) {
     Ok(()) => owned_listed(&app, label),

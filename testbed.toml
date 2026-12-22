@@ -15,9 +15,9 @@ dir = "tools"
 [check]
 quick = ["layout", "dependencies", "korean", "cargo-profile", "shared-versions", "personal-data"]
 korean_ledger = "korean-ledger.json"
-# The base libraries: the road between units of one machine, and the account service's chain, through which the
-# unit's relations are declared.
-base_libraries = ["bmo-app-transport", "bmo-chain"]
+# The base libraries: the road between units of one machine, the account service's chain, through which the
+# unit's relations are declared, and the client of its owner records.
+base_libraries = ["bmo-app-attach", "bmo-app-transport", "bmo-chain"]
 
 # The repository whose root holds the shared versions the manifests and the lock hold to.
 [check.shared_versions]

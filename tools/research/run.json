@@ -13,6 +13,10 @@
       "description": "Options for the search, such as brief, a table or the full document.",
       "type": "string"
     },
+    "owner": {
+      "description": "An owner's label, to map the research by that owner's presets and, where no roomId is named, tell it in the owner's room.",
+      "type": "string"
+    },
     "preset": {
       "description": "The mind-map preset by name, only where this research calls for one in particular; left out otherwise.",
       "type": "string"

@@ -1,13 +1,15 @@
 //! What a unit's own key reaches (`docs/api.md`, 「Who calls」): a call under a key is judged once, before its
 //! route, on the relation the account service holds for the unit and, where an owner is named, for that owner
-//! too. What the owner reaches of one thing is judged by the route, as for any caller.
+//! too. What the owner reaches of one thing is judged by the route, as for any caller. A person's call on an
+//! owner's presets is judged on the owner record besides, under the daemon's token too.
 
 use axum::http::{HeaderMap, Method, StatusCode};
+use bmo_app_attach::{Access, OwnerRead};
 use bmo_research_client::Owner;
 
 use crate::App;
 use crate::relations::{EDITOR, VIEWER};
-use crate::routes::{Refused, failure, owner};
+use crate::routes::{Refused, failure, labelled, owner};
 
 /// Every route made for an owner.
 pub const SCREENS: &str = "research/screen:*";
@@ -16,6 +18,11 @@ pub const OWNED: &str = "research/owned:*";
 /// Opening a run's branches.
 pub const BRANCHES: &str = "research/branch:*";
 pub const HEALTH: &str = "research/health:root";
+/// The console's standing: its holder is answered the screens' bundle, and its word on who is an administrator
+/// is taken.
+pub const CONSOLE: &str = "research/console:root";
+/// The header a console says the signed-in login's role in.
+const OWNER_ROLE: &str = "owner-role";
 
 /// Refused unless the unit behind `key` may make the call: the health read, a branch and an owner's presets on
 /// the unit's own line alone, every other route for the owner the call names, and a research asked with an
@@ -55,6 +62,74 @@ pub async fn admit(
   } else {
     Err(refused(&format!("{relation} on {object}")))
   }
+}
+
+/// The door of a call on an owner's presets, whose bearer is `key`, or the daemon's own token where none is
+/// given. A call naming a person, or saying a role, is made for that person and judged by the owner record,
+/// whichever bearer it carries, and answers the record. Any other is a unit's own, judged by [`admit`], as is a
+/// research asked for a person by a unit holding the owned presets' line that says no role.
+pub async fn presets(
+  app: &App,
+  key: Option<&str>,
+  method: &Method,
+  path: &str,
+  headers: &HeaderMap,
+) -> Result<Option<OwnerRead>, Refused> {
+  let rest = path.strip_prefix("/owned-presets/").unwrap_or_default();
+  let (label, rest) = rest.split_once('/').map_or((rest, None), |(label, rest)| (label, Some(rest)));
+  let reads = matches!(*method, Method::GET | Method::HEAD);
+  let relation = if reads { VIEWER } else { EDITOR };
+  let named =
+    owner(headers).map_err(|why| Box::new(failure(StatusCode::BAD_REQUEST, "bad-request", why)))?;
+  let role = headers.get(OWNER_ROLE);
+  let asks_research = *method == Method::POST && rest == Some("research-runs");
+  let unit_s_own = role.is_none()
+    && match (named, key) {
+      (None, _) => true,
+      (Some(_), None) => false,
+      (Some(_), Some(key)) => {
+        asks_research && holds(app, key, relation, OWNED, None).await.map_err(unanswered)?
+      }
+    };
+  if unit_s_own {
+    if let Some(key) = key {
+      admit(app, key, method, path, headers).await?;
+    }
+    return Ok(None);
+  }
+
+  let Some(Owner::Account(person)) = named else {
+    return Err(refused("an owner's presets with no person named"));
+  };
+  if let Some(key) = key
+    && !holds(app, key, relation, SCREENS, named).await.map_err(unanswered)?
+  {
+    return Err(refused(&format!("{relation} on {SCREENS}")));
+  }
+  if *method == Method::DELETE && rest.is_none() {
+    return Err(refused("the removal of everything an owner keeps, which no person asks"));
+  }
+  // The path's segment as a route reads it, so what is judged is what is acted on.
+  let label = percent_encoding::percent_decode_str(label).decode_utf8_lossy();
+  let label = labelled(&label)?;
+  let mut administrator = role.is_some_and(|role| role == "administrator");
+  if administrator && let Some(key) = key {
+    administrator = holds(app, key, EDITOR, CONSOLE, None).await.map_err(unanswered)?;
+  }
+  let record = crate::owners::read(app, label, person).await.map_err(|why| {
+    Box::new(failure(
+      StatusCode::BAD_GATEWAY,
+      "upstream-failed",
+      format!("the owner was not read: {why}"),
+    ))
+  })?;
+  let unknown = || Box::new(failure(StatusCode::NOT_FOUND, "not-found", "no such owner"));
+  let record = record.ok_or_else(unknown)?;
+  let access = record.access.or(administrator.then_some(Access::Read)).ok_or_else(unknown)?;
+  if !reads && (access < Access::Edit || record.archived) {
+    return Err(refused("the edit access to a live owner that changing its presets asks"));
+  }
+  Ok(Some(record))
 }
 
 /// Whether the unit behind `key` holds `relation` on `object` of its own and, where an owner is named, may act for

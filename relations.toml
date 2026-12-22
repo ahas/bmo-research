@@ -1,7 +1,8 @@
 # What this unit's own design allows, declared to the account service under the unit's key every time it starts
 # (docs/api.md, 「Who calls」). Each line's object stands in this unit's own namespace. The classes of route a key
 # is judged on are `research/screen:*` (every route made for an owner), `research/owned:*` (the presets kept for
-# an owner's label), `research/branch:*` and `research/health:root`; what an owner reaches of one thing is judged by this unit on that thing.
+# an owner's label), `research/branch:*`, `research/health:root` and `research/console:root` (the screens'
+# bundle); what an owner reaches of one thing is judged by this unit on that thing.
 
 # The console acts for every signed-in person and for an organisation unit.
 [[relation]]
@@ -21,6 +22,12 @@ subject = "service:web"
 relation = "editor"
 object = "research/screen:*"
 why = "The console reads and writes the screens' routes for their owner."
+
+[[relation]]
+subject = "service:web"
+relation = "editor"
+object = "research/console:root"
+why = "The console is the unit answered the screens' bundle, and says who is an administrator."
 
 # The hosted tool, run by the agency's tool host, acts for the owner its session record names.
 [[relation]]

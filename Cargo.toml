@@ -15,6 +15,8 @@ axum = { version = "0.8.9", features = ["macros", "multipart", "ws"] }
 base64 = "0.23.1"
 # The unit's designed relations, declared to the account service under its own key.
 bmo-chain = { path = "../../base/chat/chain" }
+# The account service's owner records, read and followed.
+bmo-app-attach = { path = "../../base/app-sdk/crates/attach" }
 # The road between units of one machine: the socket beside a port.
 bmo-app-transport = { path = "../../base/app-sdk/crates/transport" }
 chrono = { version = "0.4.41", default-features = false, features = ["std"] }
@@ -83,6 +85,7 @@ path = "tests/main.rs"
 [dev-dependencies]
 axum.workspace = true
 base64.workspace = true
+bmo-app-attach.workspace = true
 bmo-app-transport.workspace = true
 bmo-research-client = { path = "crates/client" }
 libc.workspace = true

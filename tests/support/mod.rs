@@ -184,6 +184,8 @@ pub struct World {
   pub accounts_down: bool,
   /// The units' keys the stand-in account service knows, each with the unit it names.
   pub keys: BTreeMap<String, String>,
+  /// The owner records the stand-in account service holds, by label.
+  pub owners: BTreeMap<String, Owned>,
   pub shares_made: i64,
   /// The statuses the next translation asks are answered with; 200 once these run out.
   pub translation_answers: VecDeque<u16>,
@@ -1887,6 +1889,62 @@ async fn accounts_relations(State(w): State<Shared>, method: Method, uri: Uri, b
   axum::Json(json!({})).into_response()
 }
 
+/// One owner record as the stand-in holds it: what a follower reads, and each account's access.
+#[derive(Debug, Clone, Default)]
+pub struct Owned {
+  pub room: Option<String>,
+  pub archived: bool,
+  pub deleted: bool,
+  pub revision: i64,
+  pub people: BTreeMap<i64, &'static str>,
+}
+
+impl Owned {
+  fn body(&self, owner: &str) -> Value {
+    json!({
+      "owner": owner, "name": "", "room": self.room, "archived": self.archived,
+      "deleted": self.deleted, "revision": self.revision,
+    })
+  }
+}
+
+/// `GET /owners?after=` as the account service answers it, holding an answer with nothing in it a moment.
+async fn accounts_followed(
+  State(w): State<Shared>,
+  Query(query): Query<BTreeMap<String, i64>>,
+) -> Response {
+  let after = query.get("after").copied().unwrap_or(0);
+  let owners: Vec<Value> = {
+    let world = w.lock().unwrap();
+    let mut changed: Vec<(&String, &Owned)> =
+      world.owners.iter().filter(|(_, record)| record.revision > after).collect();
+    changed.sort_by_key(|(_, record)| record.revision);
+    changed.iter().map(|(owner, record)| record.body(owner)).collect()
+  };
+  if owners.is_empty() {
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+  }
+  axum::Json(json!({ "owners": owners })).into_response()
+}
+
+/// `GET /owners/{label}?account=` as the account service answers it.
+async fn accounts_owner(
+  State(w): State<Shared>,
+  Path(label): Path<String>,
+  Query(query): Query<BTreeMap<String, i64>>,
+) -> Response {
+  let world = w.lock().unwrap();
+  if world.accounts_down {
+    return StatusCode::SERVICE_UNAVAILABLE.into_response();
+  }
+  let Some(record) = world.owners.get(&label) else {
+    return StatusCode::NOT_FOUND.into_response();
+  };
+  let mut body = record.body(&label);
+  body["access"] = json!(query.get("account").and_then(|account| record.people.get(account)));
+  axum::Json(body).into_response()
+}
+
 /// Whether a line on `line` covers `object`: the same object, or every object of its kind.
 fn covers(line: &str, object: &str) -> bool {
   line == object || object.rsplit_once(':').is_some_and(|(kind, _)| line == format!("{kind}:*"))
@@ -1941,6 +1999,8 @@ async fn accounts_callers(State(w): State<Shared>, method: Method, uri: Uri, bod
 pub fn accounts(world: Shared) -> Router {
   Router::new()
     .route("/callers/check", post(accounts_callers))
+    .route("/owners", get(accounts_followed))
+    .route("/owners/{label}", get(accounts_owner))
     .route("/relations", axum::routing::put(accounts_relations).delete(accounts_relations))
     .route("/relations/checks", post(accounts_relations))
     .with_state(world)
@@ -1954,8 +2014,10 @@ pub fn calendar(world: Shared) -> Router {
 /// The issuer token the stand-in tool host takes.
 pub const ISSUER: &str = "issuer-test";
 
+/// The tool host takes its issuer's token, and the unit's own key in its place.
 fn issuer_asked(headers: &axum::http::HeaderMap) -> bool {
-  headers.get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok()) == Some("Bearer issuer-test")
+  let sent = headers.get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok());
+  matches!(sent, Some("Bearer issuer-test" | "Bearer key-research"))
 }
 
 async fn host_tools(
@@ -2253,6 +2315,12 @@ pub fn running(ground: &Ground, branches: i64) -> i64 {
     .unwrap()
     .relate(&format!("user:{ACCOUNT}"), "owner", &format!("research/run:{run}"));
   run
+}
+
+/// The unit's own key written under `root`, which reading and following the owner records take.
+pub fn keep_key(root: &std::path::Path) {
+  std::fs::create_dir_all(root.join("env/identity")).unwrap();
+  std::fs::write(root.join("env/identity/research.token"), "key-research\n").unwrap();
 }
 
 /// The stand-ins served, their addresses and tokens written into the data root's `env/` files the way each

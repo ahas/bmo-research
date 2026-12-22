@@ -476,3 +476,57 @@ async fn stop_with_a_run_stops_that_one_run_and_refuses_one_that_ended() {
   let again = research_tool::answer(handed(&root, "research/stop", json!({"run": run}), &asking)).await;
   assert!(again["isError"] == true && text(&again).contains("run-ended"), "{again}");
 }
+
+#[tokio::test]
+async fn a_call_naming_an_owner_works_on_its_presets_as_the_asking_account() {
+  let (ground, root) = daemon().await;
+  support::keep_key(&root);
+  std::fs::write(root.join("env/identity/agency.token"), "key-agency\n").unwrap();
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.keys.insert("key-agency".into(), "service:agency".into());
+    for (label, access) in [("group:1", "edit"), ("group:2", "read")] {
+      let record = support::Owned {
+        room: Some("70".into()),
+        revision: 1,
+        people: [(support::ACCOUNT, access)].into(),
+        ..support::Owned::default()
+      };
+      world.owners.insert(label.into(), record);
+    }
+  }
+  let call = async |entry: &str, arguments: Value| {
+    research_tool::answer(handed(&root, entry, arguments, &["research.ask"])).await
+  };
+  let put = |owner: &str| {
+    let node = json!({"key": "power", "ko": "name", "en": "Name", "holds": "Held."});
+    json!({"action": "put", "owner": owner, "name": "gpu", "nodes": [node]})
+  };
+
+  let kept = call("research/presets", put("group:1")).await;
+  assert_eq!(kept["isError"], false, "{kept}");
+  assert!(
+    ground
+      .app
+      .store
+      .owned_presets("group:1")
+      .unwrap()
+      .iter()
+      .any(|preset| preset.name == "gpu")
+  );
+  let listed = call("research/presets", json!({"owner": "group:1"})).await;
+  assert!(text(&listed).contains("gpu (power)") && text(&listed).contains("[shared]"), "{listed}");
+  // What the account only reads stays as it is, though the tool holds the daemon's token too.
+  let refused = call("research/presets", put("group:2")).await;
+  assert!(text(&refused).starts_with("403 forbidden"), "{refused}");
+  let asked = json!({"owner": "group:2", "query": "Which card?", "language": "en"});
+  let refused = call("research/run", asked).await;
+  assert!(text(&refused).starts_with("403 forbidden"), "{refused}");
+  assert!(ground.app.store.owned_presets("group:2").unwrap().is_empty());
+
+  let asked = json!({"owner": "group:1", "preset": "gpu", "query": "Which card?", "language": "en"});
+  let sent = call("research/run", asked).await;
+  assert_eq!(sent["isError"], false, "{sent}");
+  let run = ground.app.store.research_run(1).unwrap();
+  assert_eq!((run.preset.as_deref(), run.room_id), (Some("gpu"), Some(70)));
+}

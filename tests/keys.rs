@@ -5,7 +5,7 @@
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
-use crate::support::{self, ACCOUNT, Ground};
+use crate::support::{self, ACCOUNT, Ground, Owned};
 
 const KEYS: [(&str, &str); 9] = [
   ("key-project", "service:project"),
@@ -143,10 +143,16 @@ async fn an_owner_s_presets_open_to_the_unit_holding_their_line_and_a_run_with_t
   .await;
   assert_eq!(made.0, StatusCode::OK, "{}", made.1);
   assert_eq!(read(&base, "/owned-presets/group%3A1", "key-project", None).await.0, StatusCode::OK);
-  // Every screens' line, a person's too, opens none of them.
-  for key in ["key-web", "key-agency", "key-paint", "key-other"] {
+  // A screens' line opens to a person only what an owner record gives them, and none stands here.
+  support::keep_key(&ground.root);
+  for (key, listing) in [
+    ("key-web", StatusCode::NOT_FOUND),
+    ("key-agency", StatusCode::NOT_FOUND),
+    ("key-paint", StatusCode::NOT_FOUND),
+    ("key-other", StatusCode::FORBIDDEN),
+  ] {
     let listed = read(&base, "/owned-presets/group%3A1", key, person).await;
-    assert_eq!(listed.0, StatusCode::FORBIDDEN, "{key}");
+    assert_eq!(listed.0, listing, "{key}");
     let kept = asked(&base, Method::DELETE, "/owned-presets/group%3A1", key, person, None).await;
     assert_eq!(kept.0, StatusCode::FORBIDDEN, "{key}");
   }
@@ -156,10 +162,94 @@ async fn an_owner_s_presets_open_to_the_unit_holding_their_line_and_a_run_with_t
   let post = |key: &'static str, owner| asked(&base, Method::POST, path, key, owner, Some(run.clone()));
   assert_eq!(post("key-project", None).await.0, StatusCode::FORBIDDEN);
   assert_eq!(post("key-project", person).await.0, StatusCode::BAD_REQUEST, "the door lets it in");
-  assert_eq!(post("key-web", person).await.0, StatusCode::FORBIDDEN, "no line on owned presets");
+  assert_eq!(post("key-web", person).await.0, StatusCode::NOT_FOUND, "judged by the record alone");
   {
     let mut world = ground.world.lock().unwrap();
     world.relate("service:half", "editor", "research/owned:*");
   }
   assert_eq!(post("key-half", person).await.0, StatusCode::FORBIDDEN, "no line on the screens");
+}
+
+/// Owner records giving the ground's account each access, an archived one and a deleted one beside them.
+fn owners(ground: &Ground) {
+  support::keep_key(&ground.root);
+  let mut world = ground.world.lock().unwrap();
+  for (label, access, archived, deleted) in [
+    ("group:read", Some("read"), false, false),
+    ("group:edit", Some("edit"), false, false),
+    ("group:archived", Some("owner"), true, false),
+    ("group:others", None, false, false),
+    ("group:gone", Some("owner"), false, true),
+  ] {
+    let record = Owned {
+      room: Some("70".into()),
+      archived,
+      deleted,
+      revision: 1,
+      people: access.map(|access| (ACCOUNT, access)).into_iter().collect(),
+    };
+    world.owners.insert(label.to_owned(), record);
+  }
+}
+
+#[tokio::test]
+async fn a_person_reaches_an_owner_s_presets_as_far_as_its_record_gives_whichever_bearer_carries_them() {
+  let (ground, base) = served().await;
+  owners(&ground);
+  let person = Some(("Owner-Key", ACCOUNT));
+  let put =
+    json!({ "map": { "nodes": [{ "key": "power", "ko": "name", "en": "Name", "holds": "Held." }] } });
+
+  // The console's key, and the daemon's token the console tries where its key is refused.
+  for key in ["key-web", "test-token"] {
+    for (label, listed, saved) in [
+      ("group:read", StatusCode::OK, StatusCode::FORBIDDEN),
+      ("group:edit", StatusCode::OK, StatusCode::OK),
+      ("group:archived", StatusCode::OK, StatusCode::FORBIDDEN),
+      ("group:others", StatusCode::NOT_FOUND, StatusCode::NOT_FOUND),
+      ("group:gone", StatusCode::NOT_FOUND, StatusCode::NOT_FOUND),
+      ("group:never", StatusCode::NOT_FOUND, StatusCode::NOT_FOUND),
+    ] {
+      let path = format!("/owned-presets/{}", label.replace(':', "%3A"));
+      assert_eq!(read(&base, &path, key, person).await.0, listed, "{key} {label}");
+      let kept = asked(&base, Method::PUT, &format!("{path}/gpu"), key, person, Some(put.clone())).await;
+      assert_eq!(kept.0, saved, "{key} {label}: {}", kept.1);
+    }
+    let path = "/owned-presets/group%3Aedit";
+    let rooms = asked(&base, Method::PATCH, path, key, person, Some(json!({ "rooms": [1] }))).await;
+    assert_eq!(rooms.0, StatusCode::FORBIDDEN, "{key}");
+    assert_eq!(
+      asked(&base, Method::DELETE, path, key, person, None).await.0,
+      StatusCode::FORBIDDEN,
+      "{key}"
+    );
+  }
+  assert!(ground.app.store.owned_presets("group:read").unwrap().is_empty());
+
+  let said = async |method: Method, path: &str, key: &str, person: bool| {
+    let mut request = reqwest::Client::new()
+      .request(method, format!("{base}{path}"))
+      .bearer_auth(key)
+      .header("Owner-Role", "administrator")
+      .json(&put);
+    if person {
+      request = request.header("Owner-Key", ACCOUNT);
+    }
+    request.send().await.unwrap().status()
+  };
+  // A login with no account says its role alone, and reaches nothing under either bearer.
+  for key in ["key-web", "test-token"] {
+    let status = said(Method::GET, "/owned-presets/group%3Aedit", key, false).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{key}");
+  }
+  // An administrator reads an owner whose record names them nowhere, and changes nothing of it.
+  let others = "/owned-presets/group%3Aothers";
+  assert_eq!(said(Method::GET, others, "key-web", true).await, StatusCode::OK);
+  let kept = format!("{others}/gpu");
+  assert_eq!(said(Method::PUT, &kept, "key-web", true).await, StatusCode::FORBIDDEN);
+  assert_eq!(said(Method::GET, others, "key-agency", true).await, StatusCode::NOT_FOUND, "no console");
+
+  ground.world.lock().unwrap().accounts_down = true;
+  let down = read(&base, "/owned-presets/group%3Aedit", "test-token", person).await;
+  assert_eq!(down.0, StatusCode::BAD_GATEWAY);
 }

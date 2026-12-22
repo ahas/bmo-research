@@ -51,6 +51,9 @@ that needs digging into goes through this entry alone.
   then takes the default of whoever the room belongs to, where one is set, and otherwise picks the one its
   question calls for. A name is a shared preset (`research/presets`) or one belonging to whoever the room belongs
   to; any other is refused.
+- `owner`: an owner's label, where the research is for something that keeps presets of its own: the run is mapped
+  by those presets, `preset` naming one of them or a shared one and the owner's default standing where it is left
+  out, and a run naming no `roomId` is told in the owner's room. It asks the edit access on that owner.
 - `language` (required): `ko` or `en`, the language the asker wrote in. The document and its narration come in
   it, even where the query is written in English.
 - `roomId`: the room the result comes back to; pass the room this turn answers.
@@ -135,6 +138,9 @@ A preset is the set of nodes and links a research's mind map starts from. `actio
   `optional` for a node taken only where a research includes it. `links`: each `from` and `to` by key, with a
   `label`. `x` and `y` are where the console drew a node: keep them.
 - `remove` needs `name`; `default` and a preset a category names are not removed.
+- `owner`: an owner's label, to work on the presets that owner keeps: `list` answers its default, its own and the
+  shared ones marked `[shared]`; `show` reads its own preset, else the shared one; `put` and `remove` change its
+  own alone, which asks the edit access on that owner. Without `owner` every action is on the shared presets.
 
 ## research/stop and research/resume
 

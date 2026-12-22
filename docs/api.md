@@ -82,9 +82,17 @@ the one to read.
 - **Any other bearer is a unit's key,** judged by the account service's `POST /callers/check` before the route:
   `viewer` to read and `editor` otherwise, on `research/screen:*` for every route made for an owner, and on
   `research/branch:*` for `POST /branches`; `GET /health` asks `viewer` on `research/health:root`.
-- **An owner's presets** (`/owned-presets/{owner}`) are asked of the unit's own line on `research/owned:*`
-  alone, with no person; `POST /owned-presets/{owner}/research-runs` asks that line and, as any call made for
-  an owner, `research/screen:*`.
+- **A unit's own call on an owner's presets** (`/owned-presets/{owner}`, naming no person and no role) is asked
+  of the unit's line on `research/owned:*` alone; `POST /owned-presets/{owner}/research-runs` that names a
+  person, from a unit holding that line, asks it and, as any call made for an owner, `research/screen:*`.
+- **Every other call on an owner's presets that names a person (`Owner-Key`) or a role (`Owner-Role`) is a
+  person's,** under a key or under the daemon's own token alike. A key is asked `research/screen:*` for the
+  person, and the owner's record says what the person may do (「Owner records」): reading takes `read`, any
+  change and `research-runs` take `edit`, and an archived owner is changed by nobody. A `Owner-Role` of
+  `administrator` from the console (a key holding `editor` on `research/console:root`, or the token) reads an
+  owner whose record names the person nowhere. A call naming no account is 403; an owner with no record, a
+  deleted one and one the person may not read are 404; a record that cannot be read is 502. A person changes no
+  `rooms` and takes away no owner whole (403). A person's `research-runs` naming no room is told in the record's.
 - **A call made for an owner is asked twice and both must hold:** the unit's own line on `research/screen:*`,
   and, for an account named in `Owner-Key`, the same `for` that person, or, for a unit named in `Owner-Unit`,
   `act_for` on `research/unit:<id>`. A key naming no owner is refused. What the owner reaches of one thing is
@@ -521,11 +529,20 @@ the one to read.
 | POST | `/owned-presets/{owner}/research-runs` | `POST /research-runs` with the owner's presets. |
 
 - **`owner`** is a label this unit does not read: 1 to 120 characters with no `/` and no control character. No
-  answer says it back. Who may reach an owner's presets is judged by the service calling.
+  answer says it back. A unit's own call is judged by the calling unit; a person's by the owner's record
+  (「Who calls」).
 - **A new preset under a shared preset's name** is 409 `conflict`; one that already stands is replaced.
   Removing a shared preset takes back the owners' defaults naming it; removing an owner's default one is 409.
 - **A room** is paired with one owner at a time, the last to name it.
 - **`research-runs`** is the run route's word, so no preset of that name is reached under an owner.
+
+### Owner records
+
+The account service holds a record for each owner a unit states (bmo-app-sdk's `docs/attach.md`, 「Owner
+records」), read and followed under this unit's key. The daemon follows them from the last revision it keeps:
+a record's `room` is paired with its owner as `rooms` pairs one, a record with no room pairs none, and a deleted
+owner loses its presets, default and rooms. An account service named nowhere, or a missing key, is said once
+and nothing is followed.
 
 ## The deep dive
 
@@ -990,13 +1007,13 @@ names none is refused, for every entry, the skill readers among them.
 | `research/taken` | `item`, `job` | `PATCH /queue/{itemId}` | `research.ask` |
 | `research/dismiss` | `item` | `PATCH /queue/{itemId}` | `research.ask` |
 | `research/categories` | `action` (`list`, `add`, `remove`, `change`) and the category's fields | `GET`, `POST`, `PATCH`, `DELETE /categories` | `research.ask` |
-| `research/presets` | `action` (`list`, `show`, `put`, `remove`), `name`, `purpose?`, `nodes`, `links?` | `GET`, `PUT`, `DELETE /presets` | `research.ask` |
+| `research/presets` | `action` (`list`, `show`, `put`, `remove`), `name`, `purpose?`, `nodes`, `links?`, `owner?` | `GET`, `PUT`, `DELETE /presets`, or with `owner` `/owned-presets/{owner}` | `research.ask` |
 | `research/sources` | `action` (`list`, `add`, `remove`) and the source's fields | `GET`, `POST`, `DELETE /sources` | `research.ask` |
 | `research/recipients` | `action` (`list`, `add`, `remove`), `category`, `room?` or `agent?` | `GET`, `POST`, `DELETE /categories/{categoryName}/recipients` | `research.ask` |
 | `research/rooms` | `action` (`list`, `add`, `remove`), `category`, `room?` | the same, for the recipients that are rooms | `research.ask` |
 | `research/stop` | `category?`, `run?` | `PATCH /state`, or with `run` `POST /research-runs/{runId}/stop` | `research.ask` |
 | `research/resume` | `category?` | `PATCH /state` | `research.ask` |
-| `research/run` | `query`, `language`, `options?`, `roomId?`, `provider?`, `model?`, `asker?`, `preset?` | `POST /research-runs` | `research.ask` |
+| `research/run` | `query`, `language`, `options?`, `roomId?`, `provider?`, `model?`, `asker?`, `preset?`, `owner?` | `POST /research-runs`, or with `owner` `POST /owned-presets/{owner}/research-runs` | `research.ask` |
 | `research/rulebook` | `name` | none: it reads the skill from the deploy tree, and the asker's own rule from the data root | `web.rulebooks` |
 | `research/skill` | `name`, `asker?` | none: it reads the skill from the deploy tree, and the asker's own rule from the data root | `research.ask` |
 
@@ -1184,7 +1201,8 @@ token stands below: a record is issued, read and taken back under the key, else 
   a `subject` (`user:<accountId>` or `unit:<unitId>`), a `relation` and an `object`
   (`research/<kind>:<id>`), answered with `allowed`, one boolean a check in order; `PUT /relations` with one
   such tuple, the `owner` relation written on what is made; `DELETE /relations` with one, taken back as a
-  category or a stack row is taken away (`docs/design.md`, 「Who reaches what」).
+  category or a stack row is taken away (`docs/design.md`, 「Who reaches what」); `GET /owners/{label}?account=`
+  and `GET /owners?after=`, the owner records (「Owner records」), with no retry under the token.
 - **the receiver:** `GET /accounts/{accountId}/private-room`, the `room` of an account's private room, a new
   category's first recipient and where a run naming no room, or an engine that does not come, is told;
   `POST /instructions`, a report line, the notice

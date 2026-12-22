@@ -53,7 +53,7 @@ fn a_store_with_no_schema_takes_the_baseline_whole_with_its_first_categories() {
   installed(&install, 20);
   drop(Store::open(&install).unwrap());
 
-  assert_eq!(schema_version(), 31);
+  assert_eq!(schema_version(), 32);
   assert_eq!(shape(&dir.join("research.db")), shape(&install.join("research.db")));
   let queue = columns(&dir.join("research.db"), "queue");
   assert!(
@@ -99,7 +99,7 @@ fn an_install_at_the_last_release_before_the_baseline_takes_the_steps_after_it_o
 
   for _ in 0..2 {
     let store = Store::open(&dir).unwrap();
-    assert_eq!(store.version().unwrap(), 31);
+    assert_eq!(store.version().unwrap(), 32);
     assert!(store.categories().unwrap().is_empty(), "no category is seeded into an install");
     assert_eq!(store.presets().unwrap().len(), 4, "an install is seeded with the four presets, once");
     assert_eq!(store.item_owner(1).unwrap(), None, "an item standing before the step names no owner");
@@ -126,12 +126,13 @@ fn a_store_past_the_seeding_step_keeps_what_it_changed_and_gains_the_preset_it_l
         "delete from presets where name = '{lacked}';
          update presets set purpose = 'kept', map = '{{\"nodes\":[],\"links\":[]}}' where name = '{changed}';
          drop table owned_presets; drop table owned_preset_defaults; drop table owned_preset_rooms;
+         drop table followed_owners;
          pragma user_version = {version};"
       ))
       .unwrap();
 
     let store = Store::open(&dir).unwrap();
-    assert_eq!(store.version().unwrap(), 31);
+    assert_eq!(store.version().unwrap(), 32);
     let kept = store.preset(changed).unwrap();
     assert_eq!((kept.purpose.as_str(), kept.map.nodes.len(), kept.map.links.len()), ("kept", 0, 0));
     assert_eq!(

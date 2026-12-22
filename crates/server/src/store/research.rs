@@ -568,6 +568,28 @@ impl Store {
     Ok(())
   }
 
+  /// The last owner record revision followed, zero before the first.
+  pub fn followed_owners(&self) -> Result<i64, String> {
+    self
+      .lock()
+      .query_row("select revision from followed_owners where id = 1", [], |r| r.get(0))
+      .optional()
+      .map(|revision| revision.unwrap_or(0))
+      .map_err(|e| e.to_string())
+  }
+
+  pub fn keep_followed_owners(&self, revision: i64) -> Result<(), String> {
+    self
+      .lock()
+      .execute(
+        "insert into followed_owners (id, revision) values (1, ?1)
+         on conflict (id) do update set revision = excluded.revision",
+        params![revision],
+      )
+      .map(drop)
+      .map_err(|e| e.to_string())
+  }
+
   /// The owner the room `room` is paired with.
   pub fn room_owner(&self, room: i64) -> Result<Option<String>, String> {
     self

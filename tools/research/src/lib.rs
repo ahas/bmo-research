@@ -372,7 +372,10 @@ pub async fn call(client: &ResearchClient, name: &str, arguments: &Value) -> Res
         preset: text(arguments, "preset"),
         include: Vec::new(),
       };
-      let run = client.ask_research(&ask).await?;
+      let run = match text(arguments, "owner") {
+        Some(owner) => client.ask_owned_research(&owner, &ask).await?,
+        None => client.ask_research(&ask).await?,
+      };
       Ok(format!(
         "Research run {} on {} is {} on {} · {}. Its result comes back to the room once it ends.",
         run.run_id,
@@ -644,22 +647,34 @@ async fn categories(client: &ResearchClient, arguments: &Value) -> Result<String
 }
 
 async fn presets(client: &ResearchClient, arguments: &Value) -> Result<String, String> {
+  let owner = text(arguments, "owner");
+  let owner = owner.as_deref();
   match text(arguments, "action").as_deref().unwrap_or("list") {
     "list" => {
-      let page = client.presets().await?;
-      let lines: Vec<String> = page
-        .items
-        .iter()
-        .map(|p| {
-          let keys: Vec<&str> = p.map.nodes.iter().map(|node| node.key.as_str()).collect();
-          format!("{} ({}): {}", p.name, keys.join(", "), p.purpose)
-        })
-        .collect();
+      let line = |p: &Preset, mark: &str| {
+        let keys: Vec<&str> = p.map.nodes.iter().map(|node| node.key.as_str()).collect();
+        format!("{}{mark} ({}): {}", p.name, keys.join(", "), p.purpose)
+      };
+      let lines: Vec<String> = match owner {
+        Some(owner) => {
+          let held = client.owned_presets(owner).await?;
+          let default = held.default.map(|d| d.name).unwrap_or_else(|| "none chosen".to_owned());
+          std::iter::once(format!("Default: {default}."))
+            .chain(held.presets.iter().map(|p| line(p, "")))
+            .chain(held.shared.iter().map(|p| line(p, " [shared]")))
+            .collect()
+        }
+        None => client.presets().await?.items.iter().map(|p| line(p, "")).collect(),
+      };
       Ok(lines.join("\n"))
     }
     // The preset as `put` takes it, so it is read, changed and put back whole.
     "show" => {
-      let preset = client.preset(&need_text(arguments, "name")?).await?;
+      let name = need_text(arguments, "name")?;
+      let preset = match owner {
+        Some(owner) => client.owned_preset(owner, &name).await?.preset,
+        None => client.preset(&name).await?,
+      };
       let shown = json!({
         "name": preset.name,
         "purpose": preset.purpose,
@@ -677,16 +692,30 @@ async fn presets(client: &ResearchClient, arguments: &Value) -> Result<String, S
       let purpose = match arguments["purpose"].as_str() {
         Some(purpose) => purpose.to_owned(),
         None => {
-          let held = client.presets().await?.items.into_iter().find(|preset| preset.name == name);
-          held.map(|preset| preset.purpose).unwrap_or_default()
+          let held = match owner {
+            Some(owner) => client.owned_presets(owner).await?.presets,
+            None => client.presets().await?.items,
+          };
+          held
+            .into_iter()
+            .find(|preset| preset.name == name)
+            .map(|p| p.purpose)
+            .unwrap_or_default()
         }
       };
-      let preset = client.put_preset(&name, &PresetPut { purpose, map }).await?;
+      let put = PresetPut { purpose, map };
+      let preset = match owner {
+        Some(owner) => client.put_owned_preset(owner, &name, &put).await?.preset,
+        None => client.put_preset(&name, &put).await?,
+      };
       Ok(format!("Preset {} stands, with {} nodes.", preset.name, preset.map.nodes.len()))
     }
     "remove" => {
       let name = need_text(arguments, "name")?;
-      client.remove_preset(&name).await?;
+      match owner {
+        Some(owner) => client.remove_owned_preset(owner, &name).await?,
+        None => client.remove_preset(&name).await?,
+      }
       Ok(format!("Preset {name} is taken away."))
     }
     other => Err(format!("{other} is no action of research/presets")),
