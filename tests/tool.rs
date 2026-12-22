@@ -4,21 +4,11 @@
 //! or the chat asks it, with the asker's own rule after it where they keep one.
 
 use crate::support;
+use crate::support::until;
 
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
-
-/// Waits until the condition holds, a moment at a time.
-async fn until(what: &str, mut holds: impl FnMut() -> bool) {
-  for _ in 0..1_000 {
-    if holds() {
-      return;
-    }
-    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-  }
-  panic!("{what} did not come");
-}
 
 fn manifest() -> toml::Table {
   let text =
@@ -313,7 +303,6 @@ async fn a_research_is_sent_out_through_the_runner() {
     "the run goes out as its role's first seat"
   );
   assert_eq!(started[0]["askedBy"], "a-chat-agent");
-  assert!(ground.run_slots().is_empty(), "a research run asks no slot");
   let refused =
     research_tool::answer(handed(&root, "research/run", json!({"roomId": 5}), &["research.ask"])).await;
   assert_eq!(refused["isError"], true);

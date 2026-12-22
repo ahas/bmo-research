@@ -5,38 +5,17 @@
 
 use crate::support;
 
-use std::time::Duration;
-
 use bmo_research_client::*;
 use reqwest::StatusCode;
-use research_server::dive::{redraw_filed, tick};
+use research_server::dive::redraw_filed;
 use research_server::words;
 use serde_json::json;
-use support::{Filed, Ground, Named};
+use support::{Filed, Ground, Named, closed, settle};
 
 async fn served() -> (Ground, String) {
   let ground = support::ground(|_| {}).await;
   let base = support::serve(research_server::routes::router(ground.app.clone())).await;
   (ground, base)
-}
-
-async fn settle(ground: &Ground) {
-  for handle in tick(&ground.app).await {
-    handle.await.unwrap();
-  }
-}
-
-/// The run once it has closed and, where it tells its room, told it.
-async fn closed(ground: &Ground, run: i64) {
-  for _ in 0..1500 {
-    let row = ground.app.store.research_run(run).unwrap();
-    let told = || ground.app.store.research_log(run).unwrap().iter().any(|line| line.kind == "told");
-    if row.state == ResearchRunState::Closed && (!row.tells || told()) {
-      return;
-    }
-    tokio::time::sleep(Duration::from_millis(10)).await;
-  }
-  panic!("research run {run} did not close");
 }
 
 /// The owner every call of the archive named, each once, in the order first named.

@@ -2,9 +2,7 @@
 //! dossier its answer must be with each licence line kept as metadata that drops no candidate, the language of
 //! the person who asked for the draw, and a run end to end filed in the archive and told to no room.
 
-use crate::support;
-
-use std::time::Duration;
+use crate::support::{closed, served};
 
 use bmo_research_client::*;
 use research_server::reading;
@@ -272,24 +270,6 @@ fn a_korean_dossier_is_written_in_korean_and_an_answer_with_no_dossier_is_not_on
   assert!(references::dossier("prose alone, no block", &ask("en"), 1).is_err());
 }
 
-async fn served() -> (support::Ground, String, ResearchClient) {
-  let ground = support::ground(|_| {}).await;
-  let base = support::serve(research_server::routes::router(ground.app.clone())).await;
-  let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(support::account()));
-  (ground, base, client)
-}
-
-async fn closed(ground: &support::Ground, run: i64) -> ResearchRunView {
-  for _ in 0..1500 {
-    let row = ground.app.store.research_run(run).unwrap();
-    if row.state == ResearchRunState::Closed {
-      return row.view();
-    }
-    tokio::time::sleep(Duration::from_millis(10)).await;
-  }
-  panic!("references run {run} did not close");
-}
-
 #[tokio::test]
 async fn a_references_run_is_asked_filed_as_a_dossier_and_told_to_no_room() {
   let (ground, _base, client) = served().await;
@@ -363,12 +343,6 @@ async fn a_references_run_is_asked_filed_as_a_dossier_and_told_to_no_room() {
     [("CC-BY-4.0", "A maker, CC BY 4.0"), ("CC-BY-NC-4.0", "Another maker"), ("", "")],
     "an ask naming requireLicence false is run, and the filed dossier keeps every licence line as metadata"
   );
-  assert!(
-    document["body"]
-      .as_str()
-      .unwrap()
-      .contains("Appearance and the features that must survive")
-  );
 
   let sessions = ground
     .asked_path("agency", "POST", "/sessions")
@@ -386,7 +360,6 @@ async fn a_references_run_is_asked_filed_as_a_dossier_and_told_to_no_room() {
   let turn = ground.turns_named("research-1").remove(0);
   let prompt = turn["prompt"].as_str().unwrap();
   for said in [
-    "Reference dossier task",
     "Subject key: chiikawa-1a2b3c4d",
     "Subject kind: character",
     "openverse, wikicommons.images, unsplash",

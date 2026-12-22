@@ -74,14 +74,14 @@ fn a_product_result_names_each_unchecked_cell_each_row_without_its_page_and_each
   let result = format!("TITLE: Speakers\n\nSECTION: Compared\n{TABLE}\n===ITEM===\nNAME: Speaker A\n");
 
   assert_eq!(
-    said(&result),
+    Reading::read(&result).gaps().to_vec(),
     [
-      "the section \"Compared\" shows no picture and says nowhere where one was looked for".to_owned(),
-      "Latency of \"Speaker A\" is unchecked".to_owned(),
-      "the row \"Receiver B\" names no page it is sold on".to_owned(),
-      "Price of \"Receiver B\" is unchecked".to_owned(),
-      "\"Speaker A\" has no picture".to_owned(),
-      "\"Receiver B\" has no picture".to_owned(),
+      unshown("Compared"),
+      unchecked("Latency", "Speaker A"),
+      no_page("Receiver B"),
+      unchecked("Price", "Receiver B"),
+      no_picture("Speaker A"),
+      no_picture("Receiver B"),
     ]
   );
 }
@@ -127,7 +127,7 @@ fn a_picture_the_document_would_leave_out_is_no_product_s_picture() {
   let unsourced = "===ITEM===\nNAME: Speaker A\nIMAGE: https://shop.example/a.jpg :: the front\n";
   let sourced = format!("{unsourced}SOURCE [1]: https://shop.example/a :: the listing\n");
 
-  assert_eq!(said(unsourced), ["\"Speaker A\" has no picture".to_owned()]);
+  assert_eq!(Reading::read(unsourced).gaps().to_vec(), [no_picture("Speaker A")]);
   assert_eq!(seen(unsourced).with, 0);
   assert!(Reading::read(&sourced).gaps().is_empty(), "{:?}", said(&sourced));
   assert_eq!(seen(&sourced).with, 1);
@@ -173,13 +173,10 @@ fn a_reason_written_loose_in_the_body_or_with_no_reason_after_it_excuses_nothing
   let bare = "===ITEM===\nNAME: Speaker A\nPICTURES: none\n";
 
   assert_eq!(
-    said(loose),
-    [
-      "the section \"Compared\" has no picture, only a reason it has none".to_owned(),
-      "\"Speaker A\" has no picture".to_owned(),
-    ]
+    Reading::read(loose).gaps().to_vec(),
+    [reason_only_section("Compared"), no_picture("Speaker A")]
   );
-  assert_eq!(said(bare), ["\"Speaker A\" has no picture".to_owned()]);
+  assert_eq!(Reading::read(bare).gaps().to_vec(), [no_picture("Speaker A")]);
   assert_eq!(seen(bare).reasoned, Vec::<String>::new());
 }
 
@@ -390,10 +387,6 @@ fn a_section_the_fill_showed_is_filled_and_one_it_dropped_is_left_out() {
   assert_eq!(judged.unfilled, [unshown("Licence")]);
   assert_eq!(judged.left_out, [unshown("Market")]);
   assert!(judged.improved());
-  assert_eq!(
-    unshown("History").says(),
-    "the section \"History\" shows no picture and says nowhere where one was looked for"
-  );
 }
 
 #[test]
@@ -408,10 +401,6 @@ fn a_section_s_reason_is_filled_by_a_picture_alone() {
   assert_eq!(judged.filled, [reason_only_section("History")]);
   assert_eq!(judged.unfilled, [unshown("Licence")], "a reason in place of nothing fills nothing");
   assert!(judged.added.is_empty(), "{judged:?}");
-  assert_eq!(
-    reason_only_section("History").says(),
-    "the section \"History\" has no picture, only a reason it has none"
-  );
 }
 
 #[test]
@@ -433,15 +422,19 @@ fn a_node_of_the_map_no_section_is_marked_as_is_a_gap_filled_once_it_stands() {
       },
     }
   );
-  assert_eq!(asked[0].says(), "no section stands for the node maker-figures (\"Maker's figures\")");
 
   let judged = read(&format!("SECTION: Figures\nNODE: maker-figures\n{held}")).judged(&asked);
   assert_eq!(judged.filled, [asked[0].clone()]);
   assert_eq!(judged.unfilled, asked[1..]);
   assert!(judged.left_out.is_empty());
   assert_eq!(
-    judged.added.iter().map(Gap::says).collect::<Vec<_>>(),
-    ["no section stands for the node maker-claims (\"Maker's claims\")"]
+    judged.added,
+    [Gap {
+      subject: node("maker-claims").en.clone(),
+      short: Short::NoNode {
+        key: "maker-claims".into()
+      },
+    }]
   );
 
   assert!(read("KIND: learning\n# Part\nIMAGE: x\n").gaps().iter().all(|gap| !gap.is_node()));

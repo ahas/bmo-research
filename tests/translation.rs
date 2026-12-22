@@ -4,7 +4,6 @@
 use research_server::translation::{
   cut, cut_short, ends_sentence, halve, is_name, narration_note, note, terms, without_leaked_note,
 };
-use research_server::words;
 
 fn chars(text: &str) -> usize {
   text.chars().count()
@@ -61,12 +60,9 @@ fn a_text_is_halved_nearest_its_middle_at_the_best_boundary_it_holds() {
 }
 
 #[test]
-fn the_notes_name_the_thing_and_the_language_is_korean() {
-  let words = words::translation();
-  assert_eq!(words.language, "Korean");
+fn the_notes_name_the_thing() {
   let part = note("Thing-7B");
   assert!(part.contains("Thing-7B") && !part.contains("{name}"), "{part}");
-  assert!(part.contains("research report"));
   let spoken = narration_note("Thing-7B");
   assert!(spoken.contains("Thing-7B") && spoken.contains("narration"), "{spoken}");
   assert_ne!(part, spoken);

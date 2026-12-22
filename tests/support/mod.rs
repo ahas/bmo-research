@@ -14,6 +14,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
+use bmo_research_client::{ResearchClient, ResearchRunState, ResearchRunView};
 use research_server::App;
 use research_server::config::{Paces, Settings};
 use research_server::store::Store;
@@ -93,8 +94,6 @@ pub struct World {
   pub asked: Vec<Asked>,
   /// The statuses the next session starts are answered with; 201 once these run out.
   pub session_answers: VecDeque<u16>,
-  /// The statuses the next slot asks are answered with; 201 once these run out.
-  pub slot_answers: VecDeque<u16>,
   /// The statuses the next reads of a role are answered with; 200 once these run out.
   pub role_answers: VecDeque<u16>,
   pub next_session: i64,
@@ -119,20 +118,10 @@ pub struct World {
   pub repositories_missing: BTreeSet<String>,
   /// How many admission asks a slot waits through before it is let in.
   pub slot_waits: u32,
-  /// The cap each role answers as its `maxConcurrent`.
-  pub role_cap: i64,
-  /// While set, the line lets a slot in only while fewer of its role's slots than its cap are let in.
-  pub lining: bool,
-  /// The slots let in, by token, with their role.
-  pub slots_let_in: BTreeMap<String, String>,
-  /// How long the next admission ask waits before it is answered, in milliseconds.
-  pub admission_wait_ms: u64,
   /// The research runs whose turns end failed, having written nothing.
   pub failing: BTreeSet<i64>,
   /// The research runs whose turns agency cannot carry, answered 503 as agency failing on its side.
   pub turns_lost: BTreeSet<i64>,
-  /// While set, a slot given back is one agency no longer held.
-  pub slots_dropped: bool,
   /// The role's agents as the stand-in holds them, in the order its role's configuration gives them;
   /// `role_agents()` while none are set. A test sets these to change a road between runs.
   pub agents: Option<Value>,
@@ -345,7 +334,6 @@ pub type Shared = Arc<Mutex<World>>;
 pub fn world() -> Shared {
   Arc::new(Mutex::new(World {
     private_room: 7,
-    role_cap: 1,
     next_document: 900,
     next_demand: 4000,
     next_job_item: 600,
@@ -567,16 +555,6 @@ impl World {
     }
     Ok(seat)
   }
-
-  /// Whether the line has room to let a slot of the role in: always, unless the line is held to the cap.
-  fn room(&self, role: &str) -> bool {
-    let held = self
-      .slots_let_in
-      .iter()
-      .filter(|(token, of)| of.as_str() == role && !self.slots_finished.contains(*token))
-      .count() as i64;
-    !self.lining || held < self.role_cap
-  }
 }
 
 /// A slot request's answer: its token, its role, its state, and the road it is let in on — the one its ask
@@ -620,14 +598,6 @@ async fn agency_slot(State(w): State<Shared>, method: Method, uri: Uri, body: By
     }
   };
   let mut world = w.lock().unwrap();
-  let status = world.slot_answers.pop_front().unwrap_or(201);
-  if status != 201 {
-    return (
-      StatusCode::from_u16(status).unwrap(),
-      axum::Json(json!({"code": "unavailable", "error": "the role's line cannot be read now"})),
-    )
-      .into_response();
-  }
   let key = asked["requestKey"].as_str().unwrap_or_default().to_string();
   if let Some((token, fixed)) = world.slot_keys.get(&key).cloned() {
     if world.slots_finished.contains(&token) {
@@ -648,10 +618,7 @@ async fn agency_slot(State(w): State<Shared>, method: Method, uri: Uri, body: By
   world
     .slot_owners
     .insert(token.clone(), asked["owner"].as_str().unwrap_or_default().to_string());
-  let state = if world.slot_waits == 0 && world.room(&role) { "active" } else { "waiting" };
-  if state == "active" {
-    world.slots_let_in.insert(token.clone(), role.clone());
-  }
+  let state = if world.slot_waits == 0 { "active" } else { "waiting" };
   (StatusCode::CREATED, axum::Json(slot_of(&token, &role, state, &fixed))).into_response()
 }
 
@@ -664,10 +631,6 @@ async fn agency_slot_move(
 ) -> Response {
   keep(&w, "agency", &method, &uri, &body);
   let change: Value = serde_json::from_slice(&body).unwrap_or_default();
-  if change["state"].is_null() {
-    let wait = std::mem::take(&mut w.lock().unwrap().admission_wait_ms);
-    tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
-  }
   let mut world = w.lock().unwrap();
   let fixed = world
     .slot_keys
@@ -676,7 +639,7 @@ async fn agency_slot_move(
     .and_then(|(_, fixed)| fixed.clone());
   match change["state"].as_str() {
     Some("finished") => {
-      let held = !world.slots_dropped && !world.slots_finished.contains(&token);
+      let held = !world.slots_finished.contains(&token);
       let cancel = change["cancel"].as_bool() == Some(true);
       let state = if cancel { "cancelled" } else { "released" };
       let outcome = change["outcome"].as_str().unwrap_or_default().to_string();
@@ -687,7 +650,6 @@ async fn agency_slot_move(
       world.slots_finished.insert(token);
       axum::Json(json!({"held": held, "stoodDown": false, "note": null})).into_response()
     }
-    Some("bound") => axum::Json(slot_of(&token, "", "active", &fixed)).into_response(),
     Some(other) => (
       StatusCode::BAD_REQUEST,
       axum::Json(
@@ -709,24 +671,14 @@ async fn agency_slot_move(
       )
       .into_response()
     }
-    None => {
-      let role = world.slot_roles.get(&token).cloned().unwrap_or_default();
-      if !world.slots_let_in.contains_key(&token) && !world.room(&role) {
-        return axum::Json(
-          json!({"request": null, "state": "waiting", "endedBy": null, "outcome": null, "demand": null}),
-        )
-        .into_response();
-      }
-      world.slots_let_in.insert(token.clone(), role);
-      axum::Json(json!({
-        "request": slot_of(&token, "", "active", &fixed),
-        "state": "active",
-        "endedBy": null,
-        "outcome": null,
-        "demand": null,
-      }))
-      .into_response()
-    }
+    None => axum::Json(json!({
+      "request": slot_of(&token, "", "active", &fixed),
+      "state": "active",
+      "endedBy": null,
+      "outcome": null,
+      "demand": null,
+    }))
+    .into_response(),
   }
 }
 
@@ -927,7 +879,7 @@ async fn agency_role(
     )
       .into_response();
   }
-  let (cap, agents, asked_by, research_roads) = {
+  let (agents, asked_by, research_roads) = {
     let mut world = w.lock().unwrap();
     let status = world.role_answers.pop_front().unwrap_or(200);
     if status != 200 {
@@ -959,7 +911,7 @@ async fn agency_role(
     let research_roads = asked_by
       .as_ref()
       .map(|supervisor| world.research_roads.get(supervisor).cloned().unwrap_or_default());
-    (world.role_cap, agents, asked_by, research_roads)
+    (agents, asked_by, research_roads)
   };
   axum::Json(json!({
     "name": name,
@@ -967,7 +919,7 @@ async fn agency_role(
     "askedBy": asked_by,
     "askerResearchRoads": research_roads,
     "provider": "registered",
-    "maxConcurrent": cap,
+    "maxConcurrent": 1,
   }))
   .into_response()
 }
@@ -2412,4 +2364,43 @@ pub async fn unowned(change: impl FnOnce(&mut Settings)) -> Ground {
     root,
     sources,
   }
+}
+
+/// Waits until the condition holds, at most a few seconds.
+pub async fn until(what: &str, mut holds: impl FnMut() -> bool) {
+  for _ in 0..1_000 {
+    if holds() {
+      return;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+  }
+  panic!("{what} did not come");
+}
+
+/// A ground with the daemon's routes served, and the account's client of them.
+pub async fn served() -> (Ground, String, ResearchClient) {
+  let ground = ground(|_| {}).await;
+  let base = serve(research_server::routes::router(ground.app.clone())).await;
+  let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(account()));
+  (ground, base, client)
+}
+
+/// One pass of the daemon, the tries it takes carried to their ends.
+pub async fn settle(ground: &Ground) {
+  for handle in research_server::dive::tick(&ground.app).await {
+    handle.await.unwrap();
+  }
+}
+
+/// The run once it has closed and, where it tells its room, told it.
+pub async fn closed(ground: &Ground, run: i64) -> ResearchRunView {
+  for _ in 0..1500 {
+    let row = ground.app.store.research_run(run).unwrap();
+    let told = || ground.app.store.research_log(run).unwrap().iter().any(|line| line.kind == "told");
+    if row.state == ResearchRunState::Closed && (!row.tells || told()) {
+      return row.view();
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+  }
+  panic!("research run {run} did not close");
 }

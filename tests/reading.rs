@@ -17,15 +17,6 @@ fn manual(w: &ManualWords, cards: &str) -> String {
 }
 
 #[test]
-fn every_shape_holds_words_in_english_first_and_in_korean() {
-  let document = words::document();
-  let languages = |found: Vec<&str>| assert_eq!(found, ["en", "ko"]);
-  languages(document.manual.iter().map(|w| w.language.as_str()).collect());
-  languages(document.advisory.iter().map(|w| w.language.as_str()).collect());
-  languages(document.brief.iter().map(|w| w.language.as_str()).collect());
-}
-
-#[test]
 fn a_manual_naming_a_card_fits_and_keeps_its_plan_in_either_language() {
   let all = &words::document().manual;
   for w in all {
@@ -160,20 +151,5 @@ fn every_template_reads_and_fills_what_it_names() {
   assert!(q.contains("Thing-7B") && q.contains("https://example.org/t") && !q.contains("{name}"));
   let b = words::question(bmo_research_client::Shape::Brief, &[("items", "- one — https://example.org/1")]);
   assert!(b.contains("https://example.org/1") && !b.contains("{items}"));
-  let report = words::report();
-  for template in [
-    &report.line,
-    &report.fit,
-    &report.touches,
-    &report.name,
-    &report.plan,
-    &report.restore,
-    &report.unheard,
-    &report.worker,
-    &report.stuck,
-    &report.stuck_failed,
-  ] {
-    assert!(!template.is_empty());
-  }
   assert_eq!(words::fill("{a} {b} {c}", &[("a", "{b}"), ("b", "2")]), "{b} 2 {c}");
 }

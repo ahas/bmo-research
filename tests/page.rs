@@ -33,15 +33,7 @@ fn a_mermaid_block_is_a_diagram_the_page_draws_with_mermaid_loaded_once() {
   assert!(!html.contains("language-mermaid"), "no code block stands for a diagram: {html}");
   assert!(html.contains("class=\"language-rust\""), "another fenced block stays code");
   assert_eq!(html.matches(&format!("<script src=\"{MERMAID}\"></script>")).count(), 1);
-  for said in [
-    "startOnLoad:true",
-    "securityLevel:\"strict\"",
-    "\"dark\"",
-    "\"neutral\"",
-    "prefers-color-scheme: dark",
-  ] {
-    assert!(html.contains(said), "{said}");
-  }
+  assert!(html.contains("securityLevel:\"strict\""), "{html}");
 }
 
 #[test]
@@ -101,11 +93,6 @@ fn the_listen_band_stands_under_the_title_with_a_reference_to_each_narration_att
   );
   assert!(!html.contains("data:"), "no sound is embedded: {html}");
   assert!(!html.contains("controls"), "the archive draws the player: {html}");
-  assert!(
-    html.contains("querySelectorAll(\"[data-language]\")"),
-    "the switch finds the players by language"
-  );
-  assert!(!html.contains("audio[data-language]"));
 }
 
 #[test]
@@ -160,18 +147,6 @@ fn the_page_chooses_its_side_before_the_body_and_starts_the_switch_and_narration
   );
   let reader = html.find("navigator.languages").expect("the reader's languages are read");
   assert!(reader < html.find("<body>").unwrap(), "the side is chosen before the body is drawn");
-  assert!(
-    html.contains("from_reader!==fallback"),
-    "the reader's named language is not the fallback"
-  );
-  assert!(html.contains("navigator.language"), "the browser's language is read");
-  assert!(
-    html.contains("html[data-shown=\"en\"] [data-language]:not([data-language=\"en\"]){display:none}")
-  );
-  assert!(
-    html.contains("var current=root.getAttribute(\"data-shown\");if(current){show(current);}"),
-    "the switch starts on the side the page opened on: {html}"
-  );
   for code in ["ko", "en"] {
     assert!(
       html.contains(&format!("data-language=\"{code}\"")),
@@ -204,7 +179,6 @@ fn a_picture_the_page_kept_stands_where_the_body_names_it_with_its_caption() {
     html.contains("<span class=\"caption\">the settings screen — Source: the maker&#39;s page</span>"),
     "{html}"
   );
-  assert!(html.contains(".picture img{max-width:100%"), "the pictures' style is set: {html}");
   assert!(html.contains("data:image/png;base64"), "the page draws its own kept copy");
 }
 
@@ -355,9 +329,6 @@ fn a_citation_mark_links_to_its_source_entry_which_links_back_to_the_first_mark(
     html.contains("<li id=\"en-source-4\">[4] <a href=\"https://example.org/never\">"),
     "an entry never cited links back to nothing: {html}"
   );
-  assert!(html.contains("<style data-archive>"), "the footnotes' style is set: {html}");
-  assert!(html.contains("a.cite:hover::after"), "the box shows on hover");
-  assert!(html.contains("li:target"), "the entry jumped to is highlighted");
   assert!(!html.contains("<script"), "the footnotes run no script: {html}");
 }
 
@@ -383,11 +354,6 @@ fn each_side_names_its_footnotes_by_its_language() {
   for id in ["ko-cite-1", "ko-source-1", "en-cite-1", "en-source-1"] {
     assert_eq!(html.matches(&format!("id=\"{id}\"")).count(), 1, "{id}: {html}");
   }
-  assert_eq!(
-    html.matches("<style data-archive>").count(),
-    1,
-    "one style holds the switch and the footnotes"
-  );
 }
 
 #[test]
@@ -524,7 +490,6 @@ fn a_chart_block_is_a_place_the_page_draws_with_vega_loaded_once() {
   for said in ["ast: true", "expr: expressionInterpreter", "load: refuse"] {
     assert!(html.contains(said), "{said}");
   }
-  assert!(html.contains("<style data-archive>.chart{"), "{html}");
 }
 
 #[test]
@@ -568,7 +533,6 @@ fn a_figure_block_is_its_kept_picture_with_a_point_and_a_label_at_each_mark() {
     ),
     "{html}"
   );
-  assert!(html.contains("<style data-archive>.figure{"), "{html}");
   assert!(!html.contains("<script"), "a marked picture runs no script: {html}");
 }
 

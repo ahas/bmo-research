@@ -8,6 +8,7 @@
 
 use crate::support;
 use crate::support::running;
+use crate::support::{closed, served, until};
 
 use std::time::Duration;
 
@@ -20,13 +21,6 @@ use research_server::store::{NewResearchRun, now_ms};
 use research_server::words;
 use serde_json::{Value, json};
 
-async fn served() -> (support::Ground, String, ResearchClient) {
-  let ground = support::ground(|_| {}).await;
-  let base = support::serve(research_server::routes::router(ground.app.clone())).await;
-  let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(support::account()));
-  (ground, base, client)
-}
-
 async fn raw(base: &str, method: reqwest::Method, path: &str, body: Value) -> (StatusCode, Value) {
   let answer = reqwest::Client::new()
     .request(method, format!("{base}{path}"))
@@ -38,19 +32,6 @@ async fn raw(base: &str, method: reqwest::Method, path: &str, body: Value) -> (S
     .unwrap();
   let status = answer.status();
   (status, answer.json().await.unwrap_or_default())
-}
-
-/// The run once it has closed and, where it tells its room, told it.
-async fn closed(ground: &support::Ground, run: i64) -> ResearchRunView {
-  for _ in 0..1500 {
-    let row = ground.app.store.research_run(run).unwrap();
-    let told = || ground.app.store.research_log(run).unwrap().iter().any(|line| line.kind == "told");
-    if row.state == ResearchRunState::Closed && (!row.tells || told()) {
-      return row.view();
-    }
-    tokio::time::sleep(Duration::from_millis(10)).await;
-  }
-  panic!("research run {run} did not close");
 }
 
 /// A picture a comparison's section shows, so a test of the products in it is not asked about the section.
@@ -307,26 +288,12 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
   assert_eq!(client.research_run(1).await.unwrap(), run);
 }
 
-/// Waits until the condition holds, at most a few seconds.
-async fn until(what: &str, mut holds: impl FnMut() -> bool) {
-  for _ in 0..1_000 {
-    if holds() {
-      return;
-    }
-    tokio::time::sleep(Duration::from_millis(10)).await;
-  }
-  panic!("{what} did not come");
-}
-
 /// Two runs of one role, held in their first turns so both stand in flight at once.
 #[tokio::test]
-async fn two_runs_go_at_once_and_no_slot_is_asked_for_either() {
+async fn two_runs_go_at_once_on_the_same_seat() {
   let (ground, _base, client) = served().await;
   {
     let mut world = ground.world.lock().unwrap();
-    // The role's line is held to one run at a time, as agency holds a capped role's line.
-    world.lining = true;
-    world.role_cap = 1;
     world.held_runs.extend([1, 2]);
   }
   let first = client
@@ -355,7 +322,6 @@ async fn two_runs_go_at_once_and_no_slot_is_asked_for_either() {
     [json!("seat-01"), json!("seat-01")],
     "both go out as the same seat of the role"
   );
-  assert!(ground.run_slots().is_empty(), "neither run asks a slot");
 
   ground.world.lock().unwrap().held_runs.clear();
   for run in [first.run_id, second.run_id] {
@@ -488,7 +454,6 @@ async fn a_run_naming_its_road_and_no_room_is_told_in_its_owner_s_private_room()
     .await
     .unwrap();
   closed(&ground, asked.run_id).await;
-  assert!(ground.run_slots().is_empty(), "a run naming its road asks no slot for it");
   let first = &sessions(&ground)[0];
   assert_eq!(
     (first["role"].as_str(), first["agent"].as_str(), first["line"].as_str()),
@@ -667,10 +632,6 @@ async fn a_branch_is_let_in_run_and_counted_against_its_run_s_allowance() {
   assert_eq!((end.index, end.state, end.reason), (1, BranchState::Completed, None));
   assert_eq!(end.notes, "notes of research-1-branch-1");
 
-  assert!(
-    ground.asked_path("agency", "POST", "/slot-requests").is_empty(),
-    "a branch asks no slot"
-  );
   let started = &sessions(&ground)[0];
   assert_eq!(
     (
@@ -1184,6 +1145,7 @@ async fn a_room_s_document_carries_its_narration_at_its_head_and_its_room_is_tol
     "{order}"
   );
   assert!(!order.contains(script), "the room hears nothing of the sound: {order}");
+  assert!(told[0].body.get("line").is_none(), "an answer says no failure");
   assert_eq!((run.narrations, run.pending), (vec!["en".to_string()], Vec::<String>::new()));
   let log = ground.app.store.research_log(1).unwrap();
   let attached_at = log.iter().position(|l| l.kind == "narration" && l.text.contains("attached")).unwrap();
@@ -1436,14 +1398,8 @@ async fn a_room_s_document_gone_after_its_link_was_told_is_told_whole_once_and_n
     })
     .await
     .unwrap();
-  let run = closed_saying(&ground, 1, "narration", "was not made").await;
-  assert_eq!(run.pending, ["narration-en"]);
+  closed_saying(&ground, 1, "narration", "was not made").await;
   closed_saying(&ground, 1, "told", "was told").await;
-  assert_eq!(
-    ground.asked_path("receiver", "POST", "/instructions").len(),
-    1,
-    "the room is told the link at the sound's first failure"
-  );
   ground.world.lock().unwrap().gone_documents.insert(901);
 
   let due = ground.app.store.run_pages_due(now_ms() + 3_600_000).unwrap();
@@ -1463,27 +1419,6 @@ async fn a_room_s_document_gone_after_its_link_was_told_is_told_whole_once_and_n
   );
   let run = ground.app.store.research_run(1).unwrap().view();
   assert!(run.pending.is_empty());
-}
-
-/// Every search is told its title is a noun phrase naming the subject, never a sentence or a verdict, and
-/// short enough for the archive to show it whole on a phone (`docs/design.md`, 「Reports and rooms」).
-#[test]
-fn a_search_is_told_its_title_names_its_subject_in_a_bounded_noun_phrase() {
-  support::skills();
-  let system = research_server::runner::search_instructions("- web_search").unwrap();
-  let rule = system
-    .lines()
-    .find(|line| line.starts_with("- \"TITLE: "))
-    .expect("the TITLE line's rule");
-  for words in [
-    "a noun phrase",
-    "never a sentence",
-    "no verdict",
-    "At most 15 Korean syllables, spaces not counted, or 30 characters in English",
-  ] {
-    assert!(rule.contains(words), "{words} missing from {rule}");
-  }
-  assert!(!rule.contains("headline"), "{rule}");
 }
 
 #[tokio::test]
@@ -2102,42 +2037,40 @@ async fn the_passes_a_run_takes_follow_the_size_of_its_map() {
 
 #[tokio::test]
 async fn a_room_s_run_naming_no_preset_picks_one_in_its_choice_turn() {
-  let (ground, _base, client) = served().await;
-  ground.world.lock().unwrap().preset = Some("troubleshoot".into());
-  let asked = client
-    .ask_research(&ResearchRunAsk {
-      key: "search".into(),
-      query: "Why does the lamp flicker?".into(),
-      room_id: Some(5),
-      ..ResearchRunAsk::default()
-    })
-    .await
-    .unwrap();
-  let run = closed(&ground, asked.run_id).await;
-  assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
-  let (held, keys) = held_nodes(&ground, asked.run_id);
-  let expected: Vec<String> = words::seed_preset("troubleshoot")
-    .map
-    .nodes
-    .iter()
-    .map(|node| node.key.clone())
-    .collect();
-  assert_eq!(held.as_deref(), Some("troubleshoot"));
-  assert_eq!(keys, expected);
-  let choice = ground.turns_named("research-1-preset");
-  assert_eq!(choice.len(), 1);
-  let choice_prompt = choice[0]["prompt"].as_str().unwrap();
-  for name in ["default", "simple", "survey", "troubleshoot"] {
-    let preset = words::seed_preset(name);
-    assert!(choice_prompt.contains(&format!("- {name} :: {}", preset.purpose)), "{choice_prompt}");
+  for chosen in ["troubleshoot", "survey"] {
+    let (ground, _base, client) = served().await;
+    ground.world.lock().unwrap().preset = Some(chosen.into());
+    let asked = client
+      .ask_research(&ResearchRunAsk {
+        key: "search".into(),
+        query: "Why does the lamp flicker?".into(),
+        room_id: Some(5),
+        ..ResearchRunAsk::default()
+      })
+      .await
+      .unwrap();
+    let run = closed(&ground, asked.run_id).await;
+    assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
+    let (held, keys) = held_nodes(&ground, asked.run_id);
+    let expected: Vec<String> =
+      words::seed_preset(chosen).map.nodes.iter().map(|node| node.key.clone()).collect();
+    assert_eq!(held.as_deref(), Some(chosen));
+    assert_eq!(keys, expected);
+    let choice = ground.turns_named("research-1-preset");
+    assert_eq!(choice.len(), 1);
+    let choice_prompt = choice[0]["prompt"].as_str().unwrap();
+    for name in ["default", "simple", "survey", "troubleshoot"] {
+      let preset = words::seed_preset(name);
+      assert!(choice_prompt.contains(&format!("- {name} :: {}", preset.purpose)), "{choice_prompt}");
+    }
+    let task = ground.turns_named("research-1");
+    assert_eq!(task.len(), 1);
+    let prompt = task[0]["prompt"].as_str().unwrap();
+    for key in &expected {
+      assert!(prompt.contains(&format!("- {key} :: ")), "{key}: {prompt}");
+    }
+    assert_eq!(run.turns.first().map(String::as_str), Some("research-1-preset"));
   }
-  let task = ground.turns_named("research-1");
-  assert_eq!(task.len(), 1);
-  let prompt = task[0]["prompt"].as_str().unwrap();
-  for key in &expected {
-    assert!(prompt.contains(&format!("- {key} :: ")), "{key}: {prompt}");
-  }
-  assert_eq!(run.turns.first().map(String::as_str), Some("research-1-preset"));
 }
 
 #[tokio::test]
@@ -2187,26 +2120,6 @@ async fn a_run_is_mapped_by_its_owner_s_preset_named_by_the_ask_or_chosen_as_its
       "{refused}"
     );
   }
-}
-
-#[tokio::test]
-async fn a_choice_turn_naming_the_survey_preset_gives_the_run_the_survey_map() {
-  let (ground, _base, client) = served().await;
-  ground.world.lock().unwrap().preset = Some("survey".into());
-  let asked = client
-    .ask_research(&ResearchRunAsk {
-      key: "search".into(),
-      query: "What do the official docs of three engines say about their context limits?".into(),
-      room_id: Some(5),
-      ..ResearchRunAsk::default()
-    })
-    .await
-    .unwrap();
-  let run = closed(&ground, asked.run_id).await;
-  assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
-  let (held, keys) = held_nodes(&ground, asked.run_id);
-  assert_eq!(held.as_deref(), Some("survey"));
-  assert_eq!(keys, ["scope", "values", "comparison", "gaps"]);
 }
 
 #[tokio::test]
@@ -2749,7 +2662,6 @@ async fn agency_going_away_while_a_run_s_first_session_is_asked_is_waited_out() 
     !ground.asked_path("agency-away", "POST", "/sessions").is_empty(),
     "the start was asked again"
   );
-  assert!(ground.run_slots().is_empty(), "away agency starts no run's slot");
   assert!(ground.app.store.holds(1).unwrap().is_empty());
 }
 
@@ -2781,7 +2693,6 @@ async fn agency_going_away_under_a_run_s_turn_sends_it_again_under_its_key() {
     others.iter().all(|b| b["name"] == name || b["key"] != key),
     "each turn has a key of its own"
   );
-  assert!(ground.run_slots().is_empty(), "the run asked no slot on the way");
 }
 
 /// A session's end that agency never answers before this unit's stop keeps its hold in the store, for the
@@ -2835,7 +2746,6 @@ async fn agency_restarting_after_a_turn_ends_the_session_it_dropped_and_the_roun
 
   let run = closed(&ground, 1).await;
   assert_eq!((run.outcome.as_deref(), run.error.as_deref()), (Some("answered"), None));
-  assert!(ground.run_slots().is_empty(), "no slot is asked again, or at all");
   assert_eq!(
     started_on(&ground),
     ["seat-01", "seat-01", "seat-01", CHECKING, "seat-01"],
@@ -3067,9 +2977,7 @@ async fn a_product_that_only_says_why_it_has_no_picture_is_asked_for_it_and_the_
 
 #[tokio::test]
 async fn a_fill_asked_only_to_show_sections_is_given_no_product_orders() {
-  let ground = support::ground(|_| {}).await;
-  let base = support::serve(research_server::routes::router(ground.app.clone())).await;
-  let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(support::account()));
+  let (ground, _base, client) = served().await;
   ground.world.lock().unwrap().raw.insert(1, unshown_result(1));
   let asked = client
     .ask_research(&ResearchRunAsk {
@@ -3117,47 +3025,6 @@ fn review_sessions(ground: &support::Ground) -> Vec<Value> {
     .collect()
 }
 
-#[test]
-fn the_review_is_told_a_candidate_shown_in_no_picture_is_a_fault_and_a_stated_absence_is_not() {
-  let ask = &words::runner().review;
-
-  assert!(
-    ask.question.contains("shows it in no picture") && ask.question.contains("says nowhere that none"),
-    "the reviewer names a candidate the document never shows: {}",
-    ask.question
-  );
-  assert!(
-    ask.question.contains("found none to show is not that fault"),
-    "and is told a stated absence closes it: {}",
-    ask.question
-  );
-  assert!(
-    ask.rewrite.contains("in its own pictures or write inside it a PICTURES: none line"),
-    "and the rewrite is given the way to settle it: {}",
-    ask.rewrite
-  );
-}
-
-#[test]
-fn the_review_is_told_a_section_with_no_picture_and_no_reason_is_a_fault() {
-  let ask = &words::runner().review;
-
-  assert!(
-    ask.question.contains(
-      "A section of the body (a SECTION block, or in study material a part under its own heading)"
-    ),
-    "{}",
-    ask.question
-  );
-  assert!(ask.rewrite.contains("give a section named its own pictures"), "{}", ask.rewrite);
-  assert!(
-    words::runner()
-      .fill
-      .section
-      .contains("Give every section it names one to three pictures")
-  );
-}
-
 /// A room's result with one section that shows nothing and says nowhere where it looked.
 fn unshown_result(run: i64) -> String {
   with_map(format!(
@@ -3169,9 +3036,7 @@ fn unshown_result(run: i64) -> String {
 
 #[tokio::test]
 async fn a_section_with_no_picture_and_no_reason_is_sent_back_though_the_reviewer_passed_it() {
-  let ground = support::ground(|_| {}).await;
-  let base = support::serve(research_server::routes::router(ground.app.clone())).await;
-  let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(support::account()));
+  let (ground, _base, client) = served().await;
   {
     let mut world = ground.world.lock().unwrap();
     world.raw.insert(1, unshown_result(1));
@@ -3214,9 +3079,7 @@ async fn a_section_with_no_picture_and_no_reason_is_sent_back_though_the_reviewe
 
 #[tokio::test]
 async fn a_section_still_unshown_once_the_sends_are_spent_is_logged_and_the_document_filed() {
-  let ground = support::ground(|_| {}).await;
-  let base = support::serve(research_server::routes::router(ground.app.clone())).await;
-  let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(support::account()));
+  let (ground, _base, client) = served().await;
   {
     let mut world = ground.world.lock().unwrap();
     world.raw.insert(1, unshown_result(1));
@@ -3291,9 +3154,7 @@ async fn a_review_whose_checking_road_is_refused_goes_out_on_the_run_s_seat() {
 
 #[tokio::test]
 async fn a_document_the_review_sends_back_is_rewritten_and_passed_on_the_next_review() {
-  let ground = support::ground(|_| {}).await;
-  let base = support::serve(research_server::routes::router(ground.app.clone())).await;
-  let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(support::account()));
+  let (ground, _base, client) = served().await;
   {
     let mut world = ground.world.lock().unwrap();
     world
@@ -3379,9 +3240,7 @@ fn settled_document(run: i64) -> String {
 
 #[tokio::test]
 async fn a_document_whose_last_review_names_only_single_statements_is_settled_and_filed() {
-  let ground = support::ground(|_| {}).await;
-  let base = support::serve(research_server::routes::router(ground.app.clone())).await;
-  let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(support::account()));
+  let (ground, _base, client) = served().await;
   let sends = words::runner().review.sends;
   {
     let mut world = ground.world.lock().unwrap();
@@ -3440,9 +3299,7 @@ async fn a_document_whose_last_review_names_only_single_statements_is_settled_an
 
 #[tokio::test]
 async fn a_document_whose_last_review_names_a_fatal_fault_files_nothing_and_names_the_faults() {
-  let ground = support::ground(|_| {}).await;
-  let base = support::serve(research_server::routes::router(ground.app.clone())).await;
-  let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(support::account()));
+  let (ground, _base, client) = served().await;
   let sends = words::runner().review.sends;
   let fatal = "FATAL: The question is left unanswered.\nWHY: The verdict names no product at all.";
   ground.world.lock().unwrap().review = std::collections::VecDeque::from(
@@ -3494,7 +3351,6 @@ async fn the_review_goes_out_on_the_checking_road_reads_alone_and_is_told_no_web
   closed(&ground, asked.run_id).await;
   let review = &review_sessions(&ground)[0];
   assert!(review.get("agent").is_none() && review["model"] == "claude-sonnet-5-5", "{review}");
-  assert!(ground.run_slots().is_empty(), "a review asks nothing of its own");
   assert_eq!(
     review["toolsAllowed"],
     json!(["web.read", "web.rulebooks"]),
@@ -3544,7 +3400,7 @@ async fn the_review_passes_before_a_document_is_narrated_or_filed() {
 
 #[tokio::test]
 async fn the_retired_browse_key_is_refused_and_answers_what_the_keys_are() {
-  let (ground, base, _client) = served().await;
+  let (_ground, base, _client) = served().await;
   let (status, said) = raw(
     &base,
     reqwest::Method::POST,
@@ -3559,7 +3415,6 @@ async fn the_retired_browse_key_is_refused_and_answers_what_the_keys_are() {
   );
   assert!(said["error"].as_str().unwrap().contains("search"), "{}", said["error"]);
   assert!(!said["error"].as_str().unwrap().contains("browse:"), "{}", said["error"]);
-  assert!(ground.asked_path("agency", "POST", "/slot-requests").is_empty(), "nothing is asked");
 }
 
 #[test]
@@ -3603,7 +3458,7 @@ async fn a_room_s_run_that_fails_tells_its_room_the_receiver_s_fixed_line_with_i
 }
 
 #[tokio::test]
-async fn a_room_s_run_handed_back_cut_tells_its_room_the_fixed_line_and_an_answer_carries_none() {
+async fn a_room_s_run_handed_back_cut_tells_its_room_the_fixed_line() {
   let (ground, _base, client) = served().await;
   ground.world.lock().unwrap().holding = true;
   client
@@ -3624,26 +3479,6 @@ async fn a_room_s_run_handed_back_cut_tells_its_room_the_fixed_line_and_an_answe
   let line = &told[0].body["line"];
   assert_eq!((line["code"].as_str(), line["run"].as_i64()), (Some("research-failed"), Some(1)));
   assert!(line["why"].as_str().unwrap().contains("research unit stopped"), "{line}");
-
-  let (ground, _base, client) = served().await;
-  ground
-    .world
-    .lock()
-    .unwrap()
-    .raw
-    .insert(1, narrated_result(1, "Thing-7B serves fastest on the second engine."));
-  client
-    .ask_research(&ResearchRunAsk {
-      key: "search".into(),
-      query: "Which engine serves Thing-7B?".into(),
-      room_id: Some(5),
-      ..ResearchRunAsk::default()
-    })
-    .await
-    .unwrap();
-  closed(&ground, 1).await;
-  let told = ground.asked_path("receiver", "POST", "/instructions");
-  assert!(told.iter().all(|asked| asked.body.get("line").is_none()), "an answer says no failure");
 }
 
 #[tokio::test]

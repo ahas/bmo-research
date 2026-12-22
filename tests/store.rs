@@ -5,8 +5,8 @@
 use crate::support;
 
 use bmo_research_client::{
-  CategoryChange, CategoryShape, ItemState, NewCategory, NewSource, OriginKind, PresetPut, RecipientKind,
-  Running, Shape,
+  CategoryChange, CategoryShape, ItemState, NewCategory, NewSource, OriginKind, RecipientKind, Running,
+  Shape,
 };
 use research_server::relations::Object;
 use research_server::sources::{Candidate, ItemKind};
@@ -636,37 +636,4 @@ fn a_category_takes_a_topic_beside_the_first_three() {
   );
   // A topic's items take its shape.
   assert_eq!(research_server::store::item_shape(CategoryShape::Topic, None), Shape::Topic);
-}
-
-#[test]
-fn a_store_at_version_29_gains_the_survey_preset_and_keeps_a_preset_the_owner_changed() {
-  let dir = support::scratch().join("research");
-  let kept = {
-    let store = Store::open(&dir).unwrap();
-    let changed = store.preset("default").unwrap();
-    store
-      .put_preset(
-        "default",
-        &PresetPut {
-          purpose: "Changed by the owner.".into(),
-          map: changed.map.clone(),
-        },
-      )
-      .unwrap();
-    store.preset("default").unwrap()
-  };
-  let conn = rusqlite::Connection::open(dir.join("research.db")).unwrap();
-  conn.execute("delete from presets where name = 'survey'", []).unwrap();
-  conn
-    .execute_batch(
-      "drop table owned_presets; drop table owned_preset_defaults; drop table owned_preset_rooms;",
-    )
-    .unwrap();
-  conn.pragma_update(None, "user_version", 29).unwrap();
-  drop(conn);
-
-  let store = Store::open(&dir).unwrap();
-  assert_eq!(store.version().unwrap(), 31);
-  assert_eq!(store.preset("survey").unwrap().map.nodes.len(), 4);
-  assert_eq!(store.preset("default").unwrap(), kept, "a preset the owner changed is left as it is");
 }

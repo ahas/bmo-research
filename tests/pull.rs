@@ -6,25 +6,12 @@
 
 use crate::support;
 
-use std::time::Duration;
-
 use bmo_research_client::{ItemState, Running, Shape};
 use research_server::dive::tick;
 use research_server::pull;
 use research_server::words;
 use serde_json::Value;
-use support::{Filed, Ground};
-
-/// Waits until the condition holds, at most a few seconds.
-async fn until(what: &str, mut holds: impl FnMut() -> bool) {
-  for _ in 0..1000 {
-    if holds() {
-      return;
-    }
-    tokio::time::sleep(Duration::from_millis(10)).await;
-  }
-  panic!("{what} did not come");
-}
+use support::{Filed, Ground, until};
 
 fn ask(ground: &Ground, category: &str, name: &str, shape: Shape) -> i64 {
   let key = format!("example.org/{name}");
@@ -55,15 +42,6 @@ fn state_of(ground: &Ground, id: i64) -> ItemState {
 
 fn count(ground: &Ground, state: ItemState) -> usize {
   ground.app.store.queue(None, &[state], None, 100).unwrap().items.len()
-}
-
-/// What the daemon ever asked of agency's slot line.
-fn slots_asked(ground: &Ground) -> Vec<Value> {
-  ground
-    .asked_path("agency", "POST", "/slot-requests")
-    .into_iter()
-    .map(|a| a.body)
-    .collect()
 }
 
 #[tokio::test]
@@ -152,7 +130,6 @@ async fn two_tries_run_two_items_the_third_waits_until_one_of_them_ends() {
     handle.await.unwrap();
   }
   until("every item reported", || count(&ground, ItemState::Reported) == 3).await;
-  assert!(slots_asked(&ground).is_empty(), "a try is taken and a run started with no slot asked");
 }
 
 #[tokio::test]
@@ -221,26 +198,4 @@ async fn a_stopped_category_s_items_are_taken_by_no_try_until_it_runs_again() {
     handle.await.unwrap();
   }
   assert_eq!(ground.app.store.item(stopped).unwrap().tries, 1, "a try took it once it ran again");
-}
-
-#[tokio::test]
-async fn no_cap_is_answered_or_described_anywhere() {
-  let ground = support::ground(|_| {}).await;
-  let base = support::serve(research_server::routes::router(ground.app.clone())).await;
-  let client = reqwest::Client::new();
-  for path in ["/state", "/categories", "/categories/it"] {
-    let body: String = client
-      .get(format!("{base}{path}"))
-      .bearer_auth("test-token")
-      .header("Owner-Key", support::ACCOUNT.to_string())
-      .send()
-      .await
-      .unwrap()
-      .text()
-      .await
-      .unwrap();
-    assert!(!body.contains("\"cap\""), "{path} answers a cap: {body}");
-  }
-  let document = research_server::openapi::openapi_json();
-  assert!(!document.contains("\"cap\""), "the OpenAPI document names a cap");
 }

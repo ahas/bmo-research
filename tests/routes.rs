@@ -2,18 +2,12 @@
 //! each resource's members and refusals.
 
 use crate::support;
+use crate::support::served;
 
 use bmo_research_client::*;
 use reqwest::StatusCode;
 use research_server::store::NewResearchRun;
 use serde_json::json;
-
-async fn served() -> (support::Ground, String, ResearchClient) {
-  let ground = support::ground(|_| {}).await;
-  let base = support::serve(research_server::routes::router(ground.app.clone())).await;
-  let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(support::account()));
-  (ground, base, client)
-}
 
 async fn raw(
   base: &str,

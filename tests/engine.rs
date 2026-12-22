@@ -16,13 +16,7 @@ use research_server::engine::{give_back_all, holds};
 use research_server::store::NewResearchRun;
 use research_server::words;
 use serde_json::{Value, json};
-use support::{Filed, Ground};
-
-async fn settle(ground: &Ground) {
-  for handle in tick(&ground.app).await {
-    handle.await.unwrap();
-  }
-}
+use support::{Filed, Ground, settle, until};
 
 // A heading an investigation holds.
 fn sections() -> String {
@@ -68,17 +62,6 @@ fn sessions(ground: &Ground) -> Vec<Value> {
     .collect()
 }
 
-/// Waits until the condition holds, at most a few seconds.
-async fn until(what: &str, mut holds: impl FnMut() -> bool) {
-  for _ in 0..500 {
-    if holds() {
-      return;
-    }
-    tokio::time::sleep(Duration::from_millis(10)).await;
-  }
-  panic!("{what} did not come");
-}
-
 fn restore_notices(ground: &Ground) -> Vec<Value> {
   ground
     .asked_path("receiver", "POST", "/instructions")
@@ -117,7 +100,6 @@ async fn a_run_asks_its_card_first_and_its_try_stands_on_the_grant_and_gives_it_
     first("arbiter", "POST", "/demands") < first("agency", "POST", "/sessions"),
     "the card before the run's first session"
   );
-  assert!(ground.run_slots().is_empty(), "a run asks no slot");
 
   // The page's review, asked after the run has ended and its card given back, stands on agency's own card.
   let started: Vec<Value> = sessions(&ground)
@@ -149,7 +131,6 @@ async fn a_run_waiting_for_its_card_starts_nothing_and_the_state_says_why() {
   let carried = tick(&ground.app).await;
   until("the hold", || holds(&ground.app).first().is_some_and(|h| h.demand_id.is_some())).await;
 
-  assert!(ground.run_slots().is_empty(), "no slot is asked at all");
   assert!(sessions(&ground).is_empty(), "nothing started while the card waits");
   let base = support::serve(research_server::routes::router(ground.app.clone())).await;
   let state = ResearchClient::new(&base)
@@ -193,7 +174,6 @@ async fn a_run_waiting_for_its_card_starts_nothing_and_the_state_says_why() {
     handle.await.unwrap();
   }
   until("the hold let go", || holds(&ground.app).is_empty()).await;
-  assert!(ground.run_slots().is_empty(), "a run asks no slot");
   assert_eq!(demands_asked(&ground).len(), 1, "the same demand waited on");
   assert_eq!(ground.app.store.item(item).unwrap().state, ItemState::Reported);
   assert_eq!(given_back(&ground), ["/demands/4001"]);
@@ -434,7 +414,6 @@ async fn a_card_that_does_not_come_is_told_to_the_owner_s_room_once() {
   );
   assert_eq!(told[0]["said"]["order"], expected.as_str());
   assert!(holds(&ground.app)[0].reported);
-  assert!(ground.run_slots().is_empty(), "the demand goes on waiting");
   assert!(sessions(&ground).is_empty(), "nothing started while the card waits");
 
   ground.world.lock().unwrap().grant_cards();
@@ -460,7 +439,6 @@ async fn a_stopped_category_gives_back_the_card_its_waiting_run_asked() {
   until("the hold let go", || holds(&ground.app).is_empty()).await;
   assert_eq!(given_back(&ground), ["/demands/4001"]);
   assert!(ground.app.store.demands().unwrap().is_empty());
-  assert!(ground.run_slots().is_empty());
   let waiting = ground.app.store.item(item).unwrap();
   assert_eq!((waiting.state, waiting.tries), (ItemState::Waiting, 0));
   assert_eq!(ground.app.store.running_count().unwrap(), 0);

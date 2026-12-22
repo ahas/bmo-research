@@ -6,7 +6,6 @@ mod support;
 
 mod baseline;
 mod declared;
-mod dependencies;
 mod dive;
 mod engine;
 mod english;

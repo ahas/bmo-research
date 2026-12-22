@@ -26,13 +26,7 @@ use research_server::store::{Asked, NewResearchRun, PageState, Parent, Store, no
 use research_server::translation::{Rendering, cut, narration_note, note, translate_part};
 use research_server::words;
 use serde_json::Value;
-use support::{Filed, Ground, KO, korean_of, result_text, sent, spoken, translated};
-
-async fn settle(ground: &Ground) {
-  for handle in tick(&ground.app).await {
-    handle.await.unwrap();
-  }
-}
+use support::{Filed, Ground, KO, korean_of, result_text, sent, settle, spoken, translated, until};
 
 fn manual_document() -> String {
   let w = &words::document().manual[0];
@@ -192,7 +186,6 @@ async fn a_manual_is_asked_read_filed_and_told_with_what_the_owner_s_word_needs(
 
   settle(&ground).await;
 
-  assert!(ground.run_slots().is_empty(), "a deep dive asks no slot");
   assert!(
     ground.turns_named("research-1")[0].get("workKey").is_none(),
     "the turn's road is its session's"
@@ -388,30 +381,6 @@ async fn a_report_s_korean_side_is_drawn_into_the_same_page_with_a_switch_and_to
   assert_eq!(rendered.document_id, Some(501));
   let state = page_of(&ground, item.id);
   assert_eq!((state.translation_tries, state.retry_at), (1, None));
-}
-
-#[tokio::test]
-async fn a_mapped_report_s_two_sides_draw_no_map() {
-  let ground = support::ground(|_| {}).await;
-  support::first_recipients(&ground.app).await;
-  ground
-    .app
-    .store
-    .ask("it", "example.org/thing", "Thing-7B", "https://example.org/thing", Shape::Manual)
-    .unwrap();
-  let sections = "SECTION: Claims\nNODE: maker-claims\nThe maker says it is fast.\n";
-  file(&ground, 1, 501, format!("{}\n{sections}", manual_document()));
-
-  settle(&ground).await;
-
-  let html = ground.rewrites(501)[0]["html"].as_str().unwrap().to_owned();
-  let korean = html.split("<article data-language=\"ko\"").nth(1).unwrap();
-  let korean = korean.split("</article>").next().unwrap();
-  let english = html.split("<article data-language=\"en\"").nth(1).unwrap();
-  for side in [korean, english] {
-    assert!(!side.contains("mermaid"), "{side}");
-  }
-  assert!(korean.contains(&format!("{KO}Claims")), "{korean}");
 }
 
 #[tokio::test]
@@ -776,13 +745,19 @@ async fn a_failing_narration_is_asked_again_on_every_retry_wait_until_it_is_made
   file(&ground, 1, 501, narrated(manual_document()));
   ground.world.lock().unwrap().voice_failing = true;
 
-  for _ in 0..3 {
+  for tries in 1..=4 {
     settle(&ground).await;
+    assert_eq!(page_of(&ground, item.id).narration_tries, tries);
+    let told = unheard(&ground);
+    assert_eq!(told.len(), usize::from(tries >= 3), "after try {tries}: {told:?}");
+    assert_eq!(logged(&ground, "unheard").len(), usize::from(tries >= 3), "after try {tries}");
   }
+  let said = unheard(&ground)[0]["said"]["order"].as_str().unwrap().to_string();
+  assert!(said.contains("Thing-7B") && said.contains("3"), "{said}");
+  assert!(!said.contains('{'), "{said}");
 
-  assert_eq!(ground.spoken().len(), 6, "each language on every try, the third among them");
+  assert_eq!(ground.spoken().len(), 8, "each language on every try");
   let state = page_of(&ground, item.id);
-  assert_eq!(state.narration_tries, 3);
   assert!(state.retry_at.is_some(), "no count of tries gives it up");
   assert_eq!(ground.app.store.item(item.id).unwrap().state, ItemState::Finishing);
   assert_eq!(ground.rewrites(501).len(), 1, "the Korean side alone");
@@ -791,20 +766,19 @@ async fn a_failing_narration_is_asked_again_on_every_retry_wait_until_it_is_made
     unheard(&ground).len(),
     "no report, only the one notice of the failing"
   );
-  assert_eq!(unheard(&ground).len(), 1);
   let waits: Vec<String> = logged(&ground, "filed").into_iter().filter(|t| t.contains("waits")).collect();
   assert_eq!(waits.len(), 1, "what it waits on is said once while it stands: {waits:?}");
 
   ground.world.lock().unwrap().voice_failing = false;
   settle(&ground).await;
 
-  assert_eq!(ground.spoken().len(), 8);
+  assert_eq!(ground.spoken().len(), 10);
   let told = ground.app.store.item(item.id).unwrap();
   assert_eq!(
     (told.state, told.narrations.clone()),
     (ItemState::Fit, vec!["ko".to_string(), "en".to_string()])
   );
-  assert_eq!(page_of(&ground, item.id).narration_tries, 4);
+  assert_eq!(page_of(&ground, item.id).narration_tries, 5);
   assert_eq!(orders(&ground).len() - unheard(&ground).len(), 1, "the report, besides the one notice");
   assert_eq!(unheard(&ground).len(), 1, "the failing is told once");
 }
@@ -911,30 +885,6 @@ async fn a_narration_is_spoken_in_a_served_voice_where_the_named_one_is_not() {
       "{name}: {narrated:?}"
     );
   }
-}
-
-#[tokio::test]
-async fn a_narration_that_keeps_failing_is_told_once_after_its_third_try() {
-  let ground = support::ground(|s| s.retry_minutes = 0).await;
-  support::first_recipients(&ground.app).await;
-  let item = ground
-    .app
-    .store
-    .ask("it", "example.org/thing", "Thing-7B", "https://example.org/thing", Shape::Manual)
-    .unwrap();
-  file(&ground, 1, 501, narrated(manual_document()));
-  ground.world.lock().unwrap().voice_failing = true;
-
-  for tries in 1..=4 {
-    settle(&ground).await;
-    assert_eq!(page_of(&ground, item.id).narration_tries, tries);
-    let told = unheard(&ground);
-    assert_eq!(told.len(), usize::from(tries >= 3), "after try {tries}: {told:?}");
-    assert_eq!(logged(&ground, "unheard").len(), usize::from(tries >= 3), "after try {tries}");
-  }
-  let said = unheard(&ground)[0]["said"]["order"].as_str().unwrap().to_string();
-  assert!(said.contains("Thing-7B") && said.contains("3"), "{said}");
-  assert!(!said.contains('{'), "{said}");
 }
 
 #[tokio::test]
@@ -1097,17 +1047,6 @@ async fn a_narration_waits_for_its_synthesis_however_long_and_logs_each_new_reas
       assert!(line.ends_with(reason), "{line}");
     }
   }
-}
-
-/// Waits, a little at a time, until `done` holds.
-async fn until(what: &str, done: impl Fn() -> bool) {
-  for _ in 0..400 {
-    if done() {
-      return;
-    }
-    tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-  }
-  panic!("{what} never came");
 }
 
 /// How often the voice unit was asked how synthesis `id` stands.
@@ -1604,62 +1543,47 @@ async fn a_note_the_translator_answers_as_text_never_reaches_the_page() {
 }
 
 #[tokio::test]
-async fn a_part_the_translator_finds_too_large_is_halved_and_asked_again() {
-  let ground = support::ground(|s| s.translation.part_chars = 400).await;
-  support::first_recipients(&ground.app).await;
-  let item = ground
-    .app
-    .store
-    .ask("it", "example.org/h", "H", "https://example.org/h", Shape::Investigation)
-    .unwrap();
-  let content = format!("## {}\n\n{}\n", answer_heading(), prose(150));
-  file(&ground, 1, 60, content.clone());
-  ground.world.lock().unwrap().too_large_over = Some(200);
+async fn a_part_the_translator_finds_too_large_or_cuts_short_is_halved_and_asked_again() {
+  for too_large in [true, false] {
+    let ground = support::ground(|s| s.translation.part_chars = 400).await;
+    support::first_recipients(&ground.app).await;
+    let item = ground
+      .app
+      .store
+      .ask("it", "example.org/h", "H", "https://example.org/h", Shape::Investigation)
+      .unwrap();
+    let content = format!("## {}\n\n{}\n", answer_heading(), prose(150));
+    file(&ground, 1, 60, content.clone());
+    {
+      let mut world = ground.world.lock().unwrap();
+      let limit = if too_large { &mut world.too_large_over } else { &mut world.cut_over };
+      *limit = Some(200);
+    }
 
-  settle(&ground).await;
+    settle(&ground).await;
 
-  let asks = translations(&ground);
-  let texts: Vec<&str> = asks.iter().map(|a| a["text"].as_str().unwrap()).collect();
-  let part = format!("# Report 60\n\n{}", english_body(60, &content));
-  let whole = texts.iter().position(|t| *t == sent(&part)).expect("the part was asked whole first");
-  let taken: Vec<&str> = texts[whole + 1..]
-    .iter()
-    .copied()
-    .filter(|t| t.chars().count() <= 200 && !t.contains("The answer is short and plain"))
-    .collect();
-  assert!(taken.len() >= 2, "{taken:#?}");
-  assert_eq!(taken.join("\n\n"), sent(&part), "the halves are the part's pieces, in order");
-  let kept = ground.app.store.rendering(60).unwrap().expect("the Korean side is kept");
-  assert_eq!(format!("# {}\n\n{}", kept.title, kept.body), korean_of(&part).trim_end());
-  let html = ground.rewrites(60)[0]["html"].as_str().unwrap().to_string();
-  assert!(html.contains(&format!("{KO}Report 60</h1>")));
-  assert_eq!(ground.app.store.item(item.id).unwrap().languages, ["ko", "en"]);
-}
-
-#[tokio::test]
-async fn a_part_the_translator_cuts_short_is_halved_and_asked_again() {
-  let ground = support::ground(|s| s.translation.part_chars = 400).await;
-  support::first_recipients(&ground.app).await;
-  let item = ground
-    .app
-    .store
-    .ask("it", "example.org/h", "H", "https://example.org/h", Shape::Investigation)
-    .unwrap();
-  let content = format!("## {}\n\n{}\n", answer_heading(), prose(150));
-  file(&ground, 1, 60, content.clone());
-  ground.world.lock().unwrap().cut_over = Some(200);
-
-  settle(&ground).await;
-
-  let asks = translations(&ground);
-  let texts: Vec<&str> = asks.iter().map(|a| a["text"].as_str().unwrap()).collect();
-  let part = format!("# Report 60\n\n{}", english_body(60, &content));
-  let whole = texts.iter().position(|t| *t == sent(&part)).expect("the part was asked whole first");
-  assert!(texts.len() > whole + 1, "the part's pieces were asked again: {texts:#?}");
-  let kept = ground.app.store.rendering(60).unwrap().expect("the Korean side is kept");
-  assert!(kept.body.trim_end().ends_with('.'), "the Korean side is whole: {}", kept.body);
-  assert_eq!(format!("# {}\n\n{}", kept.title, kept.body), korean_of(&part).trim_end());
-  assert_eq!(ground.app.store.item(item.id).unwrap().languages, ["ko", "en"]);
+    let asks = translations(&ground);
+    let texts: Vec<&str> = asks.iter().map(|a| a["text"].as_str().unwrap()).collect();
+    let part = format!("# Report 60\n\n{}", english_body(60, &content));
+    let whole = texts.iter().position(|t| *t == sent(&part)).expect("the part was asked whole first");
+    let kept = ground.app.store.rendering(60).unwrap().expect("the Korean side is kept");
+    assert_eq!(format!("# {}\n\n{}", kept.title, kept.body), korean_of(&part).trim_end());
+    assert_eq!(ground.app.store.item(item.id).unwrap().languages, ["ko", "en"]);
+    if too_large {
+      let taken: Vec<&str> = texts[whole + 1..]
+        .iter()
+        .copied()
+        .filter(|t| t.chars().count() <= 200 && !t.contains("The answer is short and plain"))
+        .collect();
+      assert!(taken.len() >= 2, "{taken:#?}");
+      assert_eq!(taken.join("\n\n"), sent(&part), "the halves are the part's pieces, in order");
+      let html = ground.rewrites(60)[0]["html"].as_str().unwrap().to_string();
+      assert!(html.contains(&format!("{KO}Report 60</h1>")));
+    } else {
+      assert!(texts.len() > whole + 1, "the part's pieces were asked again: {texts:#?}");
+      assert!(kept.body.trim_end().ends_with('.'), "the Korean side is whole: {}", kept.body);
+    }
+  }
 }
 
 #[tokio::test]
@@ -1829,7 +1753,6 @@ async fn a_run_agency_refuses_at_its_road_goes_back_uncounted_or_counts_its_try(
       ground.app.store.research_run(1).is_ok(),
       "the run was refused with what agency said, not left standing"
     );
-    assert!(ground.run_slots().is_empty(), "{refused} started no slot");
 
     let tries = ground.app.store.runs(Some(item.id), None, None, 10).unwrap().items;
     assert_eq!(tries.len(), 1, "{refused}");
@@ -2481,8 +2404,13 @@ async fn a_brief_that_failed_waits_its_retry_whole_and_is_gathered_again_with_wh
 async fn the_categories_take_turns_and_one_s_priority_never_takes_another_s_turn() {
   let ground = support::ground(|_| {}).await;
   let store = &ground.app.store;
-  // `it` ran a try a moment ago and now holds an item moved to its front; security has not run at all.
+  store.set_running(&["it".into()], Running::Stopped).unwrap();
   let it = store.ask("it", "example.org/i", "I", "https://example.org/i", Shape::Manual).unwrap();
+  settle(&ground).await;
+  assert!(run_ids(&ground).is_empty(), "a stopped category asked no run");
+  store.set_running(&support::category_names(store), Running::Running).unwrap();
+
+  // `it` ran a try a moment ago and now holds an item moved to its front; security has not run at all.
   let (run, _) = store.start_try("it", &[it.id]).unwrap().unwrap();
   store.end_run(run, "refused", None, Some("earlier")).unwrap();
   store.fail_try(run, "earlier", 0, false).unwrap();
@@ -2502,33 +2430,6 @@ async fn the_categories_take_turns_and_one_s_priority_never_takes_another_s_turn
     first["prompt"].as_str().unwrap().contains("https://example.org/s"),
     "security's turn comes first"
   );
-  assert_eq!(store.item(it.id).unwrap().tries, 1, "it waits its turn");
-}
-
-#[tokio::test]
-async fn a_stopped_category_starts_no_run_and_the_least_recent_category_goes_first() {
-  let ground = support::ground(|_| {}).await;
-  let store = &ground.app.store;
-  store.set_running(&["it".into()], Running::Stopped).unwrap();
-  let it = store.ask("it", "example.org/i", "I", "https://example.org/i", Shape::Manual).unwrap();
-  settle(&ground).await;
-  assert!(run_ids(&ground).is_empty(), "a stopped category asked no run");
-  store.set_running(&support::category_names(store), Running::Running).unwrap();
-
-  // `it` ran a try a moment ago; security has not run at all, so it goes first.
-  let (run, _) = store.start_try("it", &[it.id]).unwrap().unwrap();
-  store.end_run(run, "refused", None, Some("earlier")).unwrap();
-  store.fail_try(run, "earlier", 0, false).unwrap();
-  let sec = store
-    .ask("security", "example.org/s", "S", "https://example.org/s", Shape::Advisory)
-    .unwrap();
-  let handles = tick(&ground.app).await;
-  assert_eq!(handles.len(), 1, "one run at a time");
-  for handle in handles {
-    handle.await.unwrap();
-  }
-  let first = &ground.turns_named("research-1")[0];
-  assert!(first["prompt"].as_str().unwrap().contains("https://example.org/s"));
   assert_eq!(store.item(sec.id).unwrap().tries, 1);
   assert_eq!(store.item(it.id).unwrap().tries, 1, "it waits its turn");
 }
@@ -2787,10 +2688,6 @@ async fn a_whole_page_is_checked_once_in_a_session_of_its_own_and_its_report_tol
 
   settle(&ground).await;
 
-  assert!(
-    ground.asked_path("agency", "POST", "/slot-requests").is_empty(),
-    "a page check asks no slot"
-  );
   let sessions: Vec<_> = ground
     .asked_path("agency", "POST", "/sessions")
     .into_iter()
@@ -3005,33 +2902,6 @@ fn check_names(ground: &Ground) -> Vec<String> {
     .into_iter()
     .map(|t| t["name"].as_str().unwrap_or_default().to_string())
     .collect()
-}
-
-#[tokio::test]
-async fn a_page_check_that_wrote_nothing_asks_again_under_a_fresh_turn_name() {
-  let ground = support::ground(|s| s.retry_minutes = 0).await;
-  support::first_recipients(&ground.app).await;
-  let item = ground
-    .app
-    .store
-    .ask("it", "example.org/thing", "Thing-7B", "https://example.org/thing", Shape::Manual)
-    .unwrap();
-  file(&ground, 1, 501, manual_document());
-  ground.world.lock().unwrap().check_failing = true;
-
-  settle(&ground).await;
-  assert_eq!(ground.app.store.item(item.id).unwrap().pending, ["check"]);
-  ground.world.lock().unwrap().check_failing = false;
-  settle(&ground).await;
-
-  assert_eq!(check_names(&ground), ["research-1-check-1", "research-1-check-2"]);
-  assert!(
-    ground.asked_path("agency", "POST", "/slot-requests").is_empty(),
-    "the check asked again asks no slot either"
-  );
-  assert_eq!(check_turns(&ground, 1).len(), 2, "the check asked again got its turn");
-  assert_eq!(ground.app.store.item(item.id).unwrap().state, ItemState::Fit);
-  assert_eq!(orders(&ground).len(), 1);
 }
 
 #[tokio::test]
