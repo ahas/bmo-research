@@ -17,6 +17,8 @@ pub struct Settings {
   pub listen: String,
   pub token_file: String,
   pub store: String,
+  /// The folder the console bundle's build stands in, from the folder the daemon runs in.
+  pub console_folder: String,
   pub tick_seconds: u64,
   pub retries: i64,
   pub retry_minutes: i64,
@@ -56,6 +58,7 @@ impl Default for Settings {
       listen: "127.0.0.1:3238".into(),
       token_file: "research.token".into(),
       store: "research".into(),
+      console_folder: "client/dist".into(),
       tick_seconds: 30,
       retries: 3,
       retry_minutes: 5,

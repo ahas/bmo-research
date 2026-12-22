@@ -253,3 +253,41 @@ async fn a_person_reaches_an_owner_s_presets_as_far_as_its_record_gives_whicheve
   let down = read(&base, "/owned-presets/group%3Aedit", "test-token", person).await;
   assert_eq!(down.0, StatusCode::BAD_GATEWAY);
 }
+
+#[tokio::test]
+async fn the_bundle_and_its_manifest_open_to_the_console_alone() {
+  let folder = support::scratch();
+  for (file, text) in [
+    ("layer.json", r#"{"layer":"1.1.0-0.nightly.20261223"}"#),
+    ("bundle.js", "export default {}"),
+    ("bundle.css", ""),
+    ("words.json", r#"{"en":{}}"#),
+  ] {
+    std::fs::write(folder.join(file), text).unwrap();
+  }
+  let ground = support::ground(|settings| settings.console_folder = folder.display().to_string()).await;
+  ground.world.lock().unwrap().keys =
+    KEYS.iter().map(|(key, unit)| ((*key).to_owned(), (*unit).to_owned())).collect();
+  let base = support::serve(research_server::routes::router(ground.app.clone())).await;
+
+  let (status, manifest) = read(&base, "/console-manifest", "key-web", None).await;
+  assert_eq!(status, StatusCode::OK, "{manifest}");
+  assert_eq!(manifest["apiPrefix"], "/owned-presets");
+  let module = manifest["bundle"].as_str().unwrap().to_owned();
+  let fetched = async |path: &str, key: &str| {
+    reqwest::Client::new()
+      .get(format!("{base}{path}"))
+      .bearer_auth(key)
+      .header("Owner-Role", "member")
+      .header("Owner-Key", ACCOUNT)
+      .send()
+      .await
+      .unwrap()
+      .status()
+  };
+  assert_eq!(fetched(&module, "key-web").await, StatusCode::OK);
+  for key in ["key-agency", "key-project", "key-unknown"] {
+    assert_eq!(fetched("/console-manifest", key).await, StatusCode::UNAUTHORIZED, "{key}");
+    assert_eq!(fetched(&module, key).await, StatusCode::UNAUTHORIZED, "{key}");
+  }
+}

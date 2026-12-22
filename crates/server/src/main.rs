@@ -28,6 +28,8 @@ enum Step {
   Serve,
   /// Answers 0 once the daemon answers ready: the deployment's health command.
   Health,
+  /// Prints how a console reaches the daemon, as one JSON object, for a deployment's console probe.
+  ConsoleReach,
   /// Prints the OpenAPI document.
   Openapi,
   /// Brings the store's schema to the version this binary holds, and names what owns nothing.
@@ -155,6 +157,9 @@ async fn main() -> ExitCode {
     }
     Step::Serve => research_server::daemon::run().await,
     Step::Health => health().await,
+    Step::ConsoleReach => Settings::load()
+      .and_then(|settings| research_server::console::reach(&settings))
+      .map(|at| println!("{at}")),
     Step::Openapi => {
       print!("{}", research_server::openapi::openapi_json());
       Ok(())

@@ -28,7 +28,8 @@ type Queries = Query<BTreeMap<String, String>>;
 pub(crate) type Refused = Box<Response>;
 
 pub fn router(app: Arc<App>) -> Router {
-  Router::new()
+  let face = crate::console::face(&app);
+  let routes = Router::new()
     .route("/health", get(health))
     .route("/state", get(get_state).patch(patch_state))
     .route("/categories", get(list_categories).post(create_category))
@@ -67,7 +68,15 @@ pub fn router(app: Arc<App>) -> Router {
     )
     .fallback(no_route)
     .layer(axum::middleware::from_fn_with_state(app.clone(), auth))
-    .with_state(app)
+    .with_state(app);
+  // The face guards itself, so it stands outside the door of the routes.
+  match face {
+    Ok(face) => routes.merge(face.router()),
+    Err(why) => {
+      eprintln!("bmo-research: the console face is not served: {why}");
+      routes
+    }
+  }
 }
 
 /// Every route takes the daemon's own token, or a unit's key the account service holds the call's relation for;

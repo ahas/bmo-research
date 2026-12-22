@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 pub mod branches;
 pub mod callers;
 pub mod config;
+pub mod console;
 pub mod daemon;
 pub mod declared;
 pub mod dive;

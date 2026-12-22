@@ -544,6 +544,14 @@ a record's `room` is paired with its owner as `rooms` pairs one, a record with n
 owner loses its presets, default and rooms. An account service named nowhere, or a missing key, is said once
 and nothing is followed.
 
+### The console face
+
+The daemon serves a console bundle under bmo-ui's console plugin contract, through bmo-chat's
+`bmo-console-face`: `GET /console-manifest` and `GET /console/{file}`, answered to the daemon's token or to the
+console's key (a key holding `editor` on `research/console:root`) and to no other. The bundle is
+`research-presets`: no screen of its own, one `owner-settings` panel with an owner's presets, its calls held to
+`/owned-presets`. A bundle folder that does not read is said once and the face is not served.
+
 ## The deep dive
 
 - **A node pulls** (`docs/design.md`, 「A node pulls」). Each pull first reads the machine's launch room with
@@ -1066,7 +1074,8 @@ names none is refused, for every entry, the skill readers among them.
 ## The command
 
 `bmo-research` serves and answers the deployment: `serve` runs the daemon; `health` answers 0 once the
-daemon answers ready; `openapi` prints the OpenAPI document; `skills` prints the name of every skill the
+daemon answers ready; `openapi` prints the OpenAPI document;
+`console-reach` prints how a console reaches the daemon, for the deployment's console probe; `skills` prints the name of every skill the
 runner composes a run of, one a line, which the release build places under `prompts/skills/` with the skills
 repository's placer (`docs/runner.md`, 「The line's instructions」); `migrate` lays the store's schema where it has none,
 brings one at or past the baseline up by the steps it has not taken (`docs/store.md`), refuses one older than the baseline or newer than the binary, and says which, then names every category and how many items, research runs and stack rows own nothing; `redraw` draws every filed page again where it differs from what

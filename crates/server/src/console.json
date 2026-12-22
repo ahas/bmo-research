@@ -1,0 +1,19 @@
+{
+  "name": "research-presets",
+  "title": "research-presets.title",
+  "icon": "i-material-symbols-account-tree-outline",
+  "screenPath": "/research-presets",
+  "serviceName": "research-presets",
+  "apiPrefix": "/owned-presets",
+  "entry": false,
+  "role": "member",
+  "ownerKey": true,
+  "panels": [
+    {
+      "place": "owner-settings",
+      "name": "presets",
+      "title": "research-presets.title",
+      "icon": "i-material-symbols-account-tree-outline"
+    }
+  ]
+}
