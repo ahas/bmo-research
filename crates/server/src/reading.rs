@@ -250,6 +250,22 @@ impl Table {
   }
 }
 
+// The first table holding both columns a language names, with that language's words, the languages tried in
+// order.
+fn table_under<'t, 'w, W>(
+  tables: &'t [Table],
+  languages: &'w [W],
+  columns: impl Fn(&'w W) -> [&'w String; 2],
+) -> Option<(&'w W, &'t Table)> {
+  languages.iter().find_map(|words| {
+    let columns = columns(words);
+    tables
+      .iter()
+      .find(|table| columns.iter().all(|column| table.column(column).is_some()))
+      .map(|table| (words, table))
+  })
+}
+
 /// Every table of the document, in order, a table written without the row under its head given that row.
 pub fn tables(content: &str) -> Vec<Table> {
   let content = crate::structure::mended(content);
@@ -348,12 +364,7 @@ pub fn exposure(content: &str, languages: &[AdvisoryWords]) -> Exposure {
     .find_map(|words| section(content, &words.plan_heading))
     .map(|(heading, _)| heading);
   let all = tables(content);
-  let found = languages.iter().find_map(|words| {
-    all
-      .iter()
-      .find(|t| t.column(&words.touched).is_some() && t.column(&words.component).is_some())
-      .map(|table| (words, table))
-  });
+  let found = table_under(&all, languages, |words| [&words.touched, &words.component]);
   let Some((words, table)) = found else {
     return Exposure {
       plan,
@@ -397,12 +408,7 @@ pub struct Figure {
 /// of the table naming a name and a value.
 pub fn figures(content: &str, languages: &[BriefWords]) -> Vec<Figure> {
   let all = tables(content);
-  let Some((words, table)) = languages.iter().find_map(|words| {
-    all
-      .iter()
-      .find(|t| t.column(&words.name).is_some() && t.column(&words.value).is_some())
-      .map(|table| (words, table))
-  }) else {
+  let Some((words, table)) = table_under(&all, languages, |words| [&words.name, &words.value]) else {
     return Vec::new();
   };
   let (name, value, unit, as_of, source) = (
@@ -467,12 +473,7 @@ fn moment(text: &str) -> Option<(chrono::NaiveDate, Option<chrono::NaiveTime>)> 
 pub fn events(content: &str, languages: &[EventWords]) -> (Vec<Dated>, Vec<String>) {
   const SHAPE: &str = "%Y-%m-%dT%H:%M:%S";
   let all = tables(content);
-  let Some((words, table)) = languages.iter().find_map(|words| {
-    all
-      .iter()
-      .find(|t| t.column(&words.title).is_some() && t.column(&words.start).is_some())
-      .map(|table| (words, table))
-  }) else {
+  let Some((words, table)) = table_under(&all, languages, |words| [&words.title, &words.start]) else {
     return (Vec::new(), Vec::new());
   };
   let (title, start, end, place, source) = (

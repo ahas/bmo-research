@@ -127,23 +127,7 @@ impl<'a> ToolHost<'a> {
   /// One call of a system's entry under a record of its own naming the namespace alone and the data root,
   /// standing until the call ends and taken back then: the call's structured content.
   pub async fn system_call(&self, namespace: &str, name: &str, input: Value) -> Result<Value, String> {
-    let issuer = self.issuer()?;
-    let record = json!({
-      "holderName": HOLDER,
-      "namespaces": [namespace],
-      "capabilities": [],
-      "grants": [],
-      "variables": BTreeMap::from([("BMO_DATA_DIR", self.settings.data_root.to_string_lossy())]),
-      "labels": { "line": "system" },
-    });
-    let issued = self.issue(&issuer, &record, "a system call").await?;
-    let call = json!({ "namespace": namespace, "name": name, "input": input });
-    let called = self.called(hyper::Method::POST, "/tool-calls", &issued.token, Some(&call)).await;
-    issued.take_back().await;
-    let result = &called?["result"];
-    if result["isError"].as_bool() == Some(true) {
-      return Err(said(result, " "));
-    }
+    let result = self.one_call(namespace, name, input, "a system call").await?;
     result
       .get("structuredContent")
       .filter(|v| !v.is_null())
@@ -151,31 +135,46 @@ impl<'a> ToolHost<'a> {
       .ok_or_else(|| format!("{namespace}/{name} answered no structured content"))
   }
 
+  // A record naming one namespace and the data root.
+  fn record(&self, namespace: &str, capabilities: &[&str], labels: Value) -> Value {
+    json!({
+      "holderName": HOLDER,
+      "namespaces": [namespace],
+      "capabilities": capabilities,
+      "grants": [],
+      "variables": BTreeMap::from([("BMO_DATA_DIR", self.settings.data_root.to_string_lossy())]),
+      "labels": labels,
+    })
+  }
+
+  // One call under a system's record of its own, taken back once the call ends: the call's result, or what it
+  // said where it failed.
+  async fn one_call(
+    &self,
+    namespace: &str,
+    name: &str,
+    input: Value,
+    what: &'static str,
+  ) -> Result<Value, String> {
+    let issuer = self.issuer()?;
+    let record = self.record(namespace, &[], json!({ "line": "system" }));
+    let issued = self.issue(&issuer, &record, what).await?;
+    let call = json!({ "namespace": namespace, "name": name, "input": input });
+    let called = self.called(hyper::Method::POST, "/tool-calls", &issued.token, Some(&call)).await;
+    issued.take_back().await;
+    let result = called?["result"].take();
+    if result["isError"].as_bool() == Some(true) {
+      return Err(said(&result, " "));
+    }
+    Ok(result)
+  }
+
   /// A picture read through explorer's `explorer/fetch_raster` under a record of its own naming the
   /// namespace and the data root, its requests paced under `pacing`, standing until the reading ends and
   /// taken back then: its bytes and its media type.
   pub async fn fetch_raster(&self, address: &str, pacing: &str) -> Result<(Vec<u8>, String), String> {
-    let issuer = self.issuer()?;
-    let record = json!({
-      "holderName": HOLDER,
-      "namespaces": ["explorer"],
-      "capabilities": [],
-      "grants": [],
-      "variables": BTreeMap::from([("BMO_DATA_DIR", self.settings.data_root.to_string_lossy())]),
-      "labels": { "line": "system" },
-    });
-    let issued = self.issue(&issuer, &record, "a picture reading").await?;
-    let call = json!({
-      "namespace": "explorer",
-      "name": "fetch_raster",
-      "input": { "address": address, "pacing": pacing },
-    });
-    let called = self.called(hyper::Method::POST, "/tool-calls", &issued.token, Some(&call)).await;
-    issued.take_back().await;
-    let result = &called?["result"];
-    if result["isError"].as_bool() == Some(true) {
-      return Err(said(result, " "));
-    }
+    let input = json!({ "address": address, "pacing": pacing });
+    let result = self.one_call("explorer", "fetch_raster", input, "a picture reading").await?;
     let block = result["content"]
       .as_array()
       .and_then(|blocks| blocks.iter().find(|block| block["type"] == "image"))
@@ -194,14 +193,8 @@ impl<'a> ToolHost<'a> {
   /// back then: the address the reading ended at, and the markup.
   pub async fn read_page(&self, address: &str, strategy: &str) -> Result<(String, String), String> {
     let issuer = self.issuer()?;
-    let record = json!({
-      "holderName": HOLDER,
-      "namespaces": ["web"],
-      "capabilities": ["web.read"],
-      "grants": [],
-      "variables": BTreeMap::from([("BMO_DATA_DIR", self.settings.data_root.to_string_lossy())]),
-      "labels": { "line": "system", "research": { "strategy": strategy } },
-    });
+    let labels = json!({ "line": "system", "research": { "strategy": strategy } });
+    let record = self.record("web", &["web.read"], labels);
     let issued = self.issue(&issuer, &record, "a page reading").await?;
     let read = self.slices(address, &issued.token).await;
     issued.take_back().await;

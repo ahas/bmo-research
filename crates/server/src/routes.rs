@@ -409,18 +409,52 @@ async fn create_category(State(app): Shared, headers: HeaderMap, bytes: Bytes) -
     Err(refusal) => return refused(refusal),
   };
   let object = Object::Category(category.name.clone());
-  if let Err(why) = relations::give(&app, owner, &object).await {
-    // A category its owner cannot reach is not kept.
-    if let Err(refusal) = app.store.remove_category(&category.name) {
-      eprintln!("bmo-research: category {} was not taken back: {refusal:?}", category.name);
-    }
-    return unchecked(format!("the account service did not write the category's owner: {why}"));
-  }
-  if let Err(why) = app.store.mark_related(&object) {
-    eprintln!("bmo-research: the store: {why}");
+  let take_back = || app.store.remove_category(&category.name);
+  let named = format!("category {}", category.name);
+  if let Err(answer) = owned(&app, owner, &object, "category", &named, take_back).await {
+    return *answer;
   }
   crate::dive::first_recipient(&app, &category.name, owner).await;
   (StatusCode::CREATED, Json(category)).into_response()
+}
+
+// The owner written over a row just added and the row marked as related; a row its owner cannot reach is taken
+// back.
+async fn owned(
+  app: &App,
+  owner: Owner,
+  object: &Object,
+  kind: &str,
+  named: &str,
+  take_back: impl FnOnce() -> Result<(), Refusal>,
+) -> Result<(), Box<Response>> {
+  if let Err(why) = relations::give(app, owner, object).await {
+    if let Err(refusal) = take_back() {
+      eprintln!("bmo-research: {named} was not taken back: {refusal:?}");
+    }
+    return Err(Box::new(unchecked(format!(
+      "the account service did not write the {kind}'s owner: {why}"
+    ))));
+  }
+  if let Err(why) = app.store.mark_related(object) {
+    eprintln!("bmo-research: the store: {why}");
+  }
+  Ok(())
+}
+
+// The owner's relation on a row about to be removed taken away, where the row names an owner.
+async fn disowned(
+  app: &App,
+  owner: Result<Option<Owner>, Refusal>,
+  object: &Object,
+  kind: &str,
+) -> Result<(), Box<Response>> {
+  let Some(owner) = owner.map_err(|refusal| Box::new(refused(refusal)))? else {
+    return Ok(());
+  };
+  relations::take_back(app, owner, object).await.map_err(|why| {
+    Box::new(unchecked(format!("the account service did not remove the {kind}'s owner: {why}")))
+  })
 }
 
 // Why a calendar a topic names does not stand, or none where it does.
@@ -508,14 +542,9 @@ async fn delete_category(State(app): Shared, headers: HeaderMap, Path(name): Pat
   if let Err(refusal) = app.store.removable_category(&name) {
     return refused(refusal);
   }
-  match app.store.category_owner(&name) {
-    Ok(Some(owner)) => {
-      if let Err(why) = relations::take_back(&app, owner, &Object::Category(name.clone())).await {
-        return unchecked(format!("the account service did not remove the category's owner: {why}"));
-      }
-    }
-    Ok(None) => {}
-    Err(refusal) => return refused(refusal),
+  let owner = app.store.category_owner(&name);
+  if let Err(answer) = disowned(&app, owner, &Object::Category(name.clone()), "category").await {
+    return *answer;
   }
   match app.store.remove_category(&name) {
     Ok(()) => StatusCode::NO_CONTENT.into_response(),
@@ -967,15 +996,10 @@ async fn create_stack_row(State(app): Shared, headers: HeaderMap, bytes: Bytes) 
     Err(refusal) => return refused(refusal),
   };
   let object = Object::Stack(added.id);
-  if let Err(why) = relations::give(&app, owner, &object).await {
-    // A row its owner cannot reach is not kept.
-    if let Err(refusal) = app.store.remove_stack_row(added.id) {
-      eprintln!("bmo-research: stack row {} was not taken back: {refusal:?}", added.id);
-    }
-    return unchecked(format!("the account service did not write the stack row's owner: {why}"));
-  }
-  if let Err(why) = app.store.mark_related(&object) {
-    eprintln!("bmo-research: the store: {why}");
+  let take_back = || app.store.remove_stack_row(added.id);
+  let named = format!("stack row {}", added.id);
+  if let Err(answer) = owned(&app, owner, &object, "stack row", &named, take_back).await {
+    return *answer;
   }
   (StatusCode::CREATED, Json(added)).into_response()
 }
@@ -992,14 +1016,9 @@ async fn delete_stack_row(State(app): Shared, headers: HeaderMap, Path(id): Path
   if let Err(answer) = reach(&app, caller, EDITOR, Object::Stack(id), &format!("stack row {id}")).await {
     return *answer;
   }
-  match app.store.stack_owner(id) {
-    Ok(Some(owner)) => {
-      if let Err(why) = relations::take_back(&app, owner, &Object::Stack(id)).await {
-        return unchecked(format!("the account service did not remove the stack row's owner: {why}"));
-      }
-    }
-    Ok(None) => {}
-    Err(refusal) => return refused(refusal),
+  let owner = app.store.stack_owner(id);
+  if let Err(answer) = disowned(&app, owner, &Object::Stack(id), "stack row").await {
+    return *answer;
   }
   match app.store.remove_stack_row(id) {
     Ok(()) => StatusCode::NO_CONTENT.into_response(),

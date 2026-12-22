@@ -558,15 +558,7 @@ impl Store {
   /// way.
   pub fn removable_category(&self, name: &str) -> Result<(), Refusal> {
     self.category(name)?;
-    let named: i64 = self.lock().query_row(
-      "select (select count(*) from sources where category = ?1)
-            + (select count(*) from queue where category = ?1 and state in ('waiting', 'running', 'stuck'))",
-      params![name],
-      |r| r.get(0),
-    )?;
-    if named > 0 {
-      return Err(Refusal::Conflict(format!("category {name} still has sources or items under way")));
-    }
+    unused(&self.lock(), name)?;
     Ok(())
   }
 
@@ -574,15 +566,7 @@ impl Store {
     self.category(name)?;
     let mut conn = self.lock();
     let tx = conn.transaction()?;
-    let named: i64 = tx.query_row(
-      "select (select count(*) from sources where category = ?1)
-            + (select count(*) from queue where category = ?1 and state in ('waiting', 'running', 'stuck'))",
-      params![name],
-      |r| r.get(0),
-    )?;
-    if named > 0 {
-      return Err(Refusal::Conflict(format!("category {name} still has sources or items under way")));
-    }
+    unused(&tx, name)?;
     tx.execute("delete from recipients where category = ?1", params![name])?;
     tx.execute("delete from categories where name = ?1", params![name])?;
     tx.commit()?;
@@ -2363,15 +2347,10 @@ impl Store {
   pub fn keep_research_turn(&self, id: i64, name: &str, written: Option<&str>) -> Result<(), String> {
     let mut conn = self.lock();
     let tx = conn.transaction().map_err(|e| e.to_string())?;
-    let turns: String = tx
-      .query_row("select turns from research_runs where id = ?1", params![id], |r| r.get(0))
-      .map_err(|e| e.to_string())?;
-    let mut turns: Vec<String> = serde_json::from_str(&turns)
-      .map_err(|e| format!("research_runs.turns of run {id} holds no list of names: {e}"))?;
-    turns.push(name.to_string());
+    let turns = appended(&tx, id, "turns", "names", name)?;
     tx.execute(
       "update research_runs set turns = ?2, written = coalesce(?3, written) where id = ?1",
-      params![id, serde_json::to_string(&turns).unwrap_or_default(), written],
+      params![id, turns, written],
     )
     .map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())
@@ -2404,17 +2383,9 @@ impl Store {
   pub fn keep_round_answered(&self, id: i64, round: &str) -> Result<(), String> {
     let mut conn = self.lock();
     let tx = conn.transaction().map_err(|e| e.to_string())?;
-    let answered: String = tx
-      .query_row("select answered from research_runs where id = ?1", params![id], |r| r.get(0))
+    let answered = appended(&tx, id, "answered", "rounds", round)?;
+    tx.execute("update research_runs set answered = ?2 where id = ?1", params![id, answered])
       .map_err(|e| e.to_string())?;
-    let mut answered: Vec<String> = serde_json::from_str(&answered)
-      .map_err(|e| format!("research_runs.answered of run {id} holds no list of rounds: {e}"))?;
-    answered.push(round.to_string());
-    tx.execute(
-      "update research_runs set answered = ?2 where id = ?1",
-      params![id, serde_json::to_string(&answered).unwrap_or_default()],
-    )
-    .map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())
   }
 
@@ -2935,6 +2906,37 @@ fn read_preset(r: &rusqlite::Row<'_>) -> rusqlite::Result<Preset> {
     map: stored_json(2, "presets.map", &map)?,
     updated_at: r.get(3)?,
   })
+}
+
+// Refuses a category that sources or items under way still name.
+fn unused(conn: &Connection, name: &str) -> Result<(), Refusal> {
+  let named: i64 = conn.query_row(
+    "select (select count(*) from sources where category = ?1)
+          + (select count(*) from queue where category = ?1 and state in ('waiting', 'running', 'stuck'))",
+    params![name],
+    |r| r.get(0),
+  )?;
+  if named > 0 {
+    return Err(Refusal::Conflict(format!("category {name} still has sources or items under way")));
+  }
+  Ok(())
+}
+
+// The list of `what` a run's `column` holds with `entry` added, as the column keeps it.
+fn appended(
+  unit: &Transaction<'_>,
+  id: i64,
+  column: &'static str,
+  what: &str,
+  entry: &str,
+) -> Result<String, String> {
+  let held: String = unit
+    .query_row(&format!("select {column} from research_runs where id = ?1"), params![id], |r| r.get(0))
+    .map_err(|e| e.to_string())?;
+  let mut held: Vec<String> = serde_json::from_str(&held)
+    .map_err(|e| format!("research_runs.{column} of run {id} holds no list of {what}: {e}"))?;
+  held.push(entry.to_string());
+  Ok(serde_json::to_string(&held).unwrap_or_default())
 }
 
 /// Every preset of `prompts/presets.toml` written once, in the step that seeds the presets, each only where
