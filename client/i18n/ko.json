@@ -1,0 +1,8 @@
+{
+  "research-presets": {
+    "title": "리서치 프리셋",
+    "label": { "default": "기본 프리셋", "shared_default": "공용 기본값", "shared": "공용" },
+    "status": { "reading": "불러오는 중…" },
+    "message": { "saved": "저장했습니다", "save_failed": "저장하지 못했습니다", "failed": "불러오지 못했습니다" }
+  }
+}

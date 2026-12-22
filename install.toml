@@ -11,6 +11,11 @@ build = true
 program = "cargo"
 what = "Builds the daemon and its tool; the Rust toolchain from https://rustup.rs."
 
+[[needs]]
+build = true
+program = "bun"
+what = "Builds the console bundle at every release; the Bun runtime from https://bun.sh."
+
 [[port]]
 name = "research.server"
 number = 3238

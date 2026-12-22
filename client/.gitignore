@@ -1,0 +1,8 @@
+# What the bundle's install, typecheck and build write, beside what the repository's root ignores.
+/node_modules
+/.nuxt
+/.output
+/.data
+/dist
+/*.tsbuildinfo
+/console/*.tsbuildinfo

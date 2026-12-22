@@ -1,0 +1,8 @@
+{
+  "research-presets": {
+    "title": "Research presets",
+    "label": { "default": "Default preset", "shared_default": "Shared default", "shared": "Shared" },
+    "status": { "reading": "Loading…" },
+    "message": { "saved": "Saved", "save_failed": "Could not be saved", "failed": "Could not be read" }
+  }
+}

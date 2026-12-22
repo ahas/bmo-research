@@ -5,8 +5,12 @@ name = "bmo-research"
 
 [test]
 # The workspace's crates and the repository's own tests under tests/, which walk the scan, the deep dive and
-# the routes against stand-in servers.
-languages = ["cargo"]
+# the routes against stand-in servers, and the console bundle's type check under client/.
+languages = ["cargo", "bun"]
+
+[projects]
+# The console bundle is a project of its own, its manifest and lockfile outside any package workspace.
+paths = ["client"]
 
 [tools]
 # The research tool, checked by the command its tool.toml names.
@@ -16,8 +20,9 @@ dir = "tools"
 quick = ["layout", "dependencies", "korean", "cargo-profile", "shared-versions", "personal-data"]
 korean_ledger = "korean-ledger.json"
 # The base libraries: the road between units of one machine, the account service's chain, through which the
-# unit's relations are declared, and the client of its owner records.
-base_libraries = ["bmo-app-attach", "bmo-app-transport", "bmo-chain"]
+# unit's relations are declared, the client of its owner records, the console face, and the layer the console
+# bundle builds on.
+base_libraries = ["bmo-app-attach", "bmo-app-transport", "bmo-chain", "bmo-console-face", "bmo-ui"]
 
 # The repository whose root holds the shared versions the manifests and the lock hold to.
 [check.shared_versions]
@@ -43,6 +48,22 @@ units = ["deploy/*.service"]
 health = "~/.local/share/bmo-research/deploy/bin/bmo-research health"
 health_wait_seconds = 120
 stay_up_seconds = 5
+
+# The screen the service brings to a console, whose face the deployment probes once the service is up.
+[deploy.console]
+reach = "bin/bmo-research console-reach"
+
+# The console bundle the daemon serves from the release: its locked packages laid and its folder built inside
+# the release, where the settings' console folder reads it.
+[[deploy.step]]
+id = "console-bundle"
+phase = "before-flip"
+command = '''
+set -eu
+cd client
+bun install --frozen-lockfile
+bun run bundle
+'''
 
 # The key the daemon calls under, made once and left as it stands. The step is its own script, as the testbed's
 # `identity` verb writes the same key, so a deployment never waits on the testbed's own release to have the verb.
@@ -142,8 +163,8 @@ brain="$HOME/.local/share/bmo-brain/deploy/bin/bmo-brain"
 '''
 
 # The release a person's machine runs, packed as an artifact (bmo-testbed's docs/artifacts.md): the binaries, the
-# tool's folder and the skills placed under prompts/skills/, which the daemon reads beside its bin/ and the tool's
+# tool's folder, the console bundle's build and the skills placed under prompts/skills/, which the daemon reads beside its bin/ and the tool's
 # placing copies; every other prompt is built into the binary. The tool's sources stay behind.
 [artifact]
-keep = ["prompts/skills"]
+keep = ["prompts/skills", "client/dist"]
 drop = ["tools/*/src", "tools/*/Cargo.toml"]
