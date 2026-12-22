@@ -21,6 +21,7 @@ chat agent's to file on the owner's word.
 | Folder | Holds |
 |---|---|
 | `crates/` | The Rust workspace: `client` (the boundary's types and the HTTP client) and `server` (the daemon, its routes, its store, the scan and the deep dive, and the `bmo-research` binary) |
+| `client/` | The console bundle the daemon serves: the panel an owner's research presets are set in |
 | `tools/` | `research`, the tool the tool host places under the namespace `research`: its manifest, its schemas and its executable's crate |
 | `prompts/` | The Korean question templates, one per shape, the notices' words and the words a filed document is read by |
 | `docs/` | The design, the API and its OpenAPI document, the settings, the store and the sources |

@@ -28,7 +28,7 @@ state how all of it works.
 - **A document is optional.** Where one is written, it states concise structural facts and goals only, as
   "feature A works through B"; an existing one that says far more may be cut down to that.
 - **English only** in code, comments, strings, tests and documents, and in commit messages. Korean stands
-  under `prompts/` alone: the section names a Korean question's document is written under, the words of a report line
+  in the console bundle's `client/i18n/ko.json` and under `prompts/`: the section names a Korean question's document is written under, the words of a report line
   and the words a filed document is read by. `tests/literals.rs` fails on Hangul anywhere else.
 - **No personal data:** no name of the owner or of a host, no mail address, home path, token or private
   network address. A value that differs by installation is a setting; a path is written from `$HOME` or
@@ -47,6 +47,7 @@ state how all of it works.
 - `crates/client`: the types of the boundary and the HTTP client, `bmo-research-client`.
 - `crates/server`: the daemon and the `bmo-research` binary (`serve`, `health`, `openapi`, `migrate` and the
   `research` nouns).
+- `client`: the console bundle the daemon serves, the panel an owner's research presets are set in.
 - `tools/research`: the tool the tool host places, one executable answering every entry of the namespace.
 - `prompts/`: the search instructions, the rule against destroying the system, the question
   templates and the words. The rulebooks are skills of the skills repository, placed under
