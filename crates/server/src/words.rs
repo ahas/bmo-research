@@ -63,14 +63,6 @@ pub fn seed_presets() -> &'static [SeedPreset] {
   &SEEDS
 }
 
-/// One of the seeded presets, by name.
-pub fn seed_preset(name: &str) -> &'static SeedPreset {
-  seed_presets()
-    .iter()
-    .find(|seed| seed.name == name)
-    .unwrap_or_else(|| panic!("prompts/presets.toml holds no {name} preset"))
-}
-
 /// The words of the notices.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]

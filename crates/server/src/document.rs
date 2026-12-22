@@ -878,7 +878,7 @@ pub fn page_filing(
   figures: &[Figure],
 ) -> Value {
   let body = page_body(drawn, title, &ask.opening);
-  let html = page::compose_with(
+  let html = page::compose(
     &[Side {
       code: "en",
       title,

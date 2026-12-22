@@ -900,15 +900,10 @@ impl Store {
       .map_err(|e| e.to_string())
   }
 
-  /// Every unqueued seen row of a category queued, oldest found first, the queue holding no cap; answers the
-  /// items made.
-  pub fn fill(&self, category: &Category) -> Result<Vec<i64>, String> {
-    self.fill_with(category, None).map(|(made, _)| made)
-  }
-
-  /// The same, judged against the platform's age floor: an advisory whose fixed builds predate the oldest
-  /// recorded component is marked `stale` and never queued, and its name is answered so the pass can say it.
-  /// A floor that does not stand, or an advisory with no date, skips nothing.
+  /// Every unqueued seen row of a category queued, oldest found first, the queue holding no cap, judged against
+  /// the platform's age floor: an advisory whose fixed builds predate the oldest recorded component is marked
+  /// `stale` and never queued. Answers the items made and the names skipped. A floor that does not stand, or an
+  /// advisory with no date, skips nothing.
   pub fn fill_with(
     &self,
     category: &Category,

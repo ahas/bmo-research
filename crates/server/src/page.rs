@@ -610,12 +610,8 @@ fn cited<'a>(events: Vec<Event<'a>>, code: &str) -> Vec<Event<'a>> {
 
 /// The page: every side in the order given, the first shown first, the listen band under the title where a
 /// narration is attached, and the footnotes' style where a body cites an entry of its sources list.
-pub fn compose(sides: &[Side<'_>], sounds: &[Sound<'_>]) -> String {
-  compose_with(sides, sounds, &[])
-}
-
-/// The page as `compose` draws it, each picture `figures` names drawn where a body names it.
-pub fn compose_with(sides: &[Side<'_>], sounds: &[Sound<'_>], figures: &[Figure]) -> String {
+/// Each picture `figures` names is drawn where a body names it.
+pub fn compose(sides: &[Side<'_>], sounds: &[Sound<'_>], figures: &[Figure]) -> String {
   let words = words::page();
   let Some(first) = sides.first() else {
     return String::new();

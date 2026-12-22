@@ -1118,7 +1118,7 @@ fn drawing(
   let languages: Vec<&str> = sides.iter().map(|side| side.code).collect();
   let labels = page_labels(source, lead, &languages, &lead.pending);
   Ok(Drawing {
-    html: page::compose_with(&sides, &sounds, figures),
+    html: page::compose(&sides, &sounds, figures),
     title: sides[0].title.to_owned(),
     labels,
   })

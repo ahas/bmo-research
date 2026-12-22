@@ -132,15 +132,6 @@ impl SourceKind {
     matches!(self, SourceKind::HuggingfaceSearch | SourceKind::Arxiv | SourceKind::GithubReleases)
   }
 
-  pub fn item_kind(self) -> ItemKind {
-    match self {
-      SourceKind::HuggingfaceTrending | SourceKind::HuggingfaceSearch => ItemKind::Model,
-      SourceKind::Arxiv => ItemKind::Paper,
-      SourceKind::GithubReleases => ItemKind::Release,
-      SourceKind::Rss | SourceKind::Page => ItemKind::Entry,
-    }
-  }
-
   /// The request a reading of the source makes with the daemon's own client; none for a `page`, whose
   /// listing is read through explorer.
   pub fn request(self, http: &reqwest::Client, source: &Source) -> Option<reqwest::RequestBuilder> {

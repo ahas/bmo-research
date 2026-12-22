@@ -66,9 +66,9 @@ fn the_queue_has_no_cap_and_takes_every_unqueued_row_oldest_first() {
       .keep_seen(&candidate(&format!("model-{n:02}"), ItemKind::Model), "it", None, false)
       .unwrap();
   }
-  let made = store.fill(&it).unwrap();
+  let made = store.fill_with(&it, None).unwrap().0;
   assert_eq!(made.len(), 40, "every unqueued row is queued, however many");
-  assert!(store.fill(&it).unwrap().is_empty(), "nothing is left unqueued");
+  assert!(store.fill_with(&it, None).unwrap().0.is_empty(), "nothing is left unqueued");
   assert_eq!(store.item(made[0]).unwrap().name, "model-00");
   assert_eq!(store.item(made[0]).unwrap().shape, Shape::Manual);
   let waiting = store.queue(Some("it"), &[ItemState::Waiting], None, 100).unwrap().items;
@@ -90,7 +90,7 @@ fn a_category_s_shape_sets_its_items_shape() {
     store
       .keep_seen(&candidate(&format!("{category}-thing"), kind), category, None, false)
       .unwrap();
-    let made = store.fill(&store.category(category).unwrap()).unwrap();
+    let made = store.fill_with(&store.category(category).unwrap(), None).unwrap().0;
     assert_eq!(store.item(made[0]).unwrap().shape, shape, "{category}");
   }
 }
@@ -130,7 +130,7 @@ fn without_a_floor_every_advisory_is_queued() {
   let mut old = candidate("old", ItemKind::Entry);
   old.published_at = Some(1);
   store.keep_seen(&old, "security", None, false).unwrap();
-  let made = store.fill(&store.category("security").unwrap()).unwrap();
+  let made = store.fill_with(&store.category("security").unwrap(), None).unwrap().0;
   assert_eq!(made.len(), 1, "an empty or unknown inventory skips nothing");
 }
 
@@ -169,7 +169,7 @@ fn a_candidate_is_kept_once_and_an_archived_one_is_never_queued() {
   );
   let held = candidate("held-already", ItemKind::Model);
   store.keep_seen(&held, "it", None, true).unwrap();
-  let made = store.fill(&store.category("it").unwrap()).unwrap();
+  let made = store.fill_with(&store.category("it").unwrap(), None).unwrap().0;
   assert_eq!(made.len(), 1);
   assert_eq!(store.item(made[0]).unwrap().name, "seen-once");
 }
@@ -183,7 +183,7 @@ fn an_ask_stands_first_and_a_front_move_goes_above_it() {
       .unwrap();
     std::thread::sleep(std::time::Duration::from_millis(2));
   }
-  let found = store.fill(&store.category("it").unwrap()).unwrap();
+  let found = store.fill_with(&store.category("it").unwrap(), None).unwrap().0;
   let asked = store
     .ask("it", "example.org/asked", "asked", "https://example.org/asked", Shape::Manual)
     .unwrap();
@@ -211,7 +211,7 @@ fn an_ask_of_a_key_still_waiting_is_a_conflict_and_stands_beside_the_scan_s_item
       .unwrap();
   }
   assert_eq!(
-    store.fill(&store.category("security").unwrap()).unwrap().len(),
+    store.fill_with(&store.category("security").unwrap(), None).unwrap().0.len(),
     3,
     "the ask stands beside the scan's items"
   );
@@ -366,7 +366,7 @@ fn an_item_keeps_where_it_came_from_a_source_an_ask_or_the_document_it_follows()
   store
     .keep_seen(&candidate("found", ItemKind::Model), "it", Some(source.id), false)
     .unwrap();
-  let found = store.item(store.fill(&store.category("it").unwrap()).unwrap()[0]).unwrap();
+  let found = store.item(store.fill_with(&store.category("it").unwrap(), None).unwrap().0[0]).unwrap();
   assert_eq!(found.origin.kind, OriginKind::Source);
   assert_eq!(
     found.origin.source.as_deref(),

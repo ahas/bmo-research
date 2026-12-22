@@ -15,7 +15,6 @@ fn recorded(component: &str, version: Option<&str>, at: i64) -> Recorded {
     version: version.map(str::to_string),
     place: None,
     repository: None,
-    worker: None,
     at: Some(at),
   }
 }
@@ -73,7 +72,6 @@ fn the_block_names_every_row_and_writes_an_unrecorded_version_unknown() {
       version: Some("1.4.1".into()),
       place: None,
       repository: Some("services/alpha".into()),
-      worker: Some("worker-a".into()),
       at: Some(1_000),
     },
     Recorded {
@@ -81,7 +79,6 @@ fn the_block_names_every_row_and_writes_an_unrecorded_version_unknown() {
       version: None,
       place: Some("node-a".into()),
       repository: None,
-      worker: None,
       at: Some(2_000),
     },
   ];

@@ -19,6 +19,7 @@ use research_server::App;
 use research_server::config::{Paces, Settings};
 use research_server::store::Store;
 use research_server::structure::skeleton;
+use research_server::words::{self, SeedPreset};
 use serde_json::{Value, json};
 
 /// One request a stand-in was asked: the unit, the method, the path with its query, the body and, for the
@@ -2403,4 +2404,12 @@ pub async fn closed(ground: &Ground, run: i64) -> ResearchRunView {
     tokio::time::sleep(std::time::Duration::from_millis(10)).await;
   }
   panic!("research run {run} did not close");
+}
+
+/// One of the seeded presets, by name.
+pub fn seed_preset(name: &str) -> &'static SeedPreset {
+  words::seed_presets()
+    .iter()
+    .find(|seed| seed.name == name)
+    .unwrap_or_else(|| panic!("prompts/presets.toml holds no {name} preset"))
 }

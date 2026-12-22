@@ -8,7 +8,7 @@
 
 use crate::support;
 use crate::support::running;
-use crate::support::{closed, served, until};
+use crate::support::{closed, seed_preset, served, until};
 
 use std::time::Duration;
 
@@ -1941,8 +1941,7 @@ fn held_nodes(ground: &support::Ground, run: i64) -> (Option<String>, Vec<String
 #[tokio::test]
 async fn a_run_carries_the_map_of_its_ask_and_the_one_round_list_of_its_key() {
   let (ground, _base, client) = served().await;
-  let seeded: Vec<String> =
-    words::seed_preset("default").map.nodes.iter().map(|node| node.key.clone()).collect();
+  let seeded: Vec<String> = seed_preset("default").map.nodes.iter().map(|node| node.key.clone()).collect();
   let usual: Vec<String> = seeded.iter().filter(|key| *key != "measurement").cloned().collect();
   let (usual, all): (&[String], &[String]) = (&usual, &seeded);
   let none: &[&str] = &[];
@@ -2052,15 +2051,14 @@ async fn a_room_s_run_naming_no_preset_picks_one_in_its_choice_turn() {
     let run = closed(&ground, asked.run_id).await;
     assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
     let (held, keys) = held_nodes(&ground, asked.run_id);
-    let expected: Vec<String> =
-      words::seed_preset(chosen).map.nodes.iter().map(|node| node.key.clone()).collect();
+    let expected: Vec<String> = seed_preset(chosen).map.nodes.iter().map(|node| node.key.clone()).collect();
     assert_eq!(held.as_deref(), Some(chosen));
     assert_eq!(keys, expected);
     let choice = ground.turns_named("research-1-preset");
     assert_eq!(choice.len(), 1);
     let choice_prompt = choice[0]["prompt"].as_str().unwrap();
     for name in ["default", "simple", "survey", "troubleshoot"] {
-      let preset = words::seed_preset(name);
+      let preset = seed_preset(name);
       assert!(choice_prompt.contains(&format!("- {name} :: {}", preset.purpose)), "{choice_prompt}");
     }
     let task = ground.turns_named("research-1");
@@ -2076,7 +2074,7 @@ async fn a_room_s_run_naming_no_preset_picks_one_in_its_choice_turn() {
 #[tokio::test]
 async fn a_run_is_mapped_by_its_owner_s_preset_named_by_the_ask_or_chosen_as_its_default() {
   let (ground, _base, client) = served().await;
-  let map = words::seed_preset("simple").map.clone();
+  let map = seed_preset("simple").map.clone();
   let own = PresetPut {
     purpose: "An owner's.".into(),
     map,
@@ -2131,7 +2129,7 @@ async fn a_choice_turn_naming_no_preset_takes_the_default_one() {
     let run = closed(&ground, asked.run_id).await;
     assert_eq!(run.outcome.as_deref(), Some("answered"), "{answer:?}: {:?}", run.error);
     let (held, keys) = held_nodes(&ground, asked.run_id);
-    let expected: Vec<String> = words::seed_preset("default")
+    let expected: Vec<String> = seed_preset("default")
       .map
       .nodes
       .iter()
@@ -2256,7 +2254,7 @@ fn a_run_s_language_gives_a_room_s_document_its_narration_and_language() {
 
 #[test]
 fn a_mapped_request_names_each_node_and_link_in_the_language_of_the_question() {
-  let map = &words::seed_preset("default").map;
+  let map = &seed_preset("default").map;
   let kept = research_server::config::ResearchDefaults::default().keys["search"];
   let (claims, figures) = (&map.nodes[0], &map.nodes[1]);
   let korean = format!("{} Thing-7B?", claims.ko);
@@ -2395,7 +2393,7 @@ async fn a_deep_run_digs_into_each_node_and_is_asked_to_fill_the_ones_left_out()
       .unwrap()
       .to_owned()
   };
-  let claims = &words::seed_preset("default").map.nodes[0];
+  let claims = &seed_preset("default").map.nodes[0];
   assert!(asked_of(1).contains(&format!("maker-claims ({:?}). It holds: {}", claims.en, claims.holds)));
   assert!(
     asked_of(7).contains("\"Price\". It holds: what its section says so far."),
@@ -2463,7 +2461,7 @@ async fn a_node_still_missing_is_sent_back_and_holds_nothing_back_once_the_sends
   );
 
   let words = words::search_document("en");
-  let map = &words::seed_preset("default").map;
+  let map = &seed_preset("default").map;
   let purpose = &map.nodes[6];
   let body = ground.run_documents()[0]["body"].as_str().unwrap().to_owned();
   let marked = format!("{} ({})", purpose.en, words.not_established);
@@ -2492,7 +2490,7 @@ async fn a_korean_document_keeps_a_node_nothing_was_established_on_in_its_langua
     world.raw.insert(1, short.clone());
     world.rewrite = Some(short);
   }
-  let map = &words::seed_preset("default").map;
+  let map = &seed_preset("default").map;
   let asked = client
     .ask_research(&ResearchRunAsk {
       key: "search".into(),
@@ -2538,7 +2536,7 @@ async fn study_material_is_neither_dug_into_nor_held_to_nodes() {
 async fn a_continuing_run_digs_the_nodes_the_runs_before_it_left_and_the_added_ones_first() {
   let (ground, _base, _client) = served().await;
   let store = &ground.app.store;
-  let mut map = words::seed_preset("default").map.clone();
+  let mut map = seed_preset("default").map.clone();
   map.nodes.retain(|node| !node.optional);
   let written = mapped_result(&USUAL, &["Price"]);
   let earlier = |answered: &[&str], written: &str| {

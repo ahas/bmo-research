@@ -3,9 +3,7 @@
 //! referring to each narration attached by its name, and the line under its title saying where the research
 //! came from.
 
-use research_server::page::{
-  Figure, Side, Sound, attachment_address, compose, compose_with, opening, origin_line,
-};
+use research_server::page::{Figure, Side, Sound, attachment_address, compose, opening, origin_line};
 
 const MERMAID: &str = "https://cdn.jsdelivr.net/npm/mermaid@12.0.0/dist/mermaid.min.js";
 
@@ -18,6 +16,7 @@ fn page(body: &str) -> String {
       origin: None,
       body,
     }],
+    &[],
     &[],
   )
 }
@@ -71,7 +70,7 @@ fn the_listen_band_stands_under_the_title_with_a_reference_to_each_narration_att
       name: "narration-en.ogg",
     },
   ];
-  let html = compose(&sides, &sounds);
+  let html = compose(&sides, &sounds, &[]);
   let band = html.find("<section class=\"listen\">").expect("the band stands");
   assert!(
     html.find("</header>").unwrap() < band && band < html.find("<article").unwrap(),
@@ -140,7 +139,7 @@ fn the_page_chooses_its_side_before_the_body_and_starts_the_switch_and_narration
       name: "narration-en.ogg",
     },
   ];
-  let html = compose(&sides, &sounds);
+  let html = compose(&sides, &sounds, &[]);
   assert!(
     html.contains("<html lang=\"ko\" data-shown=\"ko\" data-languages=\"ko,en\" data-fallback=\"ko\">"),
     "{html}"
@@ -169,7 +168,7 @@ fn a_picture_the_page_kept_stands_where_the_body_names_it_with_its_caption() {
     address: "data:image/png;base64,iVBORw0KGgo=".into(),
     name: "picture-01.png".into(),
   }];
-  let html = compose_with(&sides, &[], &figures);
+  let html = compose(&sides, &[], &figures);
   assert!(html.contains("<span class=\"picture\">"), "{html}");
   assert!(
     html.contains("<img src=\"data:image/png;base64,iVBORw0KGgo=\" alt=\"the settings screen — Source: the maker&#39;s page\" data-attachment=\"picture-01.png\">"),
@@ -281,6 +280,7 @@ fn the_line_saying_where_the_research_came_from_stands_under_the_title_its_marks
       body: "The body.",
     }],
     &[],
+    &[],
   );
   let at = html.find("<div class=\"origin\">").expect("the line stands");
   assert!(html.find("A thing.").unwrap() < at && at < html.find("</header>").unwrap(), "{html}");
@@ -350,7 +350,7 @@ fn each_side_names_its_footnotes_by_its_language() {
       body: CITED,
     },
   ];
-  let html = compose(&sides, &[]);
+  let html = compose(&sides, &[], &[]);
   for id in ["ko-cite-1", "ko-source-1", "en-cite-1", "en-source-1"] {
     assert_eq!(html.matches(&format!("id=\"{id}\"")).count(), 1, "{id}: {html}");
   }
@@ -521,7 +521,7 @@ fn a_figure_block_is_its_kept_picture_with_a_point_and_a_label_at_each_mark() {
     address: "data:image/png;base64,iVBORw0KGgo=".into(),
     name: "picture-01.png".into(),
   }];
-  let html = compose_with(&sides, &[], &figures);
+  let html = compose(&sides, &[], &figures);
 
   assert!(
     html.contains(

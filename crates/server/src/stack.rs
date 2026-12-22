@@ -25,7 +25,6 @@ pub struct Recorded {
   pub version: Option<String>,
   pub place: Option<String>,
   pub repository: Option<String>,
-  pub worker: Option<String>,
   /// When the build or version was recorded, epoch milliseconds.
   pub at: Option<i64>,
 }
@@ -67,7 +66,6 @@ pub fn recorded(stack: Vec<bmo_research_client::StackRow>, deployed: Vec<Recorde
       version: row.version,
       place: row.place,
       repository: row.repository,
-      worker: row.worker,
       at: Some(row.added_at),
     })
     .collect();
@@ -232,7 +230,6 @@ fn read_deploy(root: &Path, record: &Path) -> Result<Recorded, String> {
     version: Some(version),
     place: None,
     repository: Some(component),
-    worker: None,
     at: Some(at),
   })
 }
