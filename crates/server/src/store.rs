@@ -32,7 +32,8 @@ const BASELINE: i64 = 20;
 /// holds; the seventh keeps the node presets, the one a category names, and the one a research run was
 /// asked with beside its nodes as they stood then; the eighth keeps the language a room's research was
 /// asked in; the ninth seeds the presets from `prompts/presets.toml`, and the tenth seeds those the file gained
-/// since (`docs/store.md`).
+/// since; the eleventh keeps the presets of the owners a label names, each one's default preset and the rooms
+/// paired with it (`docs/store.md`).
 const STEPS: &[&str] = &[
   "
   alter table queue add column owner_account integer;
@@ -80,6 +81,12 @@ const STEPS: &[&str] = &[
   "",
   // `seed_presets` runs again, adding the presets the file gained since.
   "",
+  "
+  create table owned_presets (owner text not null, name text not null, purpose text not null,
+    map text not null, updated_at integer not null, primary key (owner, name));
+  create table owned_preset_defaults (owner text primary key, name text not null, owned integer not null);
+  create table owned_preset_rooms (room_id integer primary key, owner text not null);
+  ",
 ];
 
 /// The versions whose steps seed the presets, each only where the store holds none of that name.
@@ -2673,15 +2680,7 @@ impl Store {
   }
 
   pub fn preset(&self, name: &str) -> Result<Preset, Refusal> {
-    self
-      .lock()
-      .query_row(
-        "select name, purpose, map, updated_at from presets where name = ?1",
-        params![name],
-        read_preset,
-      )
-      .optional()?
-      .ok_or_else(|| Refusal::NotFound(format!("no preset {name}")))
+    shared_preset(&self.lock(), name)?.ok_or_else(|| no_preset(name))
   }
 
   /// The preset under `name` made, or replaced whole.
@@ -2696,7 +2695,8 @@ impl Store {
     self.preset(name)
   }
 
-  /// A preset taken away; refused for the default one and for one a category names.
+  /// A preset taken away; refused for the default one and for one a category names. An owner's default
+  /// naming it goes with it.
   pub fn remove_preset(&self, name: &str) -> Result<(), Refusal> {
     if name == DEFAULT_PRESET {
       return Err(Refusal::Conflict(format!("the {DEFAULT_PRESET} preset is never removed")));
@@ -2710,10 +2710,128 @@ impl Store {
     if let Some(category) = named {
       return Err(Refusal::Conflict(format!("category {category} names the preset {name}")));
     }
-    if conn.execute("delete from presets where name = ?1", params![name])? == 0 {
-      return Err(Refusal::NotFound(format!("no preset {name}")));
+    let unit = conn.unchecked_transaction()?;
+    if unit.execute("delete from presets where name = ?1", params![name])? == 0 {
+      return Err(no_preset(name));
     }
+    unit.execute("delete from owned_preset_defaults where name = ?1 and owned = 0", params![name])?;
+    unit.commit()?;
     Ok(())
+  }
+
+  /// The presets of `owner`'s own, by name.
+  pub fn owned_presets(&self, owner: &str) -> Result<Vec<Preset>, String> {
+    let conn = self.lock();
+    let mut stmt = conn
+      .prepare("select name, purpose, map, updated_at from owned_presets where owner = ?1 order by name")
+      .map_err(|e| e.to_string())?;
+    stmt
+      .query_map(params![owner], read_preset)
+      .map_err(|e| e.to_string())?
+      .collect::<Result<Vec<_>, _>>()
+      .map_err(|e| e.to_string())
+  }
+
+  /// The preset `name` stands for to `owner`, with whether it is a shared one: the owner's own first, then the
+  /// shared one.
+  pub fn preset_for(&self, owner: Option<&str>, name: &str) -> Result<(Preset, bool), Refusal> {
+    let conn = self.lock();
+    if let Some(owner) = owner
+      && let Some(own) = owned_preset(&conn, owner, name)?
+    {
+      return Ok((own, false));
+    }
+    shared_preset(&conn, name)?.map(|preset| (preset, true)).ok_or_else(|| no_preset(name))
+  }
+
+  /// `owner`'s preset under `name` made, or replaced whole; none is made under a shared preset's name.
+  pub fn put_owned_preset(&self, owner: &str, name: &str, preset: &PresetPut) -> Result<Preset, Refusal> {
+    let map = serde_json::to_string(&preset.map).map_err(|e| Refusal::Failed(e.to_string()))?;
+    let conn = self.lock();
+    if owned_preset(&conn, owner, name)?.is_none() && shared_preset(&conn, name)?.is_some() {
+      return Err(Refusal::Conflict(format!("a shared preset is named {name}")));
+    }
+    conn.execute(
+      "insert into owned_presets (owner, name, purpose, map, updated_at) values (?1, ?2, ?3, ?4, ?5)
+       on conflict (owner, name) do update set purpose = excluded.purpose, map = excluded.map,
+         updated_at = excluded.updated_at",
+      params![owner, name, preset.purpose, map, now_ms()],
+    )?;
+    owned_preset(&conn, owner, name)?.ok_or_else(|| no_preset(name))
+  }
+
+  /// A preset of `owner`'s own taken away; refused for the one the owner's default names.
+  pub fn remove_owned_preset(&self, owner: &str, name: &str) -> Result<(), Refusal> {
+    let conn = self.lock();
+    if owned_preset(&conn, owner, name)?.is_none() {
+      return Err(no_preset(name));
+    }
+    if default_of(&conn, owner)?.is_some_and(|(held, shared)| !shared && held == name) {
+      return Err(Refusal::Conflict(format!("the preset {name} is the default one here")));
+    }
+    conn.execute("delete from owned_presets where owner = ?1 and name = ?2", params![owner, name])?;
+    Ok(())
+  }
+
+  /// The preset `owner` chose as its default, with whether it is a shared one.
+  pub fn owned_default(&self, owner: &str) -> Result<Option<(String, bool)>, String> {
+    default_of(&self.lock(), owner).map_err(|e| e.to_string())
+  }
+
+  /// `owner`'s default, its rooms or both changed at once; a default naming no preset changes nothing. The
+  /// rooms are the whole of the owner's, a room of another owner moving to this one.
+  pub fn change_owned(
+    &self,
+    owner: &str,
+    default: Option<Option<&str>>,
+    rooms: Option<&[i64]>,
+  ) -> Result<(), Refusal> {
+    let conn = self.lock();
+    let unit = conn.unchecked_transaction()?;
+    if let Some(default) = default {
+      unit.execute("delete from owned_preset_defaults where owner = ?1", params![owner])?;
+      if let Some(name) = default {
+        let owned = owned_preset(&unit, owner, name)?.is_some();
+        if !owned && shared_preset(&unit, name)?.is_none() {
+          return Err(no_preset(name));
+        }
+        unit.execute(
+          "insert into owned_preset_defaults (owner, name, owned) values (?1, ?2, ?3)",
+          params![owner, name, owned],
+        )?;
+      }
+    }
+    if let Some(rooms) = rooms {
+      unit.execute("delete from owned_preset_rooms where owner = ?1", params![owner])?;
+      for room in rooms {
+        unit.execute(
+          "insert or replace into owned_preset_rooms (room_id, owner) values (?1, ?2)",
+          params![room, owner],
+        )?;
+      }
+    }
+    unit.commit()?;
+    Ok(())
+  }
+
+  /// Everything kept for `owner` taken away: its presets, its default and its rooms.
+  pub fn remove_owner(&self, owner: &str) -> Result<(), Refusal> {
+    let conn = self.lock();
+    let unit = conn.unchecked_transaction()?;
+    for table in ["owned_presets", "owned_preset_defaults", "owned_preset_rooms"] {
+      unit.execute(&format!("delete from {table} where owner = ?1"), params![owner])?;
+    }
+    unit.commit()?;
+    Ok(())
+  }
+
+  /// The owner the room `room` is paired with.
+  pub fn room_owner(&self, room: i64) -> Result<Option<String>, String> {
+    self
+      .lock()
+      .query_row("select owner from owned_preset_rooms where room_id = ?1", params![room], |r| r.get(0))
+      .optional()
+      .map_err(|e| e.to_string())
   }
 
   /// The research settings last set through the route, as kept; none where none were.
@@ -2780,6 +2898,38 @@ fn read_research_run(r: &rusqlite::Row<'_>) -> rusqlite::Result<ResearchRunRow> 
       .map(|nodes| stored_json(32, "research_runs.nodes", &nodes))
       .transpose()?,
   })
+}
+
+fn no_preset(name: &str) -> Refusal {
+  Refusal::NotFound(format!("no preset {name}"))
+}
+
+fn shared_preset(conn: &Connection, name: &str) -> rusqlite::Result<Option<Preset>> {
+  conn
+    .query_row(
+      "select name, purpose, map, updated_at from presets where name = ?1",
+      params![name],
+      read_preset,
+    )
+    .optional()
+}
+
+fn owned_preset(conn: &Connection, owner: &str, name: &str) -> rusqlite::Result<Option<Preset>> {
+  conn
+    .query_row(
+      "select name, purpose, map, updated_at from owned_presets where owner = ?1 and name = ?2",
+      params![owner, name],
+      read_preset,
+    )
+    .optional()
+}
+
+fn default_of(conn: &Connection, owner: &str) -> rusqlite::Result<Option<(String, bool)>> {
+  conn
+    .query_row("select name, owned from owned_preset_defaults where owner = ?1", params![owner], |r| {
+      Ok((r.get(0)?, !r.get::<_, bool>(1)?))
+    })
+    .optional()
 }
 
 fn read_preset(r: &rusqlite::Row<'_>) -> rusqlite::Result<Preset> {

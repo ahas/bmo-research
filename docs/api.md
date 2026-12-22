@@ -82,6 +82,9 @@ the one to read.
 - **Any other bearer is a unit's key,** judged by the account service's `POST /callers/check` before the route:
   `viewer` to read and `editor` otherwise, on `research/screen:*` for every route made for an owner, and on
   `research/branch:*` for `POST /branches`; `GET /health` asks `viewer` on `research/health:root`.
+- **An owner's presets** (`/owned-presets/{owner}`) are asked of the unit's own line on `research/owned:*`
+  alone, with no person; `POST /owned-presets/{owner}/research-runs` asks that line and, as any call made for
+  an owner, `research/screen:*`.
 - **A call made for an owner is asked twice and both must hold:** the unit's own line on `research/screen:*`,
   and, for an account named in `Owner-Key`, the same `for` that person, or, for a unit named in `Owner-Unit`,
   `act_for` on `research/unit:<id>`. A key naming no owner is refused. What the owner reaches of one thing is
@@ -504,6 +507,25 @@ the one to read.
 - **Presets are reached as the research settings are:** reading takes `viewer` on them, changing `editor`.
 - **`default` stands from the store's first start** and is changed like any other but never removed. Removing
   it, or a preset a category names, is 409 `conflict`.
+
+### owned presets
+
+| Method | Path | Does |
+|---|---|---|
+| GET | `/owned-presets/{owner}` | `default` (`name` and `shared`, or null), `presets` (the owner's own) and `shared` (the shared ones no own one shares a name with). |
+| PATCH | `/owned-presets/{owner}` | `default?` (a name, null for none) and `rooms?` (every room of the owner's); answered as the read. |
+| DELETE | `/owned-presets/{owner}` | Take away the owner's presets, default and rooms; 204. |
+| GET | `/owned-presets/{owner}/{name}` | The owner's own preset, else the shared one, with `shared`. |
+| PUT | `/owned-presets/{owner}/{name}` | Make the owner's preset, or replace it whole. |
+| DELETE | `/owned-presets/{owner}/{name}` | Take the owner's preset away; 204. |
+| POST | `/owned-presets/{owner}/research-runs` | `POST /research-runs` with the owner's presets. |
+
+- **`owner`** is a label this unit does not read: 1 to 120 characters with no `/` and no control character. No
+  answer says it back. Who may reach an owner's presets is judged by the service calling.
+- **A new preset under a shared preset's name** is 409 `conflict`; one that already stands is replaced.
+  Removing a shared preset takes back the owners' defaults naming it; removing an owner's default one is 409.
+- **A room** is paired with one owner at a time, the last to name it.
+- **`research-runs`** is the run route's word, so no preset of that name is reached under an owner.
 
 ## The deep dive
 
@@ -974,7 +996,7 @@ names none is refused, for every entry, the skill readers among them.
 | `research/rooms` | `action` (`list`, `add`, `remove`), `category`, `room?` | the same, for the recipients that are rooms | `research.ask` |
 | `research/stop` | `category?`, `run?` | `PATCH /state`, or with `run` `POST /research-runs/{runId}/stop` | `research.ask` |
 | `research/resume` | `category?` | `PATCH /state` | `research.ask` |
-| `research/run` | `query`, `language`, `options?`, `roomId?`, `provider?`, `model?`, `asker?` | `POST /research-runs` | `research.ask` |
+| `research/run` | `query`, `language`, `options?`, `roomId?`, `provider?`, `model?`, `asker?`, `preset?` | `POST /research-runs` | `research.ask` |
 | `research/rulebook` | `name` | none: it reads the skill from the deploy tree, and the asker's own rule from the data root | `web.rulebooks` |
 | `research/skill` | `name`, `asker?` | none: it reads the skill from the deploy tree, and the asker's own rule from the data root | `research.ask` |
 

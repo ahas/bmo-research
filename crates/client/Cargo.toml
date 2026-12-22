@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 bmo-app-transport.workspace = true
+percent-encoding.workspace = true
 reqwest.workspace = true
 schemars.workspace = true
 serde.workspace = true

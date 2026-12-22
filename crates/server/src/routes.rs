@@ -55,6 +55,15 @@ pub fn router(app: Arc<App>) -> Router {
     .route("/research-settings", get(get_research_settings).put(put_research_settings))
     .route("/presets", get(list_presets))
     .route("/presets/{name}", get(get_preset).put(put_preset).delete(delete_preset))
+    .route(
+      "/owned-presets/{owner}",
+      get(list_owned_presets).patch(change_owned_presets).delete(delete_owned_presets),
+    )
+    .route("/owned-presets/{owner}/research-runs", post(create_owned_research_run))
+    .route(
+      "/owned-presets/{owner}/{name}",
+      get(get_owned_preset).put(put_owned_preset).delete(delete_owned_preset),
+    )
     .fallback(no_route)
     .layer(axum::middleware::from_fn_with_state(app.clone(), auth))
     .with_state(app)
@@ -1025,6 +1034,23 @@ async fn list_facts(State(app): Shared, headers: HeaderMap, Query(q): Queries) -
 // research runs
 
 async fn create_research_run(State(app): Shared, headers: HeaderMap, bytes: Bytes) -> Response {
+  asked_research(app, headers, bytes, None).await
+}
+
+async fn create_owned_research_run(
+  State(app): Shared,
+  headers: HeaderMap,
+  Path(label): Path<String>,
+  bytes: Bytes,
+) -> Response {
+  match labelled(&label) {
+    Ok(label) => asked_research(app, headers, bytes, Some(label)).await,
+    Err(answer) => *answer,
+  }
+}
+
+// A research asked for the owner its headers name, mapped by the presets `label` owns where it names one.
+async fn asked_research(app: Arc<App>, headers: HeaderMap, bytes: Bytes, label: Option<&str>) -> Response {
   let (ask, owner) = match (body::<ResearchRunAsk>(&bytes), maker(&headers)) {
     (Ok(a), Ok(o)) => (a, o),
     (Err(r), _) => return bad(r),
@@ -1041,7 +1067,7 @@ async fn create_research_run(State(app): Shared, headers: HeaderMap, bytes: Byte
   } else {
     crate::runner::Filing::Room
   };
-  match crate::runner::launch(app, ask, filing, Some(owner)).await {
+  match crate::runner::launch(app, ask, filing, Some(owner), label).await {
     Ok(run) => (StatusCode::ACCEPTED, Json(run)).into_response(),
     Err(Launch::Ask(why)) => bad(why),
     Err(Launch::Unavailable(why)) => failure(StatusCode::SERVICE_UNAVAILABLE, "unavailable", why),
@@ -1237,6 +1263,122 @@ async fn delete_preset(State(app): Shared, headers: HeaderMap, Path(name): Path<
     return *answer;
   }
   match app.store.remove_preset(&name) {
+    Ok(()) => StatusCode::NO_CONTENT.into_response(),
+    Err(refusal) => refused(refusal),
+  }
+}
+
+// an owner's presets, which the door leaves to the services holding their line
+
+/// The owner label a path names, which no answer says back.
+fn labelled(label: &str) -> Result<&str, Refused> {
+  let reads =
+    !label.is_empty() && label.chars().count() <= 120 && !label.chars().any(|c| c == '/' || c.is_control());
+  reads
+    .then_some(label)
+    .ok_or_else(|| bad("an owner's label is 1 to 120 characters with no slash or control character").into())
+}
+
+fn owned_listed(app: &App, label: &str) -> Response {
+  let read = || -> Result<OwnedPresets, String> {
+    let presets = app.store.owned_presets(label)?;
+    let mut shared = app.store.presets()?;
+    shared.retain(|preset| !presets.iter().any(|own| own.name == preset.name));
+    let default = app
+      .store
+      .owned_default(label)?
+      .map(|(name, shared)| OwnedPresetDefault { name, shared });
+    Ok(OwnedPresets {
+      default,
+      presets,
+      shared,
+    })
+  };
+  match read() {
+    Ok(owned) => Json(owned).into_response(),
+    Err(why) => failed(why),
+  }
+}
+
+async fn list_owned_presets(State(app): Shared, Path(label): Path<String>) -> Response {
+  match labelled(&label) {
+    Ok(label) => owned_listed(&app, label),
+    Err(answer) => *answer,
+  }
+}
+
+async fn change_owned_presets(State(app): Shared, Path(label): Path<String>, bytes: Bytes) -> Response {
+  let label = match labelled(&label) {
+    Ok(label) => label,
+    Err(answer) => return *answer,
+  };
+  let change: OwnedPresetsChange = match body(&bytes) {
+    Ok(change) => change,
+    Err(why) => return bad(why),
+  };
+  let default = change.default.as_ref().map(Option::as_deref);
+  match app.store.change_owned(label, default, change.rooms.as_deref()) {
+    Ok(()) => owned_listed(&app, label),
+    Err(refusal) => refused(refusal),
+  }
+}
+
+async fn delete_owned_presets(State(app): Shared, Path(label): Path<String>) -> Response {
+  let label = match labelled(&label) {
+    Ok(label) => label,
+    Err(answer) => return *answer,
+  };
+  match app.store.remove_owner(label) {
+    Ok(()) => StatusCode::NO_CONTENT.into_response(),
+    Err(refusal) => refused(refusal),
+  }
+}
+
+async fn get_owned_preset(State(app): Shared, Path((label, name)): Path<(String, String)>) -> Response {
+  match labelled(&label) {
+    Ok(label) => answered(
+      app
+        .store
+        .preset_for(Some(label), &name)
+        .map(|(preset, shared)| OwnedPreset { shared, preset }),
+      StatusCode::OK,
+    ),
+    Err(answer) => *answer,
+  }
+}
+
+async fn put_owned_preset(
+  State(app): Shared,
+  Path((label, name)): Path<(String, String)>,
+  bytes: Bytes,
+) -> Response {
+  let label = match labelled(&label) {
+    Ok(label) => label,
+    Err(answer) => return *answer,
+  };
+  let preset: PresetPut = match body(&bytes) {
+    Ok(preset) => preset,
+    Err(why) => return bad(why),
+  };
+  if let Some(why) = preset_fault(&name, &preset.map) {
+    return bad(why);
+  }
+  let put = app.store.put_owned_preset(label, &name, &preset);
+  answered(
+    put.map(|preset| OwnedPreset {
+      shared: false,
+      preset,
+    }),
+    StatusCode::OK,
+  )
+}
+
+async fn delete_owned_preset(State(app): Shared, Path((label, name)): Path<(String, String)>) -> Response {
+  let label = match labelled(&label) {
+    Ok(label) => label,
+    Err(answer) => return *answer,
+  };
+  match app.store.remove_owned_preset(label, &name) {
     Ok(()) => StatusCode::NO_CONTENT.into_response(),
     Err(refusal) => refused(refusal),
   }

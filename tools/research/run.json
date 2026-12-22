@@ -13,6 +13,10 @@
       "description": "Options for the search, such as brief, a table or the full document.",
       "type": "string"
     },
+    "preset": {
+      "description": "The mind-map preset by name, only where this research calls for one in particular; left out otherwise.",
+      "type": "string"
+    },
     "provider": {
       "description": "The provider the named model stands on, where one is meant.",
       "type": "string"

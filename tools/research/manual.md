@@ -46,7 +46,11 @@ that needs digging into goes through this entry alone.
 
 - `query` (required): the question, written whole as the owner means it, in English. One in another language is
   put into English through the gate's translator before the run's model reads it; the result still comes back in
-  the language it was asked in. The run picks the mind-map preset its question calls for (`research/presets`).
+  the language it was asked in.
+- `preset`: the mind-map preset by name. Leave it out unless this research calls for one in particular: the run
+  then takes the default of whoever the room belongs to, where one is set, and otherwise picks the one its
+  question calls for. A name is a shared preset (`research/presets`) or one belonging to whoever the room belongs
+  to; any other is refused.
 - `language` (required): `ko` or `en`, the language the asker wrote in. The document and its narration come in
   it, even where the query is written in English.
 - `roomId`: the room the result comes back to; pass the room this turn answers.

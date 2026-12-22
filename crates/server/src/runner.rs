@@ -428,17 +428,17 @@ struct Mapped {
 }
 
 /// The map a run asked anew carries at its launch (`docs/runner.md`, 「The mind map」): that of the preset the
-/// ask names; none otherwise — a room's search that names no preset picks one in its choice turn, and any
-/// other run has no map. An ask that includes nodes without naming a preset is refused: the nodes belong to a
+/// ask names, `label`'s own before the shared one; none otherwise — a room's search that names no preset takes
+/// its owner's default or picks one in its choice turn, and any other run has no map. An ask that includes nodes without naming a preset is refused: the nodes belong to a
 /// map the run has yet to settle on.
-fn mapped(app: &App, ask: &ResearchRunAsk) -> Result<Option<Mapped>, Refused> {
+fn mapped(app: &App, ask: &ResearchRunAsk, label: Option<&str>) -> Result<Option<Mapped>, Refused> {
   let Some(name) = said(&ask.preset) else {
     return match ask.include.is_empty() {
       true => Ok(None),
       false => Err(Refused::Ask("a research with no map includes no node".to_string())),
     };
   };
-  let preset = app.store.preset(name).map_err(|why| match why {
+  let (preset, _) = app.store.preset_for(label, name).map_err(|why| match why {
     Refusal::NotFound(why) => Refused::Ask(why),
     why => Refused::Failed(format!("the preset {name} was not read: {why:?}")),
   })?;
@@ -1227,12 +1227,14 @@ pub async fn sent_turn(app: &App, run: i64, session: &str, body: &Value) -> Resu
 /// which the run goes out on unless no road of it can carry it. A run asked for a room queues its end for it; a
 /// deep dive's tells nothing. A run handed its place's demand stands on it: its sessions name it and agency asks
 /// no card of its own. The run is kept for `owner`, whose owner relation is written on it and whose document
-/// it files; a run naming none files nothing (`docs/runner.md`, 「The document」).
+/// it files; a run naming none files nothing (`docs/runner.md`, 「The document」). Its map may be one of the
+/// presets `label` owns, or those of the owner its room is paired with where no label is given.
 pub async fn launch(
   app: Arc<App>,
   ask: ResearchRunAsk,
   filing: Filing,
   owner: Option<Owner>,
+  label: Option<&str>,
 ) -> Result<ResearchRun, Refused> {
   let tells = filing == Filing::Room;
   if let Some(why) = ask_fault(&ask) {
@@ -1271,15 +1273,33 @@ pub async fn launch(
     None => review_instructions().map_err(Refused::Failed)?,
   };
   let continued = continued(&app, &ask, &filing);
-  // A room's search that names no preset and continues no earlier run picks its own map in its choice turn
-  // (`docs/runner.md`, 「The mind map」): its map and its request stand only once that turn is answered.
-  let chooses = filing == Filing::Room
+  let label = match (label, ask.room_id.filter(|room| *room != 0)) {
+    (Some(label), _) => Some(label.to_owned()),
+    (None, Some(room)) => app.store.room_owner(room).map_err(Refused::Failed)?,
+    (None, None) => None,
+  };
+  // A room's search that names no preset and continues no earlier run takes its owner's default, and where
+  // there is none picks its own map in its choice turn (`docs/runner.md`, 「The mind map」): its map and its
+  // request then stand only once that turn is answered.
+  let unnamed = filing == Filing::Room
     && ask.key == SEARCH
     && said(&ask.preset).is_none()
     && matches!(&continued, Ok(None));
-  let mapped = match &continued {
-    Ok(Some(earlier)) => earlier.mapped.clone(),
-    Ok(None) | Err(_) => mapped(&app, &ask)?,
+  let default = match label.as_deref().filter(|_| unnamed) {
+    Some(label) => app.store.owned_default(label).map_err(Refused::Failed)?,
+    None => None,
+  };
+  let chooses = unnamed && default.is_none();
+  let mapped = match (&continued, default) {
+    (Ok(Some(earlier)), _) => earlier.mapped.clone(),
+    (_, Some((name, _))) => {
+      let (preset, _) = app
+        .store
+        .preset_for(label.as_deref(), &name)
+        .map_err(|why| Refused::Failed(format!("the preset {name} was not read: {why:?}")))?;
+      Some(held_map(preset, &ask.include).map_err(Refused::Ask)?)
+    }
+    (_, None) => mapped(&app, &ask, label.as_deref())?,
   };
   // The model is handed the question in English; a room's result is written in the language it was asked in, so
   // that language follows it, while a page's and a dossier's languages are their own.

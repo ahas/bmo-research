@@ -1226,6 +1226,115 @@
         ],
         "type": "string"
       },
+      "OwnedPreset": {
+        "description": "One preset as an owner reads it.",
+        "properties": {
+          "map": {
+            "$ref": "#/components/schemas/PresetMap"
+          },
+          "name": {
+            "type": "string"
+          },
+          "purpose": {
+            "description": "what the preset is for, a line; may be empty",
+            "type": "string"
+          },
+          "shared": {
+            "description": "whether it is a shared preset rather than one of the owner's own",
+            "type": "boolean"
+          },
+          "updatedAt": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "shared",
+          "name",
+          "purpose",
+          "map",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "OwnedPresetDefault": {
+        "description": "The preset an owner's researches are mapped by where they name none.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "shared": {
+            "description": "whether it is a shared preset rather than one of the owner's own",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "shared"
+        ],
+        "type": "object"
+      },
+      "OwnedPresets": {
+        "description": "What one owner's researches can be mapped by.",
+        "properties": {
+          "default": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnedPresetDefault"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the owner's own choice; null where the owner made none"
+          },
+          "presets": {
+            "description": "the owner's own",
+            "items": {
+              "$ref": "#/components/schemas/Preset"
+            },
+            "type": "array"
+          },
+          "shared": {
+            "description": "the shared ones no preset of the owner's shares a name with",
+            "items": {
+              "$ref": "#/components/schemas/Preset"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "default",
+          "presets",
+          "shared"
+        ],
+        "type": "object"
+      },
+      "OwnedPresetsChange": {
+        "additionalProperties": false,
+        "description": "A change of what is kept for an owner; a field left out keeps what it holds.",
+        "properties": {
+          "default": {
+            "description": "the owner's own preset or a shared one; null takes the choice back",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rooms": {
+            "description": "every room of the owner's, whose researches are mapped by the owner's presets",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "Page": {
         "description": "A list, one page of it: the items and whether more stand past the last.",
         "properties": {
@@ -3132,6 +3241,461 @@
         ]
       }
     },
+    "/owned-presets/{owner}": {
+      "delete": {
+        "operationId": "deleteOwnedPresets",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "description": "the label of whoever owns the presets",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
+          }
+        },
+        "summary": "Take away an owner's presets, default and rooms.",
+        "tags": [
+          "owned presets"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "upstream-failed",
+          "bad-request",
+          "failed"
+        ]
+      },
+      "get": {
+        "operationId": "listOwnedPresets",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "description": "the label of whoever owns the presets",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnedPresets"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
+          }
+        },
+        "summary": "What one owner's researches can be mapped by.",
+        "tags": [
+          "owned presets"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "upstream-failed",
+          "bad-request",
+          "failed"
+        ]
+      },
+      "patch": {
+        "operationId": "changeOwnedPresets",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "description": "the label of whoever owns the presets",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnedPresetsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnedPresets"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
+          }
+        },
+        "summary": "Change an owner's default preset or its rooms; a field left out keeps what it holds.",
+        "tags": [
+          "owned presets"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "upstream-failed",
+          "bad-request",
+          "not-found",
+          "failed"
+        ]
+      }
+    },
+    "/owned-presets/{owner}/research-runs": {
+      "post": {
+        "operationId": "createOwnedResearchRun",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "description": "the label of whoever owns the presets",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Owner-Key",
+            "required": false,
+            "schema": {
+              "description": "the account the work is asked for, its number in decimal; not with Owner-Unit",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Owner-Unit",
+            "required": false,
+            "schema": {
+              "description": "the organisation unit the work is asked for, its number in decimal; not with Owner-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchRunAsk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchRun"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "Ask a research as `POST /research-runs` does, with an owner's presets.",
+        "tags": [
+          "owned presets"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "upstream-failed",
+          "bad-request",
+          "failed",
+          "unavailable"
+        ]
+      }
+    },
+    "/owned-presets/{owner}/{name}": {
+      "delete": {
+        "operationId": "deleteOwnedPreset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "description": "the label of whoever owns the presets",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "the preset's name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
+          }
+        },
+        "summary": "Take a preset of an owner's own away; its default one stays.",
+        "tags": [
+          "owned presets"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "upstream-failed",
+          "bad-request",
+          "not-found",
+          "conflict",
+          "failed"
+        ]
+      },
+      "get": {
+        "operationId": "getOwnedPreset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "description": "the label of whoever owns the presets",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "the preset's name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnedPreset"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
+          }
+        },
+        "summary": "One preset as an owner reads it: its own, else the shared one.",
+        "tags": [
+          "owned presets"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "upstream-failed",
+          "bad-request",
+          "not-found",
+          "failed"
+        ]
+      },
+      "put": {
+        "operationId": "putOwnedPreset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "description": "the label of whoever owns the presets",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "the preset's name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresetPut"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnedPreset"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
+          }
+        },
+        "summary": "Make a preset of an owner's own, or replace it whole.",
+        "tags": [
+          "owned presets"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "upstream-failed",
+          "bad-request",
+          "conflict",
+          "failed"
+        ]
+      }
+    },
     "/presets": {
       "get": {
         "operationId": "listPresets",
@@ -4790,6 +5354,9 @@
     },
     {
       "name": "presets"
+    },
+    {
+      "name": "owned presets"
     }
   ],
   "x-calls": [

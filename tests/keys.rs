@@ -7,7 +7,9 @@ use serde_json::{Value, json};
 
 use crate::support::{self, ACCOUNT, Ground};
 
-const KEYS: [(&str, &str); 7] = [
+const KEYS: [(&str, &str); 9] = [
+  ("key-project", "service:project"),
+  ("key-half", "service:half"),
   ("key-web", "service:web"),
   ("key-agency", "service:agency"),
   ("key-paint", "service:paint"),
@@ -120,4 +122,44 @@ async fn a_key_is_refused_where_the_account_service_answers_no_check() {
   let (status, refusal) = read(&base, "/health", "key-testbed", None).await;
   assert_eq!((status, refusal["code"].as_str()), (StatusCode::BAD_GATEWAY, Some("upstream-failed")));
   assert_eq!(read(&base, "/health", "test-token", None).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn an_owner_s_presets_open_to_the_unit_holding_their_line_and_a_run_with_them_asks_both() {
+  let (ground, base) = served().await;
+  let person = Some(("Owner-Key", ACCOUNT));
+  let put =
+    json!({ "map": { "nodes": [{ "key": "power", "ko": "name", "en": "Name", "holds": "Held." }] } });
+
+  // No person is named: the line alone opens an owner's presets.
+  let made = asked(
+    &base,
+    Method::PUT,
+    "/owned-presets/group%3A1/gpu",
+    "key-project",
+    None,
+    Some(put.clone()),
+  )
+  .await;
+  assert_eq!(made.0, StatusCode::OK, "{}", made.1);
+  assert_eq!(read(&base, "/owned-presets/group%3A1", "key-project", None).await.0, StatusCode::OK);
+  // Every screens' line, a person's too, opens none of them.
+  for key in ["key-web", "key-agency", "key-paint", "key-other"] {
+    let listed = read(&base, "/owned-presets/group%3A1", key, person).await;
+    assert_eq!(listed.0, StatusCode::FORBIDDEN, "{key}");
+    let kept = asked(&base, Method::DELETE, "/owned-presets/group%3A1", key, person, None).await;
+    assert_eq!(kept.0, StatusCode::FORBIDDEN, "{key}");
+  }
+
+  let run = json!({ "key": "search", "query": " " });
+  let path = "/owned-presets/group%3A1/research-runs";
+  let post = |key: &'static str, owner| asked(&base, Method::POST, path, key, owner, Some(run.clone()));
+  assert_eq!(post("key-project", None).await.0, StatusCode::FORBIDDEN);
+  assert_eq!(post("key-project", person).await.0, StatusCode::BAD_REQUEST, "the door lets it in");
+  assert_eq!(post("key-web", person).await.0, StatusCode::FORBIDDEN, "no line on owned presets");
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.relate("service:half", "editor", "research/owned:*");
+  }
+  assert_eq!(post("key-half", person).await.0, StatusCode::FORBIDDEN, "no line on the screens");
 }

@@ -1,7 +1,7 @@
 # What this unit's own design allows, declared to the account service under the unit's key every time it starts
 # (docs/api.md, 「Who calls」). Each line's object stands in this unit's own namespace. The classes of route a key
-# is judged on are `research/screen:*` (every route made for an owner), `research/branch:*` and
-# `research/health:root`; what an owner reaches of one thing is judged by this unit on that thing.
+# is judged on are `research/screen:*` (every route made for an owner), `research/owned:*` (the presets kept for
+# an owner's label), `research/branch:*` and `research/health:root`; what an owner reaches of one thing is judged by this unit on that thing.
 
 # The console acts for every signed-in person and for an organisation unit.
 [[relation]]
@@ -53,6 +53,25 @@ subject = "service:paint"
 relation = "editor"
 object = "research/screen:*"
 why = "Paint writes and reads research runs."
+
+# The project service keeps its projects' presets and asks researches with them for a member.
+[[relation]]
+subject = "service:project"
+relation = "editor"
+object = "research/owned:*"
+why = "The project service reads and writes the presets its projects own."
+
+[[relation]]
+subject = "service:project"
+relation = "act_for"
+object = "research/user:*"
+why = "The project service asks a research for the signed-in person."
+
+[[relation]]
+subject = "service:project"
+relation = "editor"
+object = "research/screen:*"
+why = "The project service asks a research with a project's presets."
 
 # A run's branches, opened by explorer's tool.
 [[relation]]

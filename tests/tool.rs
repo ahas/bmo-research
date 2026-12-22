@@ -247,6 +247,14 @@ async fn a_preset_is_shown_in_the_fields_a_put_takes_and_named_by_a_category() {
 }
 
 #[tokio::test]
+async fn a_research_run_names_the_preset_the_call_names() {
+  let (_ground, root) = daemon().await;
+  let arguments = json!({"query": "What is it?", "language": "en", "preset": "nothing"});
+  let answer = research_tool::answer(handed(&root, "research/run", arguments, &["research.ask"])).await;
+  assert!(text(&answer).contains("no preset nothing"), "{answer}");
+}
+
+#[tokio::test]
 async fn a_request_that_is_no_call_or_names_no_entry_is_refused() {
   let (_ground, root) = daemon().await;
   let mut other = handed(&root, "research/ask", json!({}), &[]);

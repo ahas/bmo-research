@@ -6,6 +6,7 @@ use schemars::generate::{SchemaGenerator, SchemaSettings};
 use serde_json::{Map, Value, json};
 
 /// One parameter of an operation.
+#[derive(Clone, Copy)]
 pub struct Param {
   pub name: &'static str,
   pub place: &'static str,
@@ -71,6 +72,8 @@ const OWNER_HEADERS: [Param; 2] = [
 const CATEGORY: Param = path("categoryName", "the category's name");
 const RUN: Param = path("runId", "the research run's id");
 const PRESET: Param = path("name", "the preset's name");
+const LABEL: Param = path("owner", "the label of whoever owns the presets");
+const OWNED_RUN_PARAMS: [Param; 3] = [LABEL, OWNER_HEADERS[0], OWNER_HEADERS[1]];
 const LIMIT: Param = query("limit", "integer", "50 where none is named, at most 200");
 
 /// Every operation, in the order the document lists them.
@@ -519,6 +522,83 @@ pub const OPERATIONS: &[Operation] = &[
     answer: (204, None),
     codes: &["bad-request", "forbidden", "not-found", "conflict", "failed", "upstream-failed"],
   },
+  Operation {
+    method: "GET",
+    path: "/owned-presets/{owner}",
+    id: "listOwnedPresets",
+    tag: "owned presets",
+    summary: "What one owner's researches can be mapped by.",
+    params: &[LABEL],
+    body: None,
+    answer: (200, Some("OwnedPresets")),
+    codes: &["bad-request", "failed"],
+  },
+  Operation {
+    method: "PATCH",
+    path: "/owned-presets/{owner}",
+    id: "changeOwnedPresets",
+    tag: "owned presets",
+    summary: "Change an owner's default preset or its rooms; a field left out keeps what it holds.",
+    params: &[LABEL],
+    body: Some("OwnedPresetsChange"),
+    answer: (200, Some("OwnedPresets")),
+    codes: &["bad-request", "not-found", "failed"],
+  },
+  Operation {
+    method: "DELETE",
+    path: "/owned-presets/{owner}",
+    id: "deleteOwnedPresets",
+    tag: "owned presets",
+    summary: "Take away an owner's presets, default and rooms.",
+    params: &[LABEL],
+    body: None,
+    answer: (204, None),
+    codes: &["bad-request", "failed"],
+  },
+  Operation {
+    method: "GET",
+    path: "/owned-presets/{owner}/{name}",
+    id: "getOwnedPreset",
+    tag: "owned presets",
+    summary: "One preset as an owner reads it: its own, else the shared one.",
+    params: &[LABEL, PRESET],
+    body: None,
+    answer: (200, Some("OwnedPreset")),
+    codes: &["bad-request", "not-found", "failed"],
+  },
+  Operation {
+    method: "PUT",
+    path: "/owned-presets/{owner}/{name}",
+    id: "putOwnedPreset",
+    tag: "owned presets",
+    summary: "Make a preset of an owner's own, or replace it whole.",
+    params: &[LABEL, PRESET],
+    body: Some("PresetPut"),
+    answer: (200, Some("OwnedPreset")),
+    codes: &["bad-request", "conflict", "failed"],
+  },
+  Operation {
+    method: "DELETE",
+    path: "/owned-presets/{owner}/{name}",
+    id: "deleteOwnedPreset",
+    tag: "owned presets",
+    summary: "Take a preset of an owner's own away; its default one stays.",
+    params: &[LABEL, PRESET],
+    body: None,
+    answer: (204, None),
+    codes: &["bad-request", "not-found", "conflict", "failed"],
+  },
+  Operation {
+    method: "POST",
+    path: "/owned-presets/{owner}/research-runs",
+    id: "createOwnedResearchRun",
+    tag: "owned presets",
+    summary: "Ask a research as `POST /research-runs` does, with an owner's presets.",
+    params: &OWNED_RUN_PARAMS,
+    body: Some("ResearchRunAsk"),
+    answer: (202, Some("ResearchRun")),
+    codes: &["bad-request", "forbidden", "failed", "upstream-failed", "unavailable"],
+  },
 ];
 
 fn schema(g: &mut SchemaGenerator, name: &str) -> Schema {
@@ -559,6 +639,9 @@ fn schema(g: &mut SchemaGenerator, name: &str) -> Schema {
     "Preset" => g.subschema_for::<Preset>(),
     "PresetPage" => g.subschema_for::<Page<Preset>>(),
     "PresetPut" => g.subschema_for::<PresetPut>(),
+    "OwnedPresets" => g.subschema_for::<OwnedPresets>(),
+    "OwnedPresetsChange" => g.subschema_for::<OwnedPresetsChange>(),
+    "OwnedPreset" => g.subschema_for::<OwnedPreset>(),
     other => panic!("the document names no type {other}"),
   }
 }

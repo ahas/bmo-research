@@ -369,7 +369,7 @@ pub async fn call(client: &ResearchClient, name: &str, arguments: &Value) -> Res
         provider: text(arguments, "provider"),
         model: text(arguments, "model"),
         asked_by: text(arguments, "askedBy"),
-        preset: None,
+        preset: text(arguments, "preset"),
         include: Vec::new(),
       };
       let run = client.ask_research(&ask).await?;

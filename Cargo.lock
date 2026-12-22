@@ -226,6 +226,7 @@ name = "bmo-research-client"
 version = "0.0.0"
 dependencies = [
  "bmo-app-transport",
+ "percent-encoding",
  "reqwest",
  "schemars",
  "serde",

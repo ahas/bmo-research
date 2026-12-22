@@ -18,7 +18,8 @@ service (`docs/design.md`, 「Who reaches what」). A row standing before it own
 on `research_runs`. Version 28 keeps `language` on `research_runs`, the language a room's research was asked
 in (`ko` or `en`), or null where none was named. Version 29 seeds `presets` from `prompts/presets.toml` in
 that step, with `default`, `simple` and `troubleshoot`; version 30 seeds `survey` the same way, each inserted
-only where the store holds none of that name, so a change of one of them is kept.
+only where the store holds none of that name, so a change of one of them is kept. Version 31 adds
+`owned_presets`, `owned_preset_defaults` and `owned_preset_rooms`.
 An install from the last release before 1.0.0 holds version 20 and the baseline's schema,
 and takes the steps after it. A store of an older version is refused, with its version named: the last
 release before 1.0.0 brings it up first. One newer than the binary is refused too. A write that finds
@@ -56,6 +57,16 @@ the values several official sources state, and `troubleshoot`, for a fault to be
 | `purpose` | What it is for, a line |
 | `map` | Its nodes and links, a JSON object |
 | `updated_at` | When it was last put |
+
+## `owned_presets`, `owned_preset_defaults`, `owned_preset_rooms`
+
+What is kept for an owner's label (`docs/api.md`, 「owned presets」).
+
+| Table | Holds |
+|---|---|
+| `owned_presets` | `owner`, `name` (together the primary key), `purpose`, `map`, `updated_at` |
+| `owned_preset_defaults` | `owner` (the primary key), `name`, and `owned`: 1 for the owner's own preset, 0 for a shared one |
+| `owned_preset_rooms` | `room_id` (the primary key) and the `owner` it is paired with |
 
 ## `sources`
 

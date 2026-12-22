@@ -2141,6 +2141,55 @@ async fn a_room_s_run_naming_no_preset_picks_one_in_its_choice_turn() {
 }
 
 #[tokio::test]
+async fn a_run_is_mapped_by_its_owner_s_preset_named_by_the_ask_or_chosen_as_its_default() {
+  let (ground, _base, client) = served().await;
+  let map = words::seed_preset("simple").map.clone();
+  let own = PresetPut {
+    purpose: "An owner's.".into(),
+    map,
+  };
+  client.put_owned_preset("group:1", "ours", &own).await.unwrap();
+  client
+    .change_owned_presets(
+      "group:1",
+      &OwnedPresetsChange {
+        default: Some(Some("ours".into())),
+        rooms: Some(vec![5]),
+      },
+    )
+    .await
+    .unwrap();
+  let room = |id: i64, preset: Option<&str>| ResearchRunAsk {
+    room_id: Some(id),
+    preset: preset.map(str::to_owned),
+    ..basic_ask()
+  };
+
+  // A paired room's run naming none takes the default with no choice turn; one naming it takes it too.
+  for preset in [None, Some("ours")] {
+    let asked = client.ask_research(&room(5, preset)).await.unwrap();
+    closed(&ground, asked.run_id).await;
+    assert_eq!(held_nodes(&ground, asked.run_id).0.as_deref(), Some("ours"));
+    assert!(ground.turns_named(&format!("research-{}-preset", asked.run_id)).is_empty());
+  }
+  // The label of the route stands in for the room's.
+  let asked = client.ask_owned_research("group:1", &room(8, None)).await.unwrap();
+  closed(&ground, asked.run_id).await;
+  assert_eq!(held_nodes(&ground, asked.run_id).0.as_deref(), Some("ours"));
+  // A room paired with no owner, and another owner's label, reach no preset of this one.
+  for refused in [
+    client.ask_research(&room(8, Some("ours"))).await,
+    client.ask_owned_research("group:2", &room(5, Some("ours"))).await,
+  ] {
+    let refused = refused.unwrap_err();
+    assert!(
+      refused.starts_with("400 bad-request") && refused.contains("no preset ours"),
+      "{refused}"
+    );
+  }
+}
+
+#[tokio::test]
 async fn a_choice_turn_naming_the_survey_preset_gives_the_run_the_survey_map() {
   let (ground, _base, client) = served().await;
   ground.world.lock().unwrap().preset = Some("survey".into());
@@ -2207,6 +2256,7 @@ async fn a_run_whose_map_is_already_set_asks_no_choice_turn() {
       category: "manual".into(),
       ..PageAsk::default()
     }),
+    None,
     None,
   )
   .await
@@ -2667,7 +2717,7 @@ async fn continue_from(ground: &support::Ground, from: i64) -> i64 {
     continues: Some(from),
     ..PageAsk::default()
   };
-  let asked = launch(ground.app.clone(), ask, Filing::Page(page), None).await.ok().unwrap();
+  let asked = launch(ground.app.clone(), ask, Filing::Page(page), None, None).await.ok().unwrap();
   closed(ground, asked.run_id).await;
   asked.run_id
 }

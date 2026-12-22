@@ -324,7 +324,7 @@ fn a_category_with_sources_is_not_taken_away_and_stopping_one_leaves_the_others(
         ..NewSource::default()
       },
       "https://example.org/feed.xml",
-      30,
+      31,
     )
     .unwrap();
   assert!(matches!(store.remove_category("health"), Err(Refusal::Conflict(_))));
@@ -657,11 +657,16 @@ fn a_store_at_version_29_gains_the_survey_preset_and_keeps_a_preset_the_owner_ch
   };
   let conn = rusqlite::Connection::open(dir.join("research.db")).unwrap();
   conn.execute("delete from presets where name = 'survey'", []).unwrap();
+  conn
+    .execute_batch(
+      "drop table owned_presets; drop table owned_preset_defaults; drop table owned_preset_rooms;",
+    )
+    .unwrap();
   conn.pragma_update(None, "user_version", 29).unwrap();
   drop(conn);
 
   let store = Store::open(&dir).unwrap();
-  assert_eq!(store.version().unwrap(), 30);
+  assert_eq!(store.version().unwrap(), 31);
   assert_eq!(store.preset("survey").unwrap().map.nodes.len(), 4);
   assert_eq!(store.preset("default").unwrap(), kept, "a preset the owner changed is left as it is");
 }

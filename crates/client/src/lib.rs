@@ -4,6 +4,7 @@
 //! sources it reads, the items it queued, the tries it asked of the runner, the stack an advisory is judged
 //! on and the facts the briefs kept; and the runner's research runs, their branches and their settings.
 
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -1036,6 +1037,50 @@ pub struct PresetPut {
   pub map: PresetMap,
 }
 
+/// The preset an owner's researches are mapped by where they name none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnedPresetDefault {
+  pub name: String,
+  /// whether it is a shared preset rather than one of the owner's own
+  pub shared: bool,
+}
+
+/// What one owner's researches can be mapped by.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnedPresets {
+  /// the owner's own choice; null where the owner made none
+  pub default: Option<OwnedPresetDefault>,
+  /// the owner's own
+  pub presets: Vec<Preset>,
+  /// the shared ones no preset of the owner's shares a name with
+  pub shared: Vec<Preset>,
+}
+
+/// One preset as an owner reads it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnedPreset {
+  /// whether it is a shared preset rather than one of the owner's own
+  pub shared: bool,
+  #[serde(flatten)]
+  pub preset: Preset,
+}
+
+/// A change of what is kept for an owner; a field left out keeps what it holds.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OwnedPresetsChange {
+  /// the owner's own preset or a shared one; null takes the choice back
+  #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "named_or_null")]
+  #[schemars(with = "Option<String>")]
+  pub default: Option<Option<String>>,
+  /// every room of the owner's, whose researches are mapped by the owner's presets
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub rooms: Option<Vec<i64>>,
+}
+
 /// A research run's mind map as its result holds it now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -1346,6 +1391,47 @@ impl ResearchClient {
     self.empty(self.req(reqwest::Method::DELETE, &format!("/presets/{name}"))).await
   }
 
+  pub async fn owned_presets(&self, owner: &str) -> Result<OwnedPresets, String> {
+    self.call(self.req(reqwest::Method::GET, &owned_path(owner, None))).await
+  }
+
+  pub async fn change_owned_presets(
+    &self,
+    owner: &str,
+    change: &OwnedPresetsChange,
+  ) -> Result<OwnedPresets, String> {
+    self.call(self.req(reqwest::Method::PATCH, &owned_path(owner, None)).json(change)).await
+  }
+
+  pub async fn remove_owned_presets(&self, owner: &str) -> Result<(), String> {
+    self.empty(self.req(reqwest::Method::DELETE, &owned_path(owner, None))).await
+  }
+
+  pub async fn owned_preset(&self, owner: &str, name: &str) -> Result<OwnedPreset, String> {
+    self.call(self.req(reqwest::Method::GET, &owned_path(owner, Some(name)))).await
+  }
+
+  pub async fn put_owned_preset(
+    &self,
+    owner: &str,
+    name: &str,
+    preset: &PresetPut,
+  ) -> Result<OwnedPreset, String> {
+    self
+      .call(self.req(reqwest::Method::PUT, &owned_path(owner, Some(name))).json(preset))
+      .await
+  }
+
+  pub async fn remove_owned_preset(&self, owner: &str, name: &str) -> Result<(), String> {
+    self.empty(self.req(reqwest::Method::DELETE, &owned_path(owner, Some(name)))).await
+  }
+
+  /// A research asked with `owner`'s presets, for the account or unit the client is made for.
+  pub async fn ask_owned_research(&self, owner: &str, ask: &ResearchRunAsk) -> Result<ResearchRun, String> {
+    let path = format!("{}/research-runs", owned_path(owner, None));
+    self.call(self.req(reqwest::Method::POST, &path).json(ask)).await
+  }
+
   // The request under the first bearer where there is one, and under the token where there is none or it is
   // refused.
   async fn sent(&self, r: reqwest::RequestBuilder) -> Result<reqwest::Response, String> {
@@ -1383,6 +1469,13 @@ impl ResearchClient {
     }
     serde_json::from_str(&body).map_err(|e| format!("the answer did not read: {e}: {body}"))
   }
+}
+
+/// The path of what is kept for an owner, or of one preset there, each word one segment of it.
+fn owned_path(owner: &str, name: Option<&str>) -> String {
+  let segment = |word: &str| utf8_percent_encode(word, NON_ALPHANUMERIC).to_string();
+  let name = name.map(|name| format!("/{}", segment(name))).unwrap_or_default();
+  format!("/owned-presets/{}{name}", segment(owner))
 }
 
 /// A failure's sentence: its status, its code and its error where the body reads as the error shape.
