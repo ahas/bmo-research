@@ -223,6 +223,6 @@ async fn carried(
       held.session = None;
       return Ok(runner::written(&turned));
     }
-    tokio::time::sleep(runner::LOOK_EVERY).await;
+    tokio::time::sleep(app.settings.paces.look).await;
   }
 }

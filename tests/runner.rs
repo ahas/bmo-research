@@ -594,7 +594,7 @@ async fn a_turn_that_holds_is_waited_on_until_it_answers() {
   while ground.turns_named("research-1-preset").is_empty() {
     tokio::time::sleep(Duration::from_millis(10)).await;
   }
-  tokio::time::sleep(Duration::from_millis(300)).await;
+  tokio::time::sleep(Duration::from_millis(50)).await;
   assert_eq!(ground.app.store.research_run(1).unwrap().state, ResearchRunState::Running);
   ground.world.lock().unwrap().holding = false;
 
@@ -742,7 +742,7 @@ async fn a_branch_is_let_in_run_and_counted_against_its_run_s_allowance() {
 #[tokio::test]
 async fn a_slow_branch_is_waited_on_and_a_closed_road_still_carries_the_next() {
   let (ground, base, client) = served().await;
-  ground.world.lock().unwrap().branch_wait_ms = 400;
+  ground.world.lock().unwrap().branch_wait_ms = 50;
   let run = running(&ground, 2);
   let end = client
     .branch(&BranchAsk {
@@ -3682,7 +3682,7 @@ async fn one_run_going_is_stopped_at_once_its_turn_interrupted_its_session_ended
     !ground.asked_path("agency", "DELETE", "/sessions/").is_empty(),
     "its session was ended through agency"
   );
-  tokio::time::sleep(Duration::from_millis(200)).await;
+  tokio::time::sleep(Duration::from_millis(50)).await;
   assert!(
     ground.turns_named("research-1").is_empty(),
     "no turn follows the choice turn once stopped"

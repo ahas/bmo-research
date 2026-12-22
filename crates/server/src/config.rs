@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::Deserialize;
 
@@ -45,6 +46,8 @@ pub struct Settings {
   /// until they are loaded.
   #[serde(skip)]
   pub data_root: PathBuf,
+  #[serde(skip)]
+  pub paces: Paces,
 }
 
 impl Default for Settings {
@@ -77,6 +80,34 @@ impl Default for Settings {
       gate: Gate::default(),
       stack: Stack::default(),
       data_root: PathBuf::new(),
+      paces: Paces::default(),
+    }
+  }
+}
+
+/// How often the daemon looks again at what it waits on; no key of the file, a field so a test shortens it.
+#[derive(Debug, Clone)]
+pub struct Paces {
+  /// A demand that answered still waiting, read again as the master's `Retry-After` says.
+  pub demand: Duration,
+  /// A branch for a road that can carry it, a notice for its slot, a stop for the runs still under way.
+  pub look: Duration,
+  /// An end answered busy, asked again.
+  pub end: Duration,
+  /// A session whose turn was answered busy, read for the end of the turn it is in.
+  pub busy: Duration,
+  /// A synthesis still going, read again.
+  pub synthesis: Duration,
+}
+
+impl Default for Paces {
+  fn default() -> Self {
+    Paces {
+      demand: Duration::from_secs(1),
+      look: Duration::from_millis(500),
+      end: Duration::from_secs(2),
+      busy: Duration::from_secs(2),
+      synthesis: Duration::from_secs(1),
     }
   }
 }

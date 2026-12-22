@@ -319,7 +319,7 @@ async fn a_branch_s_card_granted_late_still_opens_the_branch() {
       .await
   });
   until("the branch's demand", || !demands_asked(&ground).is_empty()).await;
-  tokio::time::sleep(Duration::from_millis(500)).await;
+  until("the demand read twice", || ground.asked_path("arbiter", "GET", "/demands/").len() >= 2).await;
   assert!(!asked.is_finished(), "still waiting for its card");
   ground.world.lock().unwrap().grant_cards();
 

@@ -21,10 +21,6 @@ use crate::words::{self, fill};
 /// How long one reading of a demand that waits holds its answer open at the master.
 const HOLD_OPEN_MS: u64 = 25_000;
 
-/// How long the daemon waits before it reads again a demand that answered still waiting, as the master's
-/// `Retry-After` says.
-const LOOK_AGAIN: Duration = Duration::from_secs(1);
-
 /// A run waiting for its card.
 #[derive(Debug, Clone)]
 struct Waiting {
@@ -142,7 +138,7 @@ async fn asked(
         if let Some(id) = held.take() {
           let _ = app.store.drop_demand(id);
         }
-        tokio::time::sleep(LOOK_AGAIN).await;
+        tokio::time::sleep(app.settings.paces.demand).await;
         continue;
       }
       Err(why) => {
@@ -160,7 +156,7 @@ async fn asked(
       break Some(demand.id);
     }
     waits(app, &key, &demand).await;
-    tokio::time::sleep(LOOK_AGAIN).await;
+    tokio::time::sleep(app.settings.paces.demand).await;
   };
   app.waits.waiting.lock().unwrap().remove(&key);
   granted
@@ -341,7 +337,7 @@ pub async fn branch_card(
         if let Some(id) = held.take() {
           let _ = app.store.drop_demand(id);
         }
-        tokio::time::sleep(LOOK_AGAIN).await;
+        tokio::time::sleep(app.settings.paces.demand).await;
         continue;
       }
       Err(why) => {
@@ -358,7 +354,7 @@ pub async fn branch_card(
     if demand.granted() {
       return Ok(Some(demand.id));
     }
-    tokio::time::sleep(LOOK_AGAIN).await;
+    tokio::time::sleep(app.settings.paces.demand).await;
   }
 }
 

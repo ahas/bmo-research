@@ -2358,7 +2358,7 @@ pub async fn tell_by_run(
       if slot.given_back() {
         return Err(slot.words());
       }
-      tokio::time::sleep(runner::LOOK_EVERY).await;
+      tokio::time::sleep(peers.paces().look).await;
       match peers.move_slot(&slot.token, &json!({})).await {
         Ok(said) => slot.moved(&said),
         Err(fault) => return Err(format!("the notice's slot could not be let in: {fault}")),

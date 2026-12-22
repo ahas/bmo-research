@@ -15,7 +15,7 @@ use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use research_server::App;
-use research_server::config::Settings;
+use research_server::config::{Paces, Settings};
 use research_server::store::Store;
 use research_server::structure::skeleton;
 use serde_json::{Value, json};
@@ -2392,6 +2392,14 @@ pub async fn unowned(change: impl FnOnce(&mut Settings)) -> Ground {
   }];
   settings.tool_host.socket = socket.to_string_lossy().into_owned();
   settings.poll_seconds = 0;
+  let pace = std::time::Duration::from_millis(5);
+  settings.paces = Paces {
+    demand: pace,
+    look: pace,
+    end: pace,
+    busy: pace,
+    synthesis: pace,
+  };
   settings.agency.away_first_ms = 1;
   settings.agency.away_most_ms = 5;
   settings.runner.skills = skills().to_string_lossy().into_owned();

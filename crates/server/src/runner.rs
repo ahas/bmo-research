@@ -52,12 +52,6 @@ const RULEBOOKS: &str = "web.rulebooks";
 /// judges against. It holds nothing else, since it files nothing and tells no one.
 const READER: [&str; 2] = ["web.read", RULEBOOKS];
 
-/// How often a wait looks again: a branch for a road that can carry it, a stop for the runs still under way.
-pub const LOOK_EVERY: Duration = Duration::from_millis(500);
-
-/// How often an end answered busy is asked again.
-const END_EVERY: Duration = Duration::from_secs(2);
-
 /// How long a stop waits for the sessions its runs held to end once its drain has ended. The drain already gave
 /// what was in flight its time, so a turn still running past it is not waited on again: the end stays asked, the
 /// hold stays held, and the next start ends it once its turn is over (`docs/runner.md`, 「A stop」).
@@ -748,7 +742,7 @@ pub async fn end_session_held((peers, store): (&Peers, &Store), (run, kind): (i6
   loop {
     match peers.end_session(session).await {
       Ok(()) => break,
-      Err(Ending::Busy) => tokio::time::sleep(END_EVERY).await,
+      Err(Ending::Busy) => tokio::time::sleep(peers.paces().end).await,
       Err(Ending::Failed(why)) => {
         eprintln!("bmo-research: the {kind} {session} held under {run} was not ended: {why}");
         break;

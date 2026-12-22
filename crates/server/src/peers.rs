@@ -13,10 +13,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::{Semaphore, watch};
 
-use crate::config::Settings;
-
-/// How often a session whose turn was answered busy is read for the end of the turn it is in.
-const BUSY_EVERY: Duration = Duration::from_secs(2);
+use crate::config::{Paces, Settings};
 
 /// The code agency answers a call with while the session it names is in a turn.
 const SESSION_BUSY: &str = "session-busy";
@@ -313,6 +310,10 @@ impl Peers {
       refused: Arc::default(),
       settings,
     }
+  }
+
+  pub(crate) fn paces(&self) -> &Paces {
+    &self.settings.paces
   }
 
   /// Agency at the loopback port its env file names, 3220 where it names none.
@@ -903,7 +904,7 @@ impl Peers {
         Err(fault) if fault.lost => {}
         Err(fault) => return Err(fault.why),
       }
-      tokio::time::sleep(Duration::from_secs(1)).await;
+      tokio::time::sleep(self.settings.paces.synthesis).await;
     }
   }
 
@@ -1286,7 +1287,7 @@ impl Peers {
     let path = format!("/sessions/{}", segment(session));
     let what = format!("GET {path}");
     loop {
-      tokio::time::sleep(BUSY_EVERY).await;
+      tokio::time::sleep(self.settings.paces.busy).await;
       let state = self
         .agency_call(&what, true, |peers, agency| peers.request(agency, reqwest::Method::GET, &path))
         .await?;

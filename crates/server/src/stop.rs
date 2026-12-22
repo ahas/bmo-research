@@ -163,7 +163,7 @@ async fn runs_closed(app: &App) {
     if app.store.open_research_runs().is_ok_and(|open| open.is_empty()) {
       return;
     }
-    tokio::time::sleep(runner::LOOK_EVERY).await;
+    tokio::time::sleep(app.settings.paces.look).await;
   }
 }
 
