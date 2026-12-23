@@ -3,6 +3,26 @@
 
 use super::*;
 
+/// An item of `category` reported with a filed document, the earlier report an investigation compares with.
+fn reported(ground: &Ground, category: &str, key: &str, name: &str, document: i64, title: &str) -> i64 {
+  let item = ground
+    .app
+    .store
+    .ask(category, key, name, &format!("https://example.org/{key}"), Shape::Investigation)
+    .unwrap();
+  let (run, _) = ground.app.store.start_try(category, &[item.id]).unwrap().unwrap();
+  let filed = research_server::store::Filed {
+    document_id: document,
+    title: title.into(),
+    share_url: format!("https://share.example/d{document}"),
+    ..Default::default()
+  };
+  assert!(ground.app.store.file(item.id, &filed).unwrap());
+  assert!(ground.app.store.finished(item.id, document).unwrap());
+  ground.app.store.end_run(run, "closed", Some("answered"), None).unwrap();
+  item.id
+}
+
 /// The heading an investigation's comparison section stands under.
 fn comparison_heading() -> String {
   words::document()

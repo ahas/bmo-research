@@ -2,6 +2,31 @@
 
 use super::*;
 
+// A call of the archive kept with the owner its headers named, answered with the archive's refusal of a call
+// naming no owner (403) or both (400), none where it names one.
+fn keep_owned(
+  world: &Shared,
+  headers: &HeaderMap,
+  method: &Method,
+  uri: &Uri,
+  body: &Bytes,
+) -> Option<Response> {
+  let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_owned);
+  let named = Named {
+    key: header("Owner-Key"),
+    unit: header("Owner-Unit"),
+  };
+  let refusal = match (&named.key, &named.unit) {
+    (None, None) => Some((StatusCode::FORBIDDEN, "forbidden", "the call names no owner")),
+    (Some(_), Some(_)) => Some((StatusCode::BAD_REQUEST, "bad-request", "the call names two owners")),
+    _ => None,
+  };
+  keep_named(world, "artifact", named, method, uri, body);
+  refusal.map(|(status, code, error)| {
+    (status, axum::Json(json!({"code": code, "error": error}))).into_response()
+  })
+}
+
 async fn artifact_documents(
   State(w): State<Shared>,
   Query(q): Query<BTreeMap<String, String>>,
