@@ -1,0 +1,154 @@
+//! Agency going away or restarting under a run, waited out (`docs/runner.md`, 「Agency away」, 「Agency lost the
+//! session」).
+
+use super::*;
+
+/// Agency going away while a run's first session is being asked for — its drain answering 503 `stopping`,
+/// then its process gone, every connection refused — is waited out: the start is asked again once agency
+/// stands, and the run goes on to its answer (`docs/runner.md`, 「Agency away」).
+#[tokio::test]
+async fn agency_going_away_while_a_run_s_first_session_is_asked_is_waited_out() {
+  let (ground, _base, client) = served().await;
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.agency_goes_away_on = Some(("POST".into(), "/sessions".into()));
+    world.agency_away_for = 3;
+  }
+  client.ask_research(&basic_ask()).await.unwrap();
+
+  let run = closed(&ground, 1).await;
+  assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
+  assert!(
+    !ground.asked_path("agency-away", "POST", "/sessions").is_empty(),
+    "the start was asked again"
+  );
+  assert!(ground.app.store.holds(1).unwrap().is_empty());
+}
+
+/// Agency going away under a run's turn is waited out: the turn is sent again under the key it was first
+/// sent with, so agency attaches it to the turn it still carries, and the run goes on to its answer in the
+/// same session (`docs/runner.md`, 「Agency away」, 「A turn's send」).
+#[tokio::test]
+async fn agency_going_away_under_a_run_s_turn_sends_it_again_under_its_key() {
+  let (ground, _base, client) = served().await;
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.agency_goes_away_on = Some(("POST".into(), "/sessions/".into()));
+    world.agency_away_for = 3;
+  }
+  client.ask_research(&basic_ask()).await.unwrap();
+
+  let run = closed(&ground, 1).await;
+  assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
+  let away = ground.asked_path("agency-away", "POST", "/sessions/");
+  assert_eq!(away.len(), 2);
+  let key = away[0].body["key"].clone();
+  assert!(key.is_string(), "a turn is sent under a key: {:?}", away[0].body);
+  let name = away[0].body["name"].as_str().unwrap();
+  let sent = ground.turns_named(name);
+  assert!(!sent.is_empty() && away.iter().map(|a| &a.body).chain(&sent).all(|b| b["key"] == key));
+  let others: Vec<Value> =
+    ground.asked_path("agency", "POST", "/sessions/").into_iter().map(|a| a.body).collect();
+  assert!(
+    others.iter().all(|b| b["name"] == name || b["key"] != key),
+    "each turn has a key of its own"
+  );
+}
+
+/// A session's end that agency never answers before this unit's stop keeps its hold in the store, for the
+/// next start to end it (`docs/runner.md`, 「Agency away」, 「A restart」).
+#[tokio::test]
+async fn an_end_agency_never_answers_before_the_stop_keeps_its_hold() {
+  let (ground, _base, client) = served().await;
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.agency_goes_away_on = Some(("DELETE".into(), "/sessions/".into()));
+    world.agency_away_for = u32::MAX;
+  }
+  client.ask_research(&basic_ask()).await.unwrap();
+  for _ in 0..1500 {
+    if ground.world.lock().unwrap().agency_refusing > 0 {
+      break;
+    }
+    tokio::time::sleep(Duration::from_millis(10)).await;
+  }
+  ground.app.stop.ask();
+
+  closed(&ground, 1).await;
+  let held = ground.app.store.holds(1).unwrap();
+  assert!(held.iter().any(|(kind, _)| kind == "session"), "{held:?}");
+}
+
+/// A review's session on the settings' own checking road, as `started_on` names it.
+const CHECKING: &str = "claude-code · claude-sonnet-5-5";
+
+/// The seats each session the stand-in started went out on, in order.
+fn started_on(ground: &support::Ground) -> Vec<String> {
+  ground
+    .world
+    .lock()
+    .unwrap()
+    .session_seats
+    .values()
+    .map(|seat| seat.agent.clone().unwrap_or_else(|| format!("{} · {}", seat.provider, seat.model)))
+    .collect()
+}
+
+/// Agency restarting once a turn's end is handed back drops the session that turn stood in: the run ends that
+/// session all the same, its rounds go on in a session started as the same seat, and nothing is lost
+/// (`docs/runner.md`, 「Agency lost the session」).
+#[tokio::test]
+async fn agency_restarting_after_a_turn_ends_the_session_it_dropped_and_the_rounds_go_on() {
+  let (ground, _base, client) = served().await;
+  ground.world.lock().unwrap().agency_restarts_after = Some("research-1".into());
+  ground.world.lock().unwrap().raw.insert(1, mapped_result(&USUAL, &[]));
+  client.ask_research(&basic_ask()).await.unwrap();
+
+  let run = closed(&ground, 1).await;
+  assert_eq!((run.outcome.as_deref(), run.error.as_deref()), (Some("answered"), None));
+  assert_eq!(
+    started_on(&ground),
+    ["seat-01", "seat-01", "seat-01", CHECKING, "seat-01"],
+    "the task turn's, the passes', the rounds' and the narration's sessions go out as the run's seat, the \
+     review's on the checking road"
+  );
+  assert!(
+    ground
+      .asked_path("agency", "DELETE", "/sessions/voyager@run:1")
+      .iter()
+      .any(|a| a.method == "DELETE"),
+    "the session agency dropped with its restart is ended all the same, so its hold is let go"
+  );
+  assert_eq!(ground.turns_named("research-1-final").len(), 1);
+  assert!(ground.app.store.holds(1).unwrap().is_empty(), "no session is left standing");
+}
+
+/// Agency restarting while a run's session waits between its turns answers the next turn 404: the turn is
+/// sent once more on a session started again as the same seat (`docs/runner.md`, 「Agency lost the
+/// session」).
+#[tokio::test]
+async fn agency_restarting_between_turns_sends_the_turn_again_on_a_new_session() {
+  let (ground, _base, client) = served().await;
+  ground.world.lock().unwrap().agency_restarts_before = Some("research-1-final".into());
+  ground.world.lock().unwrap().raw.insert(1, mapped_result(&USUAL, &[]));
+  client.ask_research(&basic_ask()).await.unwrap();
+
+  let run = closed(&ground, 1).await;
+  assert_eq!((run.outcome.as_deref(), run.error.as_deref()), (Some("answered"), None));
+  assert_eq!(
+    started_on(&ground),
+    ["seat-01", "seat-01", "seat-01", "seat-01", CHECKING, "seat-01"],
+    "every session of the run, the one started again among them, goes out as its one seat, the review's on the \
+     checking road"
+  );
+  let rounds = sessions(&ground);
+  assert_eq!(rounds[2]["labels"], rounds[3]["labels"], "the session is started again the same way");
+  let finals = ground
+    .asked_path("agency", "POST", "/sessions/")
+    .into_iter()
+    .filter(|a| a.body["name"] == "research-1-final")
+    .map(|a| a.path)
+    .collect::<Vec<_>>();
+  assert_eq!(finals, ["/sessions/voyager@run:3/messages", "/sessions/voyager@run:4/messages"]);
+  assert!(ground.app.store.holds(1).unwrap().is_empty(), "no session is left standing");
+}
