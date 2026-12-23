@@ -81,10 +81,15 @@ watch(() => props.owner, () => void reread(), { immediate: true });
 watch(() => props.stamp, () => void follow());
 
 // The lent table reads on its own alone, so a list changed elsewhere draws it anew, unless a dialog stands that the drawing would drop.
+let owed = false;
 async function follow(): Promise<void> {
   const before = JSON.stringify(list.value);
   await reread();
-  if (before !== JSON.stringify(list.value) && document.querySelector('[role="dialog"], [role="alertdialog"]') === null) version.value += 1;
+  owed ||= before !== JSON.stringify(list.value);
+  if (owed && document.querySelector('[role="dialog"], [role="alertdialog"]') === null) {
+    owed = false;
+    version.value += 1;
+  }
 }
 
 const choices = computed(() => [
