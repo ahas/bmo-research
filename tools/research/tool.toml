@@ -194,3 +194,16 @@ capabilities = ["research.ask"]
 [entry.listing]
 line = "- presets — the node presets of the research mind map; changing one takes the editor relation on the research settings"
 order = 14
+
+# What a run line takes of this tool (bmo-pocket's docs/api.md, 「[[line]]」).
+[[line]]
+name = "chat"
+capabilities = ["research.ask"]
+
+[[line]]
+name = "search"
+shown = ["research/rulebook"]
+
+[[line]]
+name = "browse"
+shown = ["research/rulebook"]

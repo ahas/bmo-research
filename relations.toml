@@ -110,3 +110,159 @@ why = "The testbed probes the unit's health."
 # no relation: the calls of agency, the receiver, the artifact service, the voice unit, the gate, the arbiter, the
 #   job service, the calendar, the tool host and the account service are calls on those units' objects, which they
 #   declare and judge.
+
+# What the core gives this service today, asked for by itself (bmo-app-sdk's docs/attach.md).
+
+[[relation]]
+subject = "service:research"
+relation = "member"
+object = "web/account-service:root"
+why = "research calls the account service under its own key"
+
+[[relation]]
+subject = "service:research"
+relation = "editor"
+object = "receiver/instruction:*"
+why = "The research unit posts a run's words into the room it names."
+
+[[relation]]
+subject = "service:research"
+relation = "viewer"
+object = "receiver/room:*"
+why = "The research unit reads an owner's private room to find its recipient."
+
+[[relation]]
+subject = "service:research"
+relation = "editor"
+object = "agency/route:slot-requests"
+why = "The research unit launches and speaks with its research and translation runs."
+
+[[relation]]
+subject = "service:research"
+relation = "editor"
+object = "agency/route:sessions"
+why = "The research unit launches and speaks with its research and translation runs."
+
+[[relation]]
+subject = "service:research"
+relation = "editor"
+object = "agency/route:translation-runs"
+why = "The research unit launches and speaks with its research and translation runs."
+
+[[relation]]
+subject = "service:research"
+relation = "viewer"
+object = "agency/route:roles"
+why = "The research unit reads what a run is launched with."
+
+[[relation]]
+subject = "service:research"
+relation = "viewer"
+object = "agency/route:repositories"
+why = "The research unit reads what a run is launched with."
+
+[[relation]]
+subject = "service:research"
+relation = "viewer"
+object = "agency/route:launch-room"
+why = "The research unit reads what a run is launched with."
+
+[[relation]]
+subject = "service:research"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The research unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:research"
+relation = "editor"
+object = "job/item:*"
+why = "The research files its repair items into the todo queue."
+
+[[relation]]
+subject = "service:research"
+relation = "editor"
+object = "gate/translation:*"
+why = "Research has a text in another script read into English before a model takes it."
+
+[[relation]]
+subject = "service:research"
+relation = "editor"
+object = "pocket/host:root"
+why = "Research reads a namespace's listing and issues, then ends, the tool session each of its system calls and readings runs under."
+
+# What it asks of the services filling a slot (bmo-app-sdk's docs/slots.md).
+
+[[relation]]
+subject = "service:research"
+relation = "viewer"
+object = "common/documents:document"
+why = "Reads the filed documents its own work names."
+
+[[relation]]
+subject = "service:research"
+relation = "editor"
+object = "common/documents:document"
+why = "Files and changes the documents its own work makes."
+
+[[relation]]
+subject = "service:research"
+relation = "act_for"
+object = "common/documents:person"
+why = "Reads and files documents for the person a call is made for."
+
+[[relation]]
+subject = "service:research"
+relation = "act_for"
+object = "common/documents:unit"
+why = "Reads and files the documents of the unit a call is made for."
+
+[[relation]]
+subject = "service:research"
+relation = "act_for"
+object = "common/agenda:person"
+why = "Reads and writes events for the person a run is for."
+
+[[relation]]
+subject = "service:research"
+relation = "editor"
+object = "common/agenda:screen"
+why = "Writes the events a run files."
+
+[[relation]]
+subject = "service:research"
+relation = "editor"
+object = "agency/cards:demand"
+why = "Asks for the card a run's local model needs."
+
+[[relation]]
+subject = "service:research"
+relation = "viewer"
+object = "receiver/speech:voices"
+why = "Reads the voices a result can be read in."
+
+[[relation]]
+subject = "service:research"
+relation = "editor"
+object = "receiver/speech:syntheses"
+why = "Has a result read aloud."
+
+# What it opens to whoever asks for a slot it fills.
+
+[[relation]]
+subject = "common/research:person"
+relation = "act_for"
+object = "research/user:*"
+why = "Research is run for a person."
+
+[[relation]]
+subject = "common/research:screen"
+relation = "editor"
+object = "research/screen:*"
+why = "Research runs are asked for and read."
+
+[[relation]]
+subject = "common/branches:open"
+relation = "editor"
+object = "research/branch:*"
+why = "A run's branches are opened by whoever reads for it."

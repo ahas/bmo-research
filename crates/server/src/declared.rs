@@ -2,12 +2,14 @@
 //! 「Who calls」): the unit calls under its own key once it starts, and the whole list replaces what it declared
 //! before.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use bmo_chain::{Chain, Designed, identity_key, read_designed};
 
 use crate::App;
+use crate::attach;
 use crate::config::Settings;
 
 /// The namespace the unit's objects and its key stand under.
@@ -42,9 +44,21 @@ pub async fn declare(app: &App, pause: Duration) -> Result<(), String> {
   chain.declare_when_answered(&key, &lines()?, pause).await.map_err(|why| why.to_string())
 }
 
-/// The declaration made beside the serving: a failure is said once in the journal and the unit serves all the same.
-pub async fn keep_declared(app: Arc<App>, pause: Duration) {
+// The attachment of a service listening at `listening`, under the same account service the declaration goes to.
+async fn attach_to(app: &App, listening: SocketAddr, pause: Duration) -> Result<(), String> {
+  let web = app.peers.accounts()?;
+  let token = web.token.unwrap_or_default();
+
+  attach::announce(&web.address, &token, &own_key(&app.settings)?, listening, pause).await
+}
+
+/// The declaration made beside the serving, and the attachment stated after it: a failure is said once in the
+/// journal and the unit serves all the same.
+pub async fn keep_declared(app: Arc<App>, listening: SocketAddr, pause: Duration) {
   if let Err(why) = declare(&app, pause).await {
     eprintln!("bmo-research: the relations were not declared: {why}");
+  }
+  if let Err(why) = attach_to(&app, listening, pause).await {
+    eprintln!("bmo-research: the attachment was not stated: {why}");
   }
 }

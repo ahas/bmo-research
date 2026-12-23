@@ -63,7 +63,8 @@ pub async fn run() -> Result<(), String> {
   }
   let listener = tokio::net::TcpListener::bind(&listen).await.map_err(|e| format!("{listen}: {e}"))?;
   eprintln!("bmo-research: serving on http://{listen}");
-  tokio::spawn(crate::declared::keep_declared(app.clone(), crate::declared::PAUSE));
+  let listening = listener.local_addr().map_err(|e| format!("{listen}: {e}"))?;
+  tokio::spawn(crate::declared::keep_declared(app.clone(), listening, crate::declared::PAUSE));
   tokio::spawn(crate::owners::follow(app.clone(), bmo_app_attach::Pace::default()));
   tokio::spawn(crate::dive::daemon(app.clone()));
   let stopping = app.clone();

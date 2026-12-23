@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+pub mod attach;
 pub mod branches;
 pub mod callers;
 pub mod config;
