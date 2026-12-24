@@ -53,18 +53,6 @@ stay_up_seconds = 5
 [deploy.console]
 reach = "bin/bmo-research console-reach"
 
-# The console bundle the daemon serves from the release: its locked packages laid and its folder built inside
-# the release, where the settings' console folder reads it.
-[[deploy.step]]
-id = "console-bundle"
-phase = "before-flip"
-command = '''
-set -eu
-cd client
-bun install --frozen-lockfile
-bun run bundle
-'''
-
 # The key the daemon calls under, made once and left as it stands. The step is its own script, as the testbed's
 # `identity` verb writes the same key, so a deployment never waits on the testbed's own release to have the verb.
 [[deploy.step]]
@@ -90,6 +78,13 @@ set -eu
 bmo_dir="$(dirname "$(command -v bmo)")"
 ln -sfn "$HOME/.local/share/bmo-research/deploy/bin/bmo-research" "$bmo_dir/bmo-research"
 '''
+
+# The console bundle the daemon serves from the release, where the settings' console folder reads it: its locked
+# packages installed and its folder built inside client/ on the building machine, then copied into the release.
+[[build.step]]
+id = "console-bundle"
+dir = "client"
+command = "bun install --frozen-lockfile && bun run bundle && release=\"$(git rev-parse --show-toplevel)/../deploy-releases/$(git rev-parse HEAD | cut -c1-12)/client\" && mkdir -p \"$release\" && rm -rf \"$release/dist\" && cp -r dist \"$release/\""
 
 # The skills the runner composes a run of, each placed under the release's prompts/skills/ by the skills
 # repository's own placer on the building machine, a skill at a time as the commit's binary names them
