@@ -239,13 +239,18 @@ pub(crate) fn parts(text: &str) -> Vec<&str> {
   text.split("::").map(str::trim).collect()
 }
 
+/// The line saying a step of the run did not finish, which the document draws as an item of its unconfirmed
+/// part.
+pub(crate) const UNFINISHED: &str = "UNFINISHED:";
+
 // Whether a line opens a block or an entry line of its own, ending a menu.
 fn opens(line: &str) -> bool {
-  const OPENERS: [&str; 18] = [
+  const OPENERS: [&str; 19] = [
     "VERDICT:",
     "SUMMARY:",
     "SECTION:",
     "UNCONFIRMED:",
+    UNFINISHED,
     "===ITEM===",
     "SOURCE",
     "NAME:",
@@ -284,9 +289,18 @@ fn source_at(line: &str) -> Option<(String, String, String)> {
 // Whether a line opens a block of its own, so a picture and its source entry stand in one block.
 fn boundary(line: &str) -> bool {
   let line = line.trim();
-  ["VERDICT:", "SECTION:", "NAME:", "===ITEM===", "UNCONFIRMED:", "MENU:", "LISTEN:"]
-    .iter()
-    .any(|opener| line.starts_with(opener))
+  [
+    "VERDICT:",
+    "SECTION:",
+    "NAME:",
+    "===ITEM===",
+    "UNCONFIRMED:",
+    UNFINISHED,
+    "MENU:",
+    "LISTEN:",
+  ]
+  .iter()
+  .any(|opener| line.starts_with(opener))
 }
 
 // A picture's caption as its body writes it: what it shows, then the source entry it came from, so it reads
@@ -358,6 +372,8 @@ pub fn draw(result: &str, words: &Words) -> Drawn {
   // the unconfirmed list carries in their place.
   let mut unestablished: Vec<(String, Option<String>)> = Vec::new();
   let mut skipping = false;
+  // What the run left unfinished, each as its item of the unconfirmed list.
+  let mut unfinished: Vec<String> = Vec::new();
   let heading = |body: &mut Vec<String>, text: &str| {
     body.push(String::new());
     body.push(format!("## {text}"));
@@ -439,6 +455,8 @@ pub fn draw(result: &str, words: &Words) -> Drawn {
     } else if trimmed == "UNCONFIRMED:" {
       unconfirmed_at = Some(body.len());
       heading(&mut body, &words.unconfirmed);
+    } else if let Some(said) = after(trimmed, UNFINISHED) {
+      unfinished.push(format!("- {said}"));
     } else if trimmed == "===ITEM===" {
       body.push(String::new());
     } else if let Some(name) = after(trimmed, "NAME:") {
@@ -529,13 +547,14 @@ pub fn draw(result: &str, words: &Words) -> Drawn {
       body.push(line.to_owned());
     }
   }
-  let held: Vec<String> = unestablished
+  let mut held: Vec<String> = unestablished
     .into_iter()
     .map(|(name, held)| match held {
       Some(held) => format!("- {name}: {held}"),
       None => format!("- {name}"),
     })
     .collect();
+  held.extend(unfinished);
   match unconfirmed_at {
     Some(at) => {
       let start = at;

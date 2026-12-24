@@ -623,8 +623,9 @@ async fn research_turn(w: &Shared, name: &str) -> Response {
     let answer = world.check.clone().unwrap_or_else(|| "PASS".into());
     return axum::Json(json!({"outcome": "answered", "answer": answer})).into_response();
   }
-  if review && world.reviews_failing > 0 {
-    world.reviews_failing -= 1;
+  let named = world.turns_failing.iter().any(|failing| failing == name);
+  if named || review && world.reviews_failing > 0 {
+    world.reviews_failing = world.reviews_failing.saturating_sub(u32::from(!named));
     return axum::Json(json!({"state": "ended", "outcome": "failed", "answer": null, "text": [],
       "reason": REVIEW_REFUSAL}))
     .into_response();

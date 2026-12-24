@@ -1,6 +1,7 @@
 //! The review every research's document passes before it is filed (`docs/runner.md`, 「The review」).
 
 use super::*;
+use research_server::words::fill;
 
 /// What a review answers when it sends a document back: one fault and what it rests on.
 fn sent_back(fault: &str) -> String {
@@ -401,4 +402,97 @@ async fn the_review_passes_before_a_document_is_narrated_or_filed() {
   let filed_at = filed.iter().position(|l| l.kind == "filed").unwrap();
   let review_at = filed.iter().position(|l| l.kind == "review" && l.text.contains("passed")).unwrap();
   assert!(review_at < filed_at, "the review is over before the document is filed: {filed:?}");
+}
+
+/// A research a room asked, whose run is told there.
+fn room_ask() -> ResearchRunAsk {
+  ResearchRunAsk {
+    room_id: Some(5),
+    ..basic_ask()
+  }
+}
+
+#[tokio::test]
+async fn a_room_s_answer_reaches_it_whole_where_the_review_fails_twice() {
+  let (ground, _base, client) = served().await;
+  ground.world.lock().unwrap().reviews_failing = 2;
+  ground.world.lock().unwrap().raw.insert(1, mapped_result(&USUAL, &[]));
+  client.ask_research(&room_ask()).await.unwrap();
+
+  let run = closed(&ground, 1).await;
+  assert_eq!((run.outcome.as_deref(), run.error.as_deref()), (Some("answered"), None));
+  let filed = ground.run_documents();
+  assert_eq!(filed.len(), 1);
+  let unfinished = &words::search_document("en").unfinished_review;
+  assert!(
+    filed[0]["body"].as_str().unwrap().contains(&format!("- {unfinished}")),
+    "{}",
+    filed[0]["body"]
+  );
+  assert_eq!(run.narrations, ["en".to_string()]);
+  assert!(!ground.spoken().concat().contains(unfinished.as_str()), "the script says nothing of it");
+  let narration = &ground.turns_named("research-1-narration")[0];
+  assert!(!narration["prompt"].as_str().unwrap().contains("UNFINISHED:"), "nor is its writer told");
+  let told = ground.asked_path("receiver", "POST", "/instructions");
+  let order = told[0].body["said"]["order"].as_str().unwrap();
+  assert!(order.contains("https://share.example/d901"), "{order}");
+  assert!(!order.contains(unfinished.as_str()), "the answer in brief stays the answer: {order}");
+  let log = ground.app.store.research_log(1).unwrap();
+  assert!(
+    log.iter().any(|l| l.kind == "review"
+      && l.text.contains("did not finish")
+      && l.text.contains(support::REVIEW_REFUSAL)),
+    "{log:?}"
+  );
+}
+
+/// The body of the one document a room's run filed, once it closed answered with `failing` failed.
+async fn filed_with_failing(failing: &str, faults: usize) -> String {
+  let (ground, _base, client) = served().await;
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.turns_failing = vec![failing.into()];
+    world.raw.insert(1, mapped_result(&USUAL, &[]));
+    world.review = (0..faults).map(|_| sent_back("No source carries the verdict's price.")).collect();
+  }
+  client.ask_research(&room_ask()).await.unwrap();
+
+  let run = closed(&ground, 1).await;
+  assert_eq!((run.outcome.as_deref(), run.error.as_deref()), (Some("answered"), None));
+  let filed = ground.run_documents();
+  assert_eq!(filed.len(), 1);
+  filed[0]["body"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn a_rewrite_or_a_settle_that_fails_files_the_room_s_document_with_the_faults_left() {
+  let unfinished = fill(
+    &words::search_document("en").unfinished_rewrite,
+    &[("faults", "No source carries the verdict's price.")],
+  );
+  let sends = words::runner().review.sends;
+  for (failing, faults) in [("research-1-rewrite-1", 1), ("research-1-settle", sends + 1)] {
+    let body = filed_with_failing(failing, faults).await;
+    assert!(body.contains(&format!("- {unfinished}")), "{failing}: {body}");
+  }
+}
+
+#[tokio::test]
+async fn a_fill_that_fails_is_said_in_the_room_s_document() {
+  let (ground, _base, client) = served().await;
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.turns_failing = vec!["research-1-fill-1".into()];
+    world.raw.insert(1, unshown_result(1));
+    world.rewrite = Some(unshown_result(1).replace(
+      "It began in 2019 [1].\n",
+      "It began in 2019 [1].\nPICTURES: none :: the maker's history page carries text alone\n",
+    ));
+  }
+  client.ask_research(&room_ask()).await.unwrap();
+
+  let run = closed(&ground, 1).await;
+  assert_eq!((run.outcome.as_deref(), run.error.as_deref()), (Some("answered"), None));
+  let body = ground.run_documents()[0]["body"].as_str().unwrap().to_owned();
+  assert!(body.contains(&words::search_document("en").unfinished_fill), "{body}");
 }

@@ -453,8 +453,15 @@ pub(super) async fn tell(app: &App, run: i64, told: &Value) -> bool {
 }
 
 /// The structure lines a result's blocks open with, which end the block before them.
-const BLOCK_OPENERS: [&str; 6] =
-  ["VERDICT:", "SUMMARY:", "SECTION:", "UNCONFIRMED:", "===ITEM===", "SOURCE "];
+const BLOCK_OPENERS: [&str; 7] = [
+  "VERDICT:",
+  "SUMMARY:",
+  "SECTION:",
+  "UNCONFIRMED:",
+  document::UNFINISHED,
+  "===ITEM===",
+  "SOURCE ",
+];
 
 // The block a structure line opens, to the next one, where the result writes it.
 fn block(result: &str, opener: &str) -> Option<String> {

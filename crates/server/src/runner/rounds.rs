@@ -49,6 +49,7 @@ pub(super) async fn node_passes(
       seated(app, going, sitting, &digging, "agency started no session for the passes").await
     {
       note(app, run, "node", &format!("The node passes' session did not start: {why}"));
+      going.leave(Step::Nodes);
       break;
     }
     let (node, holds) = match held.map.nodes.iter().find(|node| node.key == key) {
@@ -65,6 +66,7 @@ pub(super) async fn node_passes(
       Ok(answer) => answer,
       Err(why) => {
         note(app, run, "node", &format!("The pass over {node} did not answer: {why}"));
+        going.leave(Step::Nodes);
         break;
       }
     };
@@ -116,6 +118,7 @@ pub(super) async fn rounds(
         "round",
         &format!("The rounds' session did not start, so the first answer stands: {why}"),
       );
+      going.leave(Step::Rounds);
       return Ok(first);
     }
   }
@@ -136,6 +139,7 @@ pub(super) async fn rounds(
       }
       Err(why) => {
         note(app, run, "round", &format!("The round {name} did not answer: {why}"));
+        going.leave(Step::Rounds);
         break;
       }
     }
@@ -240,6 +244,7 @@ async fn fill_rounds(
         "fill",
         &format!("The fill's session did not start, so the result stands: {why}"),
       );
+      going.leave(Step::Fill);
       break;
     }
     let question = fill(
@@ -260,6 +265,7 @@ async fn fill_rounds(
       Ok(answer) => answer,
       Err(why) => {
         note(app, run, "fill", &format!("The fill did not answer, so the result stands: {why}"));
+        going.leave(Step::Fill);
         break;
       }
     };

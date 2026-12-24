@@ -605,6 +605,16 @@ fn unestablished(language: &str) -> String {
   format!(" ({})", words::search_document(language).not_established)
 }
 
+/// A step of a run that did not finish.
+enum Step {
+  Nodes,
+  Rounds,
+  Fill,
+  Review,
+  /// The rewrite or the settle, with the faults it was asked to correct.
+  Rewrite(Vec<String>),
+}
+
 /// A run under way: what it was composed of and what it holds.
 struct Going {
   run: i64,
@@ -639,6 +649,8 @@ struct Going {
   chooses: bool,
   /// The first loss the run met, what it stands on going away (「A cut run」), or none.
   lost: Mutex<Option<String>>,
+  /// The steps a room's run left unfinished, which its document says (「A step left unfinished」).
+  unfinished: Mutex<Vec<Step>>,
   /// The account or the unit the run is asked for, its document filed for; none files nothing.
   owner: Option<Owner>,
 }
@@ -683,6 +695,13 @@ impl Going {
       self.lose(&why);
     }
     why
+  }
+
+  /// A step that did not finish, kept for a room's run, whose document says it.
+  fn leave(&self, step: Step) {
+    if self.filing == Filing::Room {
+      self.unfinished.lock().unwrap_or_else(|e| e.into_inner()).push(step);
+    }
   }
 
   fn loss(&self) -> Option<String> {
@@ -908,6 +927,7 @@ pub async fn launch(
     mapped: mapped.map(OnceLock::from).unwrap_or_default(),
     chooses,
     lost: Mutex::new(None),
+    unfinished: Mutex::default(),
     owner,
   };
   let signal = app.run_stop_signal(run);
@@ -1127,6 +1147,7 @@ async fn finished(
     return Ok(document);
   }
   let document = nodes_kept(app, going, document).await;
+  let document = unfinished_said(app, going, document).await;
   Ok(narrated(app, going, sitting, &writer.bounded(), document).await)
 }
 
@@ -1145,18 +1166,8 @@ async fn nodes_kept(app: &App, going: &Going, document: String) -> String {
   let mut named = Vec::new();
   for node in lacking {
     let name = mindmap::node_name(node, language);
-    let mut holds = node.holds.clone();
-    if language == "ko" && !document::has_hangul(&holds) {
-      match translation::section(app, subject, &holds).await {
-        Ok(korean) => holds = korean,
-        Err(why) => note(
-          app,
-          run,
-          "node",
-          &format!("What the node {} holds was not translated, so it stands as written: {why}", node.key),
-        ),
-      }
-    }
+    let what = format!("What the node {} holds", node.key);
+    let holds = worded(app, run, ("node", &what), language, subject, node.holds.clone()).await;
     sections.push(format!("SECTION: {name}{}\nNODE: {}\n- {holds}\n", unestablished(language), node.key));
     named.push(mindmap::node_label(&node.key, name));
   }
@@ -1170,6 +1181,63 @@ async fn nodes_kept(app: &App, going: &Going, document: String) -> String {
     "node",
     &format!("These nodes stand in the document marked as not established: {}.", named.join(", ")),
   );
+  kept
+}
+
+/// `text` in the document's language: an English one translated for a Korean document, and left as written,
+/// the log saying under `kind` why `what` was not translated, where the translation does not come.
+async fn worded(
+  app: &App,
+  run: i64,
+  (kind, what): (&str, &str),
+  language: &str,
+  subject: &str,
+  text: String,
+) -> String {
+  if language != "ko" || document::has_hangul(&text) {
+    return text;
+  }
+  match translation::section(app, subject, &text).await {
+    Ok(korean) => korean,
+    Err(why) => {
+      note(app, run, kind, &format!("{what} was not translated, so it stands as written: {why}"));
+      text
+    }
+  }
+}
+
+/// The document with an `UNFINISHED:` line for each step the run left unfinished, which the document draws as an
+/// item of its unconfirmed part, and kept as what the run wrote (`docs/runner.md`, 「A step left unfinished」).
+async fn unfinished_said(app: &App, going: &Going, document: String) -> String {
+  let steps = std::mem::take(&mut *going.unfinished.lock().unwrap_or_else(|e| e.into_inner()));
+  if steps.is_empty() {
+    return document;
+  }
+  let run = going.run;
+  let language = document::run_language(going.ask.language.as_deref(), &going.ask.query);
+  let words = words::search_document(language);
+  let subject = head_line(&document, "TITLE:").unwrap_or_default();
+  let mut lines = Vec::new();
+  for step in steps {
+    let said = match step {
+      Step::Nodes => words.unfinished_nodes.clone(),
+      Step::Rounds => words.unfinished_rounds.clone(),
+      Step::Fill => words.unfinished_fill.clone(),
+      Step::Review => words.unfinished_review.clone(),
+      Step::Rewrite(faults) => {
+        let what = ("review", "The faults left standing");
+        let faults = worded(app, run, what, language, subject, faults.join("; ")).await;
+        fill(&words.unfinished_rewrite, &[("faults", &faults)])
+      }
+    };
+    // The line holds the whole item, so a fault or a translation of several lines is folded into it.
+    let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+    lines.push(format!("{} {said}", document::UNFINISHED));
+  }
+  let kept = mindmap::with_sections(&document, &lines.join("\n"));
+  if let Err(why) = app.store.keep_research_written(run, &kept) {
+    eprintln!("bmo-research: research {run}'s result was not kept: {why}");
+  }
   kept
 }
 

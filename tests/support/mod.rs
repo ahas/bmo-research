@@ -234,6 +234,8 @@ pub struct World {
   pub review: VecDeque<String>,
   /// How many review turns still end failed, having written nothing, each saying `REVIEW_REFUSAL` for why.
   pub reviews_failing: u32,
+  /// The turns, by their whole names, that end failed with nothing written.
+  pub turns_failing: Vec<String>,
   /// What a rewrite turn writes; none writes the run's own result again.
   pub rewrite: Option<String>,
   /// What a settle turn writes, once the last rewrite is spent; none writes the run's own result again.

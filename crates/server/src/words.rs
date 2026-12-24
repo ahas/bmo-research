@@ -482,6 +482,13 @@ pub struct SearchDocumentWords {
   /// The mark a section's name ends in, in brackets, where the runner kept a node nothing was established
   /// on, so the unconfirmed list carries it in place of a section.
   pub not_established: String,
+  /// What the unconfirmed list says of a step that did not finish: the node passes, the rounds, the fill, the
+  /// review, and the rewrite or settle, whose `{faults}` is set to the faults it left standing.
+  pub unfinished_nodes: String,
+  pub unfinished_rounds: String,
+  pub unfinished_fill: String,
+  pub unfinished_review: String,
+  pub unfinished_rewrite: String,
 }
 
 /// The words a run's document is written in, by language (`ko` or `en`, the two `document::language_of` gives).

@@ -63,8 +63,9 @@ pub(super) async fn narrated(
 /// a session of its own, whose answer is `PASS` or the faults that send the document back. Each finding sends
 /// the whole document to a session of the run's own standing for a whole rewrite, at most `[review]` `sends`
 /// times; once those are spent the run ends with the faults its review still names, and nothing is filed. A
-/// references run is read by the drawing service and reviewed by no one. Answers the document to file, or why
-/// there is none.
+/// room's run whose review or rewrite does not finish files the document as it stands (「A step left
+/// unfinished」). A references run is read by the drawing service and reviewed by no one. Answers the document to
+/// file, or why there is none.
 pub(super) async fn reviewed(
   app: &App,
   going: &Going,
@@ -82,21 +83,11 @@ pub(super) async fn reviewed(
   let mut ask = 0;
   loop {
     ask += 1;
-    seated(app, going, sitting, &reader, "agency started no session for the review").await?;
     let name = format!("research-{run}-review-{ask}");
     let prompt = review_prompt(going.task(), &document);
-    let answer = match turn(app, going, sitting, &name, &prompt, Kept::Named).await {
-      Err(why) if going.filing == Filing::Room && !app.stop.asked() && reader.leave_own_seat(sitting) => {
-        note(
-          app,
-          run,
-          "review",
-          &format!("The review on the checking road failed, so it goes out on the run's own seat: {why}"),
-        );
-        seated(app, going, sitting, &reader, "agency started no session for the review").await?;
-        turn(app, going, sitting, &format!("{name}-own"), &prompt, Kept::Named).await?
-      }
-      answered => answered?,
+    let answer = match review_asked(app, going, sitting, &mut reader, &name, &prompt).await {
+      Ok(answer) => answer,
+      Err(why) => return left_as_it_stands(app, going, ("review", Step::Review), why, document),
     };
     let mut found = match review::read(&answer) {
       review::Answer::Pass => {
@@ -153,25 +144,92 @@ pub(super) async fn reviewed(
       if review::any_fatal(&found) {
         return Err(format!("the review still names faults after {sends} rewrites: {left}"));
       }
-      return statements_settled(app, going, sitting, writer, &said, document, found.len()).await;
+      return statements_settled(app, going, sitting, writer, &found, document).await;
     }
     note(app, run, "review", &format!("The review sent the document back, {said}"));
-    seated(app, going, sitting, writer, "agency started no session for the rewrite").await?;
-    let rewrite = format!("research-{run}-rewrite-{ask}");
-    let rewritten = turn(
-      app,
-      going,
-      sitting,
-      &rewrite,
-      &rewrite_prompt(&said, going.task(), &document),
-      Kept::Result,
-    )
-    .await?;
+    let name = format!("research-{run}-rewrite-{ask}");
+    let prompt = rewrite_prompt(&said, going.task(), &document);
+    let what = "agency started no session for the rewrite";
+    let rewritten = match written_again(app, going, sitting, writer, (what, &name), &prompt).await {
+      Ok(rewritten) => rewritten,
+      Err(why) => {
+        let step = Step::Rewrite(faults_of(&found));
+        return left_as_it_stands(app, going, ("rewrite", step), why, document);
+      }
+    };
     document = whole(app, going, sitting, rewritten).await;
     if let Err(why) = app.store.keep_research_written(run, &document) {
       eprintln!("bmo-research: research {run}'s rewritten result was not kept: {why}");
     }
   }
+}
+
+/// The review turn `name`, in a session of the reader's standing. A room's run whose turn on the checking road
+/// does not come back asks it once more on the run's own seat, where the reader then stays.
+async fn review_asked(
+  app: &App,
+  going: &Going,
+  sitting: &mut Sitting,
+  reader: &mut Seating,
+  name: &str,
+  prompt: &str,
+) -> Result<String, String> {
+  let what = "agency started no session for the review";
+  seated(app, going, sitting, reader, what).await?;
+  match turn(app, going, sitting, name, prompt, Kept::Named).await {
+    Err(why) if going.filing == Filing::Room && !app.stop.asked() && reader.leave_own_seat(sitting) => {
+      note(
+        app,
+        going.run,
+        "review",
+        &format!("The review on the checking road failed, so it goes out on the run's own seat: {why}"),
+      );
+      seated(app, going, sitting, reader, what).await?;
+      turn(app, going, sitting, &format!("{name}-own"), prompt, Kept::Named).await
+    }
+    answered => answered,
+  }
+}
+
+/// The turn `name` that writes the document again, in a session of the writer's standing; `what` says of a
+/// session agency did not start.
+async fn written_again(
+  app: &App,
+  going: &Going,
+  sitting: &mut Sitting,
+  writer: &Seating,
+  (what, name): (&str, &str),
+  prompt: &str,
+) -> Result<String, String> {
+  seated(app, going, sitting, writer, what).await?;
+  turn(app, going, sitting, name, prompt, Kept::Result).await
+}
+
+/// What a step of the review that did not finish comes to: a room's run files the document as it stands, the
+/// step kept for the document to say, and any other run, or one this unit's stop cut, ends with why.
+fn left_as_it_stands(
+  app: &App,
+  going: &Going,
+  (named, step): (&str, Step),
+  why: String,
+  document: String,
+) -> Result<String, String> {
+  if going.filing != Filing::Room || app.stop.asked() {
+    return Err(why);
+  }
+  note(
+    app,
+    going.run,
+    "review",
+    &format!("The {named} did not finish, so the document is filed as it stands: {why}"),
+  );
+  going.leave(step);
+  Ok(document)
+}
+
+/// The faults of the findings, each as its line wrote it.
+fn faults_of(findings: &[review::Finding]) -> Vec<String> {
+  findings.iter().map(|finding| finding.fault.clone()).collect()
 }
 
 /// The orders a fill is given for what it is asked: the section order where a section is to be shown, the
@@ -220,31 +278,34 @@ fn unshown_findings(sections: &[String]) -> Vec<review::Finding> {
 /// A document whose last allowed review still names faults of single statements alone, and none that leaves
 /// it worth nothing (`docs/runner.md`, 「The review」): its writer is asked once, searching nothing more, to
 /// take each named statement out or move it into the unconfirmed part, and that answer is filed, the log
-/// saying what was settled so. A settle that does not answer ends the run with the faults still named.
+/// saying what was settled so. A settle that does not finish files a room's document as it stands and ends any
+/// other run with the faults still named.
 async fn statements_settled(
   app: &App,
   going: &Going,
   sitting: &mut Sitting,
   writer: &Seating,
-  said: &str,
+  found: &[review::Finding],
   document: String,
-  faults: usize,
 ) -> Result<String, String> {
   let (run, sends) = (going.run, words::runner().review.sends);
-  let left: String = said.chars().take(1500).collect();
-  let failed =
-    |why: String| format!("the review still names faults after {sends} rewrites: {left} ({why})");
-  seated(app, going, sitting, writer, "agency started no session for the settle")
-    .await
-    .map_err(failed)?;
-  let question = fill(&words::runner().review.settle, &[("findings", said)]);
+  let (said, faults) = (review::list(found), found.len());
+  let question = fill(&words::runner().review.settle, &[("findings", &said)]);
   let prompt = format!(
     "{question}\n\n## The task it was asked with\n\n{}\n\n## The document\n\n{document}",
     going.task()
   );
-  let answer = turn(app, going, sitting, &format!("research-{run}-settle"), &prompt, Kept::Result)
-    .await
-    .map_err(failed)?;
+  let name = format!("research-{run}-settle");
+  let what = "agency started no session for the settle";
+  let answer = match written_again(app, going, sitting, writer, (what, &name), &prompt).await {
+    Ok(answer) => answer,
+    Err(why) => {
+      let left: String = said.chars().take(1500).collect();
+      let why = format!("the review still names faults after {sends} rewrites: {left} ({why})");
+      let step = Step::Rewrite(faults_of(found));
+      return left_as_it_stands(app, going, ("settle", step), why, document);
+    }
+  };
   let document = whole(app, going, sitting, answer).await;
   if let Err(why) = app.store.keep_research_written(run, &document) {
     eprintln!("bmo-research: research {run}'s settled result was not kept: {why}");

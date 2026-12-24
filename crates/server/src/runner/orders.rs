@@ -183,7 +183,12 @@ pub fn round_prompt(question: &str, task: &str, last: &str) -> String {
 pub fn narration_prompt(task: &str, last: &str) -> Result<String, String> {
   let ask = &words::runner().narration;
   let rule = rulebook_sections(&ask.rulebook, std::slice::from_ref(&ask.section))?;
-  Ok(round_prompt(&format!("{}\n\n{rule}", ask.question), task, last))
+  // A step left unfinished is said in the document alone and is no part of the script.
+  let spoken: Vec<&str> = last
+    .lines()
+    .filter(|line| document::after(line, document::UNFINISHED).is_none())
+    .collect();
+  Ok(round_prompt(&format!("{}\n\n{rule}", ask.question), task, &spoken.join("\n")))
 }
 
 /// The instructions a review session is started with: the search-kinds rulebook's section on the shape of a

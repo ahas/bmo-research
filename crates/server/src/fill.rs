@@ -22,8 +22,9 @@ const NAME: &str = "NAME:";
 const SECTION: &str = "SECTION:";
 
 /// The lines that close the section standing before them: another section, an entry, which carries pictures
-/// of its own, the answer, the unconfirmed part and the narration.
-const SECTION_ENDS: [&str; 5] = [SECTION, ITEM, "VERDICT:", "UNCONFIRMED:", "LISTEN:"];
+/// of its own, the answer, the unconfirmed part, a step left unfinished and the narration.
+const SECTION_ENDS: [&str; 6] =
+  [SECTION, ITEM, "VERDICT:", "UNCONFIRMED:", document::UNFINISHED, "LISTEN:"];
 
 /// The head line marking study material, whose parts are its markdown headings rather than `SECTION:` lines.
 const LEARNING: &str = "KIND: learning";

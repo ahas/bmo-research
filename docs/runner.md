@@ -440,6 +440,8 @@ link, because those are what the runner, and nothing else, gives a run.
     `none` or the language's word for it (`absent` in `prompts/search/document.toml`) is left out, a
     `REVIEW:` line with such a rating is drawn without the rating, and an `UNCONFIRMED:` heading with nothing
     under it is left out.
+  - **a step left unfinished:** an `UNFINISHED:` line is drawn as an item of the unconfirmed part, the part made
+    before the sources where the result has none (「A step left unfinished」).
   - **the narration:** a `LISTEN:` script is lifted out of the body and given to the document as sound: a
     run told to its room has it attached at the document's head (「The narration's sound」), a deep dive's
     page beside its page (「The deep dive's page」).
@@ -722,12 +724,24 @@ daemon finishes, held first to the shape the deep dive asked for.
   still names faults and none is `FATAL:`, the writer is asked once more, with the settle question and no new
   search, to take each named statement out or move it into the unconfirmed part, in a turn named
   `research-<run>-settle`; that answer is held to its shape and filed unreviewed, the log naming what was
-  settled so. Where one is `FATAL:`, or the settle does not answer, nothing is filed and no room is told a link:
-  the run closes `failed` with the faults it still holds named in its error, and a review turn that does not come back on the run's own seat ends the run as any turn that does
-  (「A cut run」). A deep dive's try counts that failure and its next continues from the last document written
+  settled so. Where one is `FATAL:`, nothing is filed and no room is told a link: the run closes `failed` with
+  the faults it still holds named in its error. On a run not told to a room, a settle that does not answer ends
+  the run the same way, and a review or rewrite turn that does not come back ends it as any turn that does
+  (「A cut run」); a run told to a room files its document instead (「A step left unfinished」). A deep dive's try counts that failure and its next continues from the last document written
   (「A run that continues」), so a retried dive researches nothing twice and runs the review from where the
   document stood; once its tries are spent the item is blocked and its repair worker is handed those faults.
 - **Every ask, finding and rewrite is written into the run's log** under `review`.
+
+## A step left unfinished
+
+- **A run told to a room files the answer it has** where a later step's session does not start or its turn does
+  not come back with anything: a node pass, a round, the fill, the review, the rewrite or the settle. The review,
+  rewrite and settle leave the document as it stood before them, the reason logged under `review`. A run this
+  unit's stop cuts files nothing that way.
+- **The document says each such step.** Before the narration the runner writes an `UNFINISHED:` line per step
+  into what the run wrote, its sentence from `prompts/search/document.toml`; the rewrite's and settle's sentence
+  names the faults left standing, translated for a Korean document. The answer in brief and the narration leave
+  these lines out.
 
 ## The page check
 
@@ -901,9 +915,9 @@ daemon finishes, held first to the shape the deep dive asked for.
 - **A run that met a loss and filed no document closes `cut`,** its error naming the first loss; one that
   filed its document all the same closes `answered`. A round, the whole document or the narration that did
   not come for a loss leaves the result as it stands, as any turn that does not answer does, and the result
-  is then judged as ever.
-- **Anything else that ends a run with no document closes it `failed`:** a turn that wrote nothing while the
-  run went on, agency refusing a call for what it asked (another 4xx), a result short of its shape,
+  is then judged as ever. So does a review, rewrite or settle of a run told to a room (「A step left unfinished」).
+- **Anything else that ends a run with no document closes it `failed`:** a turn the document depends on that
+  wrote nothing while the run went on, agency refusing a call for what it asked (another 4xx), a result short of its shape,
   or a filing that did not go through. A deep dive's try reads the outcome: a cut run's try is not counted,
   a failed one's is (`docs/api.md`, 「The deep dive」).
 - **A cut run asked for a room tells it as a cut run** (「The room」), and the cut of a stop or a restart
