@@ -1167,7 +1167,10 @@ async fn nodes_kept(app: &App, going: &Going, document: String) -> String {
   for node in lacking {
     let name = mindmap::node_name(node, language);
     let what = format!("What the node {} holds", node.key);
-    let holds = worded(app, run, ("node", &what), language, subject, node.holds.clone()).await;
+    let holds = match document::has_hangul(&node.holds) {
+      true => node.holds.clone(),
+      false => worded(app, run, ("node", &what), language, subject, node.holds.clone()).await,
+    };
     sections.push(format!("SECTION: {name}{}\nNODE: {}\n- {holds}\n", unestablished(language), node.key));
     named.push(mindmap::node_label(&node.key, name));
   }
@@ -1184,8 +1187,8 @@ async fn nodes_kept(app: &App, going: &Going, document: String) -> String {
   kept
 }
 
-/// `text` in the document's language: an English one translated for a Korean document, and left as written,
-/// the log saying under `kind` why `what` was not translated, where the translation does not come.
+/// English `text` in the document's language: translated for a Korean document, and left as written, the log
+/// saying under `kind` why `what` was not translated, where the translation does not come.
 async fn worded(
   app: &App,
   run: i64,
@@ -1194,7 +1197,7 @@ async fn worded(
   subject: &str,
   text: String,
 ) -> String {
-  if language != "ko" || document::has_hangul(&text) {
+  if language != "ko" {
     return text;
   }
   match translation::section(app, subject, &text).await {
@@ -1226,7 +1229,7 @@ async fn unfinished_said(app: &App, going: &Going, document: String) -> String {
       Step::Review => words.unfinished_review.clone(),
       Step::Rewrite(faults) => {
         let what = ("review", "The faults left standing");
-        let faults = worded(app, run, what, language, subject, faults.join("; ")).await;
+        let faults = worded(app, run, what, language, subject, faults.join(" ")).await;
         fill(&words.unfinished_rewrite, &[("faults", &faults)])
       }
     };

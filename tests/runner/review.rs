@@ -496,3 +496,30 @@ async fn a_fill_that_fails_is_said_in_the_room_s_document() {
   let body = ground.run_documents()[0]["body"].as_str().unwrap().to_owned();
   assert!(body.contains(&words::search_document("en").unfinished_fill), "{body}");
 }
+
+#[tokio::test]
+async fn a_korean_document_says_the_faults_left_in_korean_though_they_quote_a_korean_name() {
+  let (ground, _base, client) = served().await;
+  let fault = format!("The section {:?} carries no source.", words::search_document("ko").grounds);
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.turns_failing = vec!["research-1-rewrite-1".into()];
+    world.raw.insert(1, mapped_result(&USUAL, &[]));
+    world.review = [sent_back(&fault)].into();
+  }
+  client
+    .ask_research(&ResearchRunAsk {
+      language: Some("ko".into()),
+      ..room_ask()
+    })
+    .await
+    .unwrap();
+
+  closed(&ground, 1).await;
+  let unfinished = fill(
+    &words::search_document("ko").unfinished_rewrite,
+    &[("faults", support::translated(&fault).trim())],
+  );
+  let body = ground.run_documents()[0]["body"].as_str().unwrap().to_owned();
+  assert!(body.contains(&format!("- {unfinished}")), "{body}");
+}
