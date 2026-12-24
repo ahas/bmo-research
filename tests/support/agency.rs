@@ -9,6 +9,9 @@ pub const ROLES: [&str; 3] = ["voyager", "seeker", "scout"];
 /// The role a repository's worker runs as, which the stand-in agency holds beside the research roles.
 pub const WORKER_ROLE: &str = "worker";
 
+/// Why a failing review turn says it failed.
+pub const REVIEW_REFUSAL: &str = "no login of it belongs to whom the run is for";
+
 /// The seat a session goes out on: the agent of its role it is, where one was named, and the road it goes
 /// out on.
 #[derive(Debug, Clone, PartialEq)]
@@ -619,6 +622,12 @@ async fn research_turn(w: &Shared, name: &str) -> Response {
     }
     let answer = world.check.clone().unwrap_or_else(|| "PASS".into());
     return axum::Json(json!({"outcome": "answered", "answer": answer})).into_response();
+  }
+  if review && world.reviews_failing > 0 {
+    world.reviews_failing -= 1;
+    return axum::Json(json!({"state": "ended", "outcome": "failed", "answer": null, "text": [],
+      "reason": REVIEW_REFUSAL}))
+    .into_response();
   }
   if review {
     let answer = world.review.pop_front().unwrap_or_else(|| "PASS".into());

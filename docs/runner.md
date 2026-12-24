@@ -662,7 +662,9 @@ daemon finishes, held first to the shape the deep dive asked for.
 - **The review goes out on the checking road** of the research settings (`verifyProvider`, `verifyModel`): a
   start naming no agent and that road whole, the run's `askedBy` kept, and no `demandId`. Where the settings
   name no provider or model, or agency refuses that start, it goes out on the run's own seat and demand, the
-  run's log saying under `review` why a refused road was not used.
+  run's log saying under `review` why a refused road was not used. On a run told to a room, a review turn on the
+  checking road that fails or writes nothing is asked once more on the run's own seat, as
+  `research-<run>-review-<n>-own`, the log saying why, and the run's later reviews go out on that seat too.
 - **The review's session** is started with the run's record opening no branch (`branches` 0
   and no `branchesAt` or `branchesToken`) and with the capabilities the settings name that are `web.read` and
   `web.rulebooks` and no other: it opens the pages a document cites and reads the rulebooks it judges against,
@@ -721,7 +723,7 @@ daemon finishes, held first to the shape the deep dive asked for.
   search, to take each named statement out or move it into the unconfirmed part, in a turn named
   `research-<run>-settle`; that answer is held to its shape and filed unreviewed, the log naming what was
   settled so. Where one is `FATAL:`, or the settle does not answer, nothing is filed and no room is told a link:
-  the run closes `failed` with the faults it still holds named in its error, and a review turn that does not come back ends the run as any turn that does
+  the run closes `failed` with the faults it still holds named in its error, and a review turn that does not come back on the run's own seat ends the run as any turn that does
   (「A cut run」). A deep dive's try counts that failure and its next continues from the last document written
   (「A run that continues」), so a retried dive researches nothing twice and runs the review from where the
   document stood; once its tries are spent the item is blocked and its repair worker is handed those faults.

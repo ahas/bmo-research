@@ -276,6 +276,16 @@ impl Seating {
     }
     reader
   }
+
+  /// Where the session `sitting` stands in went out on a seat of its standing's own, this standing gives its
+  /// seat up and goes out on the run's from now on. Answers whether it did.
+  pub(super) fn leave_own_seat(&mut self, sitting: &Sitting) -> bool {
+    let apart = sitting.started.as_ref().is_some_and(|started| started.seat.is_some());
+    if apart {
+      self.seat = None;
+    }
+    apart
+  }
 }
 
 /// What the run stands on in agency now (`docs/runner.md`, 「The run's sessions」): the session it works in, what

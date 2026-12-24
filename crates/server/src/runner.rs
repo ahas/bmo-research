@@ -1343,10 +1343,19 @@ async fn turn(
     .map(String::as_str);
   let _ = app.store.keep_research_turn(going.run, name, wrote);
   if text.trim().is_empty() {
-    let outcome = answered["outcome"].as_str().unwrap_or("no outcome");
-    return Err(format!("the turn {name} wrote nothing ({outcome})"));
+    return Err(wrote_nothing(name, &answered));
   }
   Ok(text)
+}
+
+/// Why the turn `name` wrote nothing, as its end says it: the outcome, and agency's reason where it gives one.
+fn wrote_nothing(name: &str, turned: &Value) -> String {
+  let outcome = turned["outcome"].as_str().unwrap_or("no outcome");
+  let reason = turned["reason"].as_str().or_else(|| turned["failure"]["message"].as_str());
+  match reason {
+    Some(reason) => format!("the turn {name} wrote nothing ({outcome}: {reason})"),
+    None => format!("the turn {name} wrote nothing ({outcome})"),
+  }
 }
 
 async fn first_answer(app: &App, going: &Going, sitting: &mut Sitting) -> Result<String, String> {

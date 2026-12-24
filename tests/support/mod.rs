@@ -32,7 +32,7 @@ mod voice;
 
 pub use accounts::{Owned, accounts};
 use agency::serve_agency;
-pub use agency::{OPENING, OPENING_PICTURES, Seat, VERDICT, checkout_of, result_text};
+pub use agency::{OPENING, OPENING_PICTURES, REVIEW_REFUSAL, Seat, VERDICT, checkout_of, result_text};
 pub use arbiter::arbiter;
 pub use artifact::artifact;
 pub use job::{calendar, job};
@@ -232,6 +232,8 @@ pub struct World {
   /// What each review of a run's document answers, in the order they are asked; once they run out every
   /// review answers `PASS`.
   pub review: VecDeque<String>,
+  /// How many review turns still end failed, having written nothing, each saying `REVIEW_REFUSAL` for why.
+  pub reviews_failing: u32,
   /// What a rewrite turn writes; none writes the run's own result again.
   pub rewrite: Option<String>,
   /// What a settle turn writes, once the last rewrite is spent; none writes the run's own result again.

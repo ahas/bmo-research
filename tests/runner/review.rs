@@ -137,6 +137,27 @@ async fn a_review_whose_checking_road_is_refused_goes_out_on_the_run_s_seat() {
 }
 
 #[tokio::test]
+async fn a_review_that_fails_on_the_checking_road_is_asked_once_more_on_the_run_s_seat() {
+  let (ground, _base, client) = served().await;
+  ground.world.lock().unwrap().reviews_failing = 1;
+  ground.world.lock().unwrap().raw.insert(1, mapped_result(&USUAL, &[]));
+  client.ask_research(&basic_ask()).await.unwrap();
+
+  let run = closed(&ground, 1).await;
+  assert_eq!((run.outcome.as_deref(), run.error.as_deref()), (Some("answered"), None));
+  assert_eq!(ground.turns_named("research-1-review-1-own").len(), 1);
+  let reviews = review_sessions(&ground);
+  assert_eq!(reviews.len(), 2);
+  assert!(reviews[1]["agent"].is_string(), "the run's own seat: {}", reviews[1]);
+  assert_eq!(ground.run_documents().len(), 1);
+  let log = ground.app.store.research_log(1).unwrap();
+  assert!(
+    log.iter().any(|l| l.kind == "review" && l.text.contains(support::REVIEW_REFUSAL)),
+    "{log:?}"
+  );
+}
+
+#[tokio::test]
 async fn a_document_the_review_sends_back_is_rewritten_and_passed_on_the_next_review() {
   let (ground, _base, client) = served().await;
   {

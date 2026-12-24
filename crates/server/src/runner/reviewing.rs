@@ -77,15 +77,27 @@ pub(super) async fn reviewed(
     return Ok(result);
   }
   let (run, sends) = (going.run, words::runner().review.sends);
-  let reader = Seating::review(app, going, road);
+  let mut reader = Seating::review(app, going, road);
   let mut document = result;
   let mut ask = 0;
   loop {
     ask += 1;
     seated(app, going, sitting, &reader, "agency started no session for the review").await?;
     let name = format!("research-{run}-review-{ask}");
-    let answer =
-      turn(app, going, sitting, &name, &review_prompt(going.task(), &document), Kept::Named).await?;
+    let prompt = review_prompt(going.task(), &document);
+    let answer = match turn(app, going, sitting, &name, &prompt, Kept::Named).await {
+      Err(why) if going.filing == Filing::Room && !app.stop.asked() && reader.leave_own_seat(sitting) => {
+        note(
+          app,
+          run,
+          "review",
+          &format!("The review on the checking road failed, so it goes out on the run's own seat: {why}"),
+        );
+        seated(app, going, sitting, &reader, "agency started no session for the review").await?;
+        turn(app, going, sitting, &format!("{name}-own"), &prompt, Kept::Named).await?
+      }
+      answered => answered?,
+    };
     let mut found = match review::read(&answer) {
       review::Answer::Pass => {
         note(app, run, "review", &format!("The review passed the document, on its ask {ask}."));
@@ -344,8 +356,7 @@ async fn ask_apart(
     let turned = turned.map_err(|fault| format!("the turn {name} did not come back: {fault}"))?;
     let text = written(&turned);
     if text.trim().is_empty() {
-      let outcome = turned["outcome"].as_str().unwrap_or("no outcome");
-      return Err(format!("the turn {name} wrote nothing ({outcome})"));
+      return Err(wrote_nothing(name, &turned));
     }
     Ok(text)
   }
