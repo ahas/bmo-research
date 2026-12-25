@@ -22,7 +22,7 @@ korean_ledger = "korean-ledger.json"
 # The base libraries: the road between units of one machine, the account service's chain, through which the
 # unit's relations are declared, the client of its owner records, the console face, and the layer the console
 # bundle builds on.
-base_libraries = ["bmo-app-attach", "bmo-app-transport", "bmo-chain", "bmo-console-face", "bmo-ui"]
+base_libraries = ["bmo-app-attach", "bmo-app-settings", "bmo-app-transport", "bmo-chain", "bmo-console-face", "bmo-ui"]
 
 # The repository whose root holds the shared versions the manifests and the lock hold to.
 [check.shared_versions]

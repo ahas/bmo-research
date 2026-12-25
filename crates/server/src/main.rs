@@ -519,7 +519,7 @@ async fn change_state(
 
 fn drop_settings(keys: &[String]) -> Result<(), String> {
   let file = Settings::path(&research_server::config::data_root()?);
-  let dropped = research_server::retired::drop_settings(&file, keys)?;
+  let dropped = bmo_app_settings::drop_settings(&file, keys)?;
   if !dropped.is_empty() {
     println!("dropped {} from {}", dropped.join(", "), file.display());
   }

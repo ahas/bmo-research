@@ -17,8 +17,9 @@ state how all of it works.
   (bmo-app-sdk's `docs/slots.md`), under this unit's key alone, a slot nothing fills taking its feature away.
 - **No other unit's code is depended on.** Among other repositories nothing is a dependency of any crate
   here but the base libraries `bmo-app-transport`, which gives every call between units of one machine its
-  road, `bmo-chain`, which declares the unit's relations, and `bmo-app-attach`, which reads and follows the
-  account service's owner records; the testbed's `dependencies` check fails on any other.
+  road, `bmo-chain`, which declares the unit's relations, `bmo-app-attach`, which reads and follows the
+  account service's owner records, and `bmo-app-settings`, which drops the settings a release retires; the
+  testbed's `dependencies` check fails on any other.
 - **The daemon decides nothing a person should and files nothing an agent should.** It notifies; the work
   a report calls for is the chat agent's to file on the owner's word. It never spends a paid road unless a
   setting or a category names one.

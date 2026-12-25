@@ -3,10 +3,10 @@
 
 use std::time::Duration;
 
+use bmo_app_settings::drop_settings;
 use bmo_research_client::{CalendarTarget, CategoryShape, ItemState, NewCategory, ResearchRunAsk, Shape};
 use research_server::dive::tick;
 use research_server::engine::holds;
-use research_server::retired::drop_settings;
 
 use crate::support::{self, Filed, Ground, settle, until};
 

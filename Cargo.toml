@@ -23,6 +23,8 @@ bmo-chain = { path = "../../base/chat/chain" }
 bmo-app-attach = { path = "../../base/app-sdk/crates/attach" }
 # The road between units of one machine: the socket beside a port.
 bmo-app-transport = { path = "../../base/app-sdk/crates/transport" }
+# The settings a release drops.
+bmo-app-settings = { path = "../../base/app-sdk/crates/settings" }
 chrono = { version = "0.4.41", default-features = false, features = ["std"] }
 clap = { version = "4.5.40", features = ["derive", "env"] }
 dotenvy = "0.15.7"
@@ -91,6 +93,7 @@ path = "tests/main.rs"
 axum.workspace = true
 base64.workspace = true
 bmo-app-attach.workspace = true
+bmo-app-settings.workspace = true
 bmo-app-transport.workspace = true
 bmo-research-client = { path = "crates/client" }
 libc.workspace = true
