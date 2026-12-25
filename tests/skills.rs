@@ -16,12 +16,11 @@ fn every_skill_a_run_is_composed_of_is_held_here_with_its_sections() {
       read(&name);
     }
   }
-  let sections =
-    search.on_request.iter().map(|name| (name, &search.applies_section)).chain([
-      (&runner.narration.rulebook, &runner.narration.section),
-      (&runner.review.rulebook, &runner.review.section),
-      (&runner.check.rulebook, &runner.check.section),
-    ]);
+  let sections = search.on_request.iter().map(|name| (name, &search.applies_section)).chain([
+    (&runner.narration.rulebook, &runner.narration.section),
+    (&runner.review.rulebook, &runner.review.section),
+    (&runner.check.rulebook, &runner.check.section),
+  ]);
   for (name, heading) in sections {
     assert!(read(name).contains(&format!("\n## {heading}\n")), "{name} has no section \"{heading}\"");
   }
