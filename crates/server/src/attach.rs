@@ -21,6 +21,10 @@ pub fn offer() -> Offer {
         slot: "common/branches".to_owned(),
         settings: Default::default(),
       },
+      Fill {
+        slot: "receiver/room-holder".to_owned(),
+        settings: Default::default(),
+      },
     ],
     // The console asks this section of whoever opens the screen; the owner settings' panel is opened by the
     // thing it stands in.

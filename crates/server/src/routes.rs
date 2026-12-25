@@ -31,6 +31,7 @@ pub fn router(app: Arc<App>) -> Router {
   let face = crate::console::face(&app);
   let routes = Router::new()
     .route("/health", get(health))
+    .route("/room-holdings/{room}", get(room_holding))
     .route("/state", get(get_state).patch(patch_state))
     .route("/categories", get(list_categories).post(create_category))
     .route(
@@ -1009,6 +1010,19 @@ async fn get_run(State(app): Shared, headers: HeaderMap, Path(id): Path<String>)
     return *answer;
   }
   Json(run).into_response()
+}
+
+// rooms
+
+async fn room_holding(State(app): Shared, Path(room): Path<String>) -> Response {
+  let room = match number(&room, "room") {
+    Ok(room) => room,
+    Err(r) => return bad(r),
+  };
+  match app.store.room_held(room) {
+    Ok(rows) => Json(RoomHeld { rows }).into_response(),
+    Err(why) => failure(StatusCode::INTERNAL_SERVER_ERROR, "failed", why),
+  }
 }
 
 // stack

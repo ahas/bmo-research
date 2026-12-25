@@ -3,6 +3,19 @@
 use super::*;
 
 impl Store {
+  /// How many rows name the room: the recipients of categories and the research runs, each counted on its own.
+  pub fn room_held(&self, room: i64) -> Result<i64, String> {
+    self
+      .lock()
+      .query_row(
+        "select (select count(*) from recipients where cast(room_id as text) = ?1)
+              + (select count(*) from research_runs where cast(room_id as text) = ?1)",
+        params![room.to_string()],
+        |row| row.get(0),
+      )
+      .map_err(|e| e.to_string())
+  }
+
   // The runner's research runs.
 
   /// A research run opened, waiting for a road of its role to carry it, with the record its sessions carry:

@@ -2178,6 +2178,19 @@
         },
         "type": "object"
       },
+      "RoomHeld": {
+        "description": "How many of the daemon's records name a room.",
+        "properties": {
+          "rows": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "type": "object"
+      },
       "Run": {
         "description": "The daemon's record of one try of an item.",
         "properties": {
@@ -4633,6 +4646,60 @@
         ]
       }
     },
+    "/room-holdings/{room}": {
+      "get": {
+        "operationId": "getRoomHolding",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room",
+            "required": true,
+            "schema": {
+              "description": "the room's chat id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomHeld"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
+          }
+        },
+        "summary": "How many of the daemon's records name the room.",
+        "tags": [
+          "rooms"
+        ],
+        "x-codes": [
+          "unauthorized",
+          "forbidden",
+          "upstream-failed",
+          "bad-request",
+          "failed"
+        ]
+      }
+    },
     "/runs": {
       "get": {
         "operationId": "listRuns",
@@ -5330,6 +5397,9 @@
   "tags": [
     {
       "name": "health"
+    },
+    {
+      "name": "rooms"
     },
     {
       "name": "state"

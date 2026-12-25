@@ -16,6 +16,8 @@ pub const SCREENS: &str = "research/screen:*";
 /// Opening a run's branches.
 pub const BRANCHES: &str = "research/branch:*";
 pub const HEALTH: &str = "research/health:root";
+/// The count of the records that name a room.
+pub const ROOM_HOLDINGS: &str = "research/room-holding:root";
 /// The console's standing: its holder is answered the screens' bundle, and its word on who is an administrator
 /// is taken.
 pub const CONSOLE: &str = "research/console:root";
@@ -49,8 +51,8 @@ pub fn screen_route(method: &Method, path: &str) -> bool {
   }
 }
 
-/// Refused unless the unit behind `key` may make the call: the health read and a branch on the unit's own line
-/// alone, every other route for the owner the call names.
+/// Refused unless the unit behind `key` may make the call: the health read, a branch and the count of a room's
+/// records on the unit's own line alone, every other route for the owner the call names.
 pub async fn admit(
   app: &App,
   key: &str,
@@ -62,6 +64,7 @@ pub async fn admit(
   let (relation, object, owner) = match path {
     "/health" => (VIEWER, HEALTH, None),
     "/branches" => (relation, BRANCHES, None),
+    _ if path.starts_with("/room-holdings/") => (relation, ROOM_HOLDINGS, None),
     _ => {
       let named =
         owner(headers).map_err(|why| Box::new(failure(StatusCode::BAD_REQUEST, "bad-request", why)))?;

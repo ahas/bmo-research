@@ -70,6 +70,12 @@ pub struct Health {
   pub version: String,
 }
 
+/// How many of the daemon's records name a room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RoomHeld {
+  pub rows: i64,
+}
+
 /// A list, one page of it: the items and whether more stand past the last.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Page<T> {

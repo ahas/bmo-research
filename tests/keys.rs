@@ -3,11 +3,13 @@
 //! `POST /callers/check` from that design. The daemon's token stands as it did.
 
 use reqwest::{Method, StatusCode};
+use research_server::store::NewResearchRun;
+use bmo_research_client::RecipientKind;
 use serde_json::{Value, json};
 
 use crate::support::{self, ACCOUNT, Ground, Owned};
 
-const KEYS: [(&str, &str); 7] = [
+const KEYS: [(&str, &str); 8] = [
   ("key-web", "service:web"),
   ("key-agency", "service:agency"),
   ("key-drawing", "service:drawing"),
@@ -15,6 +17,7 @@ const KEYS: [(&str, &str); 7] = [
   ("key-testbed", "service:testbed"),
   ("key-other", "service:other"),
   ("key-acting", "service:acting"),
+  ("key-receiver", "service:receiver"),
 ];
 
 async fn served() -> (Ground, String) {
@@ -114,6 +117,40 @@ async fn health_and_a_branch_open_to_the_unit_holding_their_line() {
   assert_eq!(opened.0, StatusCode::NOT_FOUND, "the door lets it in and no run stands: {}", opened.1);
   let refused = asked(&base, Method::POST, "/branches", "key-web", None, Some(branch)).await;
   assert_eq!(refused.0, StatusCode::FORBIDDEN, "{}", refused.1);
+}
+
+#[tokio::test]
+async fn a_room_holding_answers_the_rows_naming_the_room_to_the_receiver_alone() {
+  let (ground, base) = served().await;
+  let store = &ground.app.store;
+  store.add_recipient("health", RecipientKind::Room, Some(-100), None, "added").unwrap();
+  store
+    .open_research_run(&NewResearchRun {
+      owner: None,
+      key: "search",
+      line: "search",
+      query: "a question",
+      language: None,
+      asker: None,
+      asked_by: None,
+      options: None,
+      room_id: Some(-100),
+      provider: "registered",
+      model: "a-model",
+      branches_allowed: 0,
+      tells: false,
+      preset: None,
+      nodes: None,
+    })
+    .unwrap();
+
+  for (room, rows) in [(-100, 2), (6, 0)] {
+    let (status, held) = read(&base, &format!("/room-holdings/{room}"), "key-receiver", None).await;
+    assert_eq!((status, held), (StatusCode::OK, json!({ "rows": rows })), "{room}");
+  }
+  for key in ["key-web", "key-agency", "key-other"] {
+    assert_eq!(read(&base, "/room-holdings/6", key, None).await.0, StatusCode::FORBIDDEN, "{key}");
+  }
 }
 
 #[tokio::test]

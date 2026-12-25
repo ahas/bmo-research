@@ -70,6 +70,7 @@ const OWNER_HEADERS: [Param; 2] = [
 ];
 
 const CATEGORY: Param = path("categoryName", "the category's name");
+const ROOM: Param = path("room", "the room's chat id");
 const RUN: Param = path("runId", "the research run's id");
 const PRESET: Param = path("name", "the preset's name");
 const LABEL: Param = path("owner", "the label of whoever owns the presets");
@@ -88,6 +89,17 @@ pub const OPERATIONS: &[Operation] = &[
     body: None,
     answer: (200, Some("Health")),
     codes: &[],
+  },
+  Operation {
+    method: "GET",
+    path: "/room-holdings/{room}",
+    id: "getRoomHolding",
+    tag: "rooms",
+    summary: "How many of the daemon's records name the room.",
+    params: &[ROOM],
+    body: None,
+    answer: (200, Some("RoomHeld")),
+    codes: &["bad-request", "failed", "upstream-failed"],
   },
   Operation {
     method: "GET",
@@ -604,6 +616,7 @@ pub const OPERATIONS: &[Operation] = &[
 fn schema(g: &mut SchemaGenerator, name: &str) -> Schema {
   match name {
     "Health" => g.subschema_for::<Health>(),
+    "RoomHeld" => g.subschema_for::<RoomHeld>(),
     "DaemonState" => g.subschema_for::<DaemonState>(),
     "StateChange" => g.subschema_for::<StateChange>(),
     "Category" => g.subschema_for::<Category>(),

@@ -42,7 +42,7 @@ the one to read.
 - A route takes and answers JSON, keys in camelCase, times in epoch milliseconds, ids as signed 64-bit
   integers. A list is a page, `{"items": [...], "more": boolean}`, asked with `after` or `before` and
   `limit` (50 where it names none, at most 200).
-- **The caller is named in a header** on every route but `/health` and `/branches`: `Owner-Key`, the
+- **The caller is named in a header** on every route but `/health`, `/branches` and `/room-holdings/{room}`: `Owner-Key`, the
   account the call is made for, or `Owner-Unit`, the organisation unit, each its number written in decimal.
   A call naming both, or naming one that is no positive whole number, is 400 `bad-request`.
 - **Who reaches what is the account service's relation store's** (`docs/design.md`, 「Who reaches what」):
@@ -80,7 +80,8 @@ the one to read.
 - **The daemon's own token** (`token_file`) is let in to every route, judged by no relation of its own.
 - **Any other bearer is a unit's key,** judged by the account service's `POST /callers/check` before the route:
   `viewer` to read and `editor` otherwise, on `research/screen:*` for every route made for an owner, and on
-  `research/branch:*` for `POST /branches`; `GET /health` asks `viewer` on `research/health:root`.
+  `research/branch:*` for `POST /branches`; `GET /health` asks `viewer` on `research/health:root`, and
+  `GET /room-holdings/{room}` asks `viewer` on `research/room-holding:root`, which `service:receiver` holds.
 - **A unit's key makes no call of its own on an owner's presets** (`/owned-presets/{owner}`): one naming no
   person is 403. The daemon's own token naming no person and no role passes, for the operator's commands.
 - **Every other call on an owner's presets that names a person (`Owner-Key`) or a role (`Owner-Role`) is a
@@ -113,6 +114,12 @@ the one to read.
 | Method | Path | Does |
 |---|---|---|
 | GET | `/health` | `ready`, `reason` (null when ready) and `version`. |
+
+### rooms
+
+| Method | Path | Does |
+|---|---|---|
+| GET | `/room-holdings/{room}` | `rows`: how many recipients of categories and research runs name the room, each column counted on its own. It is asked before a room is given another number (bmo-app-sdk's `docs/slots.md`, 「receiver/room-holder」). |
 
 ### state
 
