@@ -73,14 +73,3 @@ token_file = "research-job.token"
 [[settings]]
 file = "env/research-job.token"
 text = "{{token.job.server}}"
-
-# The console reaches the daemon with the token the daemon mints, so this line waits until it stands.
-[[line]]
-file = "env/web-console.env"
-key = "RESEARCH_ADDRESS"
-value = "http://127.0.0.1:{{port.research.server}}"
-
-[[line]]
-file = "env/web-console.env"
-key = "RESEARCH_TOKEN"
-value = "{{file.env/research.token}}"

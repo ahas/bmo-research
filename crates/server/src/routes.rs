@@ -97,6 +97,9 @@ async fn auth(
   };
   let key = (app.token.is_empty() || bearer != app.token).then_some(bearer);
   let (method, path) = (req.method(), req.uri().path());
+  if crate::callers::from_screen(req.headers()) && !crate::callers::screen_route(method, path) {
+    return failure(StatusCode::FORBIDDEN, "forbidden", "no screen calls this route");
+  }
   let judged = if path.starts_with("/owned-presets/") {
     crate::callers::presets(&app, key, method, path, req.headers()).await
   } else if let Some(key) = key {
@@ -417,6 +420,9 @@ async fn create_category(State(app): Shared, headers: HeaderMap, bytes: Bytes) -
     return bad("only a brief or a topic category gathers");
   }
   let topic = new.shape == CategoryShape::Topic;
+  if !topic && crate::callers::from_screen(&headers) {
+    return failure(StatusCode::FORBIDDEN, "forbidden", "a screen registers topics alone");
+  }
   if topic && new.instruction.as_deref().is_none_or(|instruction| instruction.trim().is_empty()) {
     return bad("a topic category needs its instruction: what to look for and how to report it");
   }
@@ -490,6 +496,13 @@ fn calendar_fault(calendar: &CalendarTarget) -> Option<&'static str> {
   calendar.calendar_id.trim().is_empty().then_some("a calendar names its calendarId")
 }
 
+// A screen changes and removes topics alone: to it, a category of another shape does not stand.
+fn hidden_from_screen(app: &App, headers: &HeaderMap, name: &str) -> Option<Response> {
+  let other = app.store.category(name).is_ok_and(|category| category.shape != CategoryShape::Topic);
+  (other && crate::callers::from_screen(headers))
+    .then(|| failure(StatusCode::NOT_FOUND, "not-found", format!("no topic {name}")))
+}
+
 // The answer refusing a category that names a preset which does not stand; an empty name names none.
 fn unknown_preset(app: &App, name: Option<&str>) -> Option<Response> {
   let name = name.filter(|name| !name.is_empty())?;
@@ -532,6 +545,9 @@ async fn patch_category(
   if let Err(answer) = category_reached(&app, &headers, EDITOR, &name).await {
     return *answer;
   }
+  if let Some(answer) = hidden_from_screen(&app, &headers, &name) {
+    return answer;
+  }
   if [change.cadence_minutes, change.gather_minutes].into_iter().flatten().any(|n| n < 1) {
     return bad("a category's numbers are 1 or more");
   }
@@ -563,6 +579,9 @@ async fn patch_category(
 async fn delete_category(State(app): Shared, headers: HeaderMap, Path(name): Path<String>) -> Response {
   if let Err(answer) = category_reached(&app, &headers, EDITOR, &name).await {
     return *answer;
+  }
+  if let Some(answer) = hidden_from_screen(&app, &headers, &name) {
+    return answer;
   }
   if let Err(refusal) = app.store.removable_category(&name) {
     return refused(refusal);
@@ -1244,9 +1263,16 @@ async fn get_research_settings(State(app): Shared, headers: HeaderMap) -> Respon
     return *answer;
   }
   match crate::runner::held(&app) {
-    Ok((held, set)) => Json(crate::runner::view(&app, &held, set).await).into_response(),
+    Ok((held, set)) => settings_answer(&app, &held, set).await,
     Err(why) => failed(why),
   }
+}
+
+// The settings as they stand, with the roles a branch may be started as beside them.
+async fn settings_answer(app: &App, held: &crate::runner::Held, set: bool) -> Response {
+  let (mut view, roles) = tokio::join!(crate::runner::view(app, held, set), app.peers.branch_roles());
+  view.branch_roles = roles.unwrap_or_default();
+  Json(view).into_response()
 }
 
 async fn put_research_settings(State(app): Shared, headers: HeaderMap, bytes: Bytes) -> Response {
@@ -1275,7 +1301,7 @@ async fn put_research_settings(State(app): Shared, headers: HeaderMap, bytes: By
   if let Err(why) = app.store.keep_research_settings(&serde_json::to_string(&held).unwrap_or_default()) {
     return failed(why);
   }
-  Json(crate::runner::view(&app, &held, true).await).into_response()
+  settings_answer(&app, &held, true).await
 }
 
 // presets, reached as the research settings are

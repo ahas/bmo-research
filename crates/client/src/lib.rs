@@ -946,6 +946,9 @@ pub struct ResearchSettings {
   pub engines: Option<Vec<SearchEngineState>>,
   /// why the engines' state could not be read, where it could not
   pub engines_unread: Option<String>,
+  /// the roles a branch may be started as, by name; none where the agency did not answer
+  #[serde(default)]
+  pub branch_roles: Vec<String>,
 }
 
 fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(

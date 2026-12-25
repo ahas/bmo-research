@@ -1,6 +1,6 @@
 [package]
 name = "research-tool"
-description = "The research namespace's tool: every entry answered by calling the daemon's routes."
+description = "The research tools' executable: the research namespace's entries and bmo/search."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -1,7 +1,7 @@
 <template>
-  <!-- An owner's research presets: the one its researches take where they name none, and the console's lent table of
+  <!-- An owner's research presets: the one its researches take where they name none, and the table of
        its own and the shared ones. The host draws the heading. -->
-  <section class="flex min-w-0 flex-col gap-3" :aria-label="$t('research-presets.title')">
+  <section class="flex min-w-0 flex-col gap-3" :aria-label="$t('research-presets.name')">
     <ContentSkeleton v-if="list === null && !unread" list-class="flex flex-col" :label="$t('research-presets.status.reading')">
       <div class="flex min-h-12 items-center"><SkeletonLine width="w-40" /></div>
     </ContentSkeleton>
@@ -17,18 +17,19 @@
         @update:model-value="(value: string) => void choose(value)"
       />
     </UFormField>
-    <EmptyState v-else-if="offer === null" :text="$t('research-presets.message.failed')" />
-    <component :is="offer.component" v-if="offer !== null" :key="`${props.owner} ${version}`" :api="calls" :editable="props.editable" />
+    <EmptyState v-else :text="$t('research-presets.message.failed')" />
+    <ResearchPresets v-if="!(unread && list === null)" :key="`${props.owner} ${version}`" :api="calls" :editable="props.editable" />
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, inject, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import ChoiceSelect from "bmo-ui/app/components/ChoiceSelect.vue";
 import ContentSkeleton from "bmo-ui/app/components/ContentSkeleton.vue";
 import EmptyState from "bmo-ui/app/components/EmptyState.vue";
 import SkeletonLine from "bmo-ui/app/components/SkeletonLine.vue";
+import ResearchPresets from "./ResearchPresets.vue";
 import { useIsland } from "bmo-ui/app/domain/island";
 import { relayCall } from "bmo-ui/app/domain/relay";
 
@@ -36,8 +37,8 @@ import { ownedPresets } from "../domain/presets";
 
 import type { SelectMenuProps } from "@nuxt/ui";
 import type { RelayOptions } from "bmo-ui/app/domain/relay";
-import type { Component } from "vue";
 import type { Call, OwnedPresets } from "../domain/presets";
+import type { ResearchPresetPut } from "../domain/shapes";
 
 // The dropped list held to the width of the field it drops from.
 const PICKER_LIST: SelectMenuProps["ui"] = {
@@ -51,8 +52,6 @@ const props = defineProps<{ owner: string; editable: boolean; stamp: string }>()
 
 const { t } = useI18n();
 const island = useIsland(t);
-// The console's preset editor, lent under this key (bmo-web's `docs/web.md`, 「Lent editors」).
-const offer = inject<{ component: Component } | null>("bmo-console-preset-editor", null);
 const relay: Call = <T>(path: string, options?: Parameters<Call>[1]) => relayCall<T>("research-presets", path, options as RelayOptions);
 const api = computed(() => ownedPresets(relay, props.owner));
 
@@ -80,7 +79,7 @@ watch(
 watch(() => props.owner, () => void reread(), { immediate: true });
 watch(() => props.stamp, () => void follow());
 
-// The lent table reads on its own alone, so a list changed elsewhere draws it anew, unless a dialog stands that the drawing would drop.
+// The table reads on its own alone, so a list changed elsewhere draws it anew, unless a dialog stands that the drawing would drop.
 let owed = false;
 async function follow(): Promise<void> {
   const before = JSON.stringify(list.value);
@@ -109,7 +108,7 @@ const calls = computed(() => {
 
   return {
     list: bound.list,
-    put: (name: string, preset: object) => then(bound.put(name, preset)),
+    put: (name: string, preset: ResearchPresetPut) => then(bound.put(name, preset)),
     remove: (name: string) => then(bound.remove(name)),
     setDefault: (name: string) => then(bound.setDefault(name))
   };

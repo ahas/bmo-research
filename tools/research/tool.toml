@@ -207,3 +207,9 @@ shown = ["research/rulebook"]
 [[line]]
 name = "browse"
 shown = ["research/rulebook"]
+
+# What a supervisor of the administrator's account holds beside its line: taking, dismissing, stopping and resuming
+# the research queue.
+[[line]]
+name = "administrator"
+capabilities = ["research.owner"]

@@ -9,6 +9,7 @@ use crate::support::until;
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 fn manifest() -> toml::Table {
   let text =
@@ -529,4 +530,86 @@ async fn a_call_naming_an_owner_works_on_its_presets_as_the_asking_account() {
   assert_eq!(sent["isError"], false, "{sent}");
   let run = ground.app.store.research_run(1).unwrap();
   assert_eq!((run.preset.as_deref(), run.room_id), (Some("gpu"), Some(70)));
+}
+
+#[test]
+fn the_search_tool_names_the_entry_the_executable_answers_and_no_run_line() {
+  let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tools/search");
+  let manifest: toml::Table = std::fs::read_to_string(folder.join("tool.toml")).unwrap().parse().unwrap();
+  let entries = manifest["entry"].as_array().unwrap();
+  assert_eq!(entries.len(), 1);
+  let full =
+    format!("{}/{}", entries[0]["namespace"].as_str().unwrap(), entries[0]["name"].as_str().unwrap());
+  assert_eq!(full, research_tool::search::ENTRY);
+  assert_eq!(entries[0]["capabilities"].as_array().unwrap(), &[toml::Value::from("room.tools")]);
+  // A line takes every namespace of its tool, so this tool states none.
+  assert!(manifest.get("line").is_none());
+}
+
+fn searched(arguments: Value, variables: Value, callback: Option<&std::path::Path>) -> Value {
+  json!({
+    "protocol": 1,
+    "kind": "call",
+    "entry": "bmo/search",
+    "arguments": arguments,
+    "session": { "holderName": "a-chat-agent", "variables": variables, "labels": {} },
+    "callback": callback,
+  })
+}
+
+#[tokio::test]
+async fn a_search_asks_research_run_on_the_call_back_socket_and_answers_as_it_was_answered() {
+  let folder = support::scratch();
+  let socket = folder.join("callback.sock");
+  let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+  let refusal =
+    json!({"content": [{"type": "text", "text": "this session holds no research/run"}], "isError": true});
+  let answering = refusal.clone();
+  let host = tokio::spawn(async move {
+    let (stream, _) = listener.accept().await.unwrap();
+    let (reading, mut writing) = stream.into_split();
+    let mut asked = String::new();
+    BufReader::new(reading).read_line(&mut asked).await.unwrap();
+    writing.write_all(format!("{answering}\n").as_bytes()).await.unwrap();
+    serde_json::from_str::<Value>(&asked).unwrap()
+  });
+
+  let answer = research_tool::answer(searched(
+    json!({"query": "Which GPUs support FP8 inference?", "shape": "a table"}),
+    json!({"BMO_RUN_CHAT": "5"}),
+    Some(&socket),
+  ))
+  .await;
+
+  assert_eq!(answer, refusal);
+  assert_eq!(
+    host.await.unwrap(),
+    json!({
+      "kind": "call",
+      "entry": "research/run",
+      "arguments": {
+        "query": "Which GPUs support FP8 inference?",
+        "language": "en",
+        "roomId": 5,
+        "asker": "a-chat-agent",
+        "options": "shape: a table",
+      },
+    })
+  );
+}
+
+#[tokio::test]
+async fn a_search_naming_no_room_is_refused_before_anything_is_asked() {
+  let answer = research_tool::answer(searched(
+    json!({"query": "Which GPUs support FP8 inference?"}),
+    json!({"BMO_RUN_CHAT": "0"}),
+    None,
+  ))
+  .await;
+
+  assert_eq!(answer["isError"], true);
+  assert_eq!(
+    text(&answer),
+    "this call names no room for the result: give chat, the room's id, or make it in a turn that answers one"
+  );
 }

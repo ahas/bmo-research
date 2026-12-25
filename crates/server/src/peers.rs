@@ -1367,6 +1367,31 @@ impl Peers {
     )
   }
 
+  /// The roles a research branch may go out as, by name: those with an agent switched on, since a branch is a
+  /// run of its role.
+  pub async fn branch_roles(&self) -> Result<Vec<String>, String> {
+    let agency = self.agency()?;
+    let answer = self
+      .call(&agency, self.request(&agency, reqwest::Method::GET, "/roles"), "GET /roles")
+      .await?;
+    Ok(
+      answer["roles"]
+        .as_array()
+        .map(|roles| {
+          roles
+            .iter()
+            .filter(|role| {
+              role["agents"]
+                .as_array()
+                .is_some_and(|agents| agents.iter().any(|agent| agent["enabled"].as_bool() == Some(true)))
+            })
+            .filter_map(|role| role["name"].as_str().map(str::to_string))
+            .collect()
+        })
+        .unwrap_or_default(),
+    )
+  }
+
   /// A research run's end queued for its room's answerer, the body as the runner composed it.
   pub async fn instruct_end(&self, body: &Value) -> Result<(), String> {
     let receiver = self.receiver()?;

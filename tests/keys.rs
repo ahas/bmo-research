@@ -272,7 +272,8 @@ async fn the_bundle_and_its_manifest_open_to_the_console_alone() {
 
   let (status, manifest) = read(&base, "/console-manifest", "key-web", None).await;
   assert_eq!(status, StatusCode::OK, "{manifest}");
-  assert_eq!(manifest["apiPrefix"], "/owned-presets");
+  assert_eq!(manifest["apiPrefix"], "/");
+  assert_eq!(manifest["screenPath"], "/research");
   let module = manifest["bundle"].as_str().unwrap().to_owned();
   let fetched = async |path: &str, key: &str| {
     reqwest::Client::new()
@@ -290,4 +291,72 @@ async fn the_bundle_and_its_manifest_open_to_the_console_alone() {
     assert_eq!(fetched("/console-manifest", key).await, StatusCode::UNAUTHORIZED, "{key}");
     assert_eq!(fetched(&module, key).await, StatusCode::UNAUTHORIZED, "{key}");
   }
+}
+
+// A call as a console relays it for a login: the role said beside the person.
+async fn screen(
+  base: &str,
+  method: Method,
+  path: &str,
+  bearer: &str,
+  person: i64,
+  body: Option<Value>,
+) -> (StatusCode, Value) {
+  let mut request = reqwest::Client::new()
+    .request(method, format!("{base}{path}"))
+    .bearer_auth(bearer)
+    .header("Owner-Key", person.to_string())
+    .header("Owner-Role", "member");
+  if let Some(body) = body {
+    request = request.json(&body);
+  }
+  let answer = request.send().await.unwrap();
+  let status = answer.status();
+  (status, answer.json().await.unwrap_or_default())
+}
+
+#[tokio::test]
+async fn a_screen_s_call_changes_only_what_its_person_may_and_reaches_only_what_the_screens_call() {
+  let (ground, base) = served().await;
+  let (_, page) = read(&base, "/categories", "key-web", Some(("Owner-Key", ACCOUNT))).await;
+  let name = page["items"][0]["name"].as_str().unwrap().to_owned();
+  assert_ne!(page["items"][0]["shape"], "topic");
+  let category = format!("/categories/{name}");
+
+  // A person holding nothing changes nothing.
+  let settings = json!({ "hostIntervalMs": 5 });
+  let (status, refusal) =
+    screen(&base, Method::PUT, "/research-settings", "key-web", 999, Some(settings)).await;
+  assert_eq!(status, StatusCode::NOT_FOUND, "{refusal}");
+  let stopped = json!({ "state": "stopped", "categoryName": name });
+  let (status, refusal) = screen(&base, Method::PATCH, "/state", "key-web", 999, Some(stopped)).await;
+  assert_eq!(status, StatusCode::NOT_FOUND, "{refusal}");
+
+  // Under the console's key or the old token, the person's own call reaches no route and no category a screen
+  // does not.
+  for key in ["key-web", "test-token"] {
+    let run = json!({ "question": "a question" });
+    let (status, refusal) = screen(&base, Method::POST, "/research-runs", key, ACCOUNT, Some(run)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{key}: {refusal}");
+    assert_eq!(
+      screen(&base, Method::GET, "/stack", key, ACCOUNT, None).await.0,
+      StatusCode::FORBIDDEN,
+      "{key}"
+    );
+    let brief = json!({ "name": "other", "purpose": "p", "shape": "brief", "cadenceMinutes": 60 });
+    let (status, refusal) = screen(&base, Method::POST, "/categories", key, ACCOUNT, Some(brief)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{key}: {refusal}");
+    let change = json!({ "purpose": "changed" });
+    let (status, refusal) = screen(&base, Method::PATCH, &category, key, ACCOUNT, Some(change)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{key}: {refusal}");
+    let (status, refusal) = screen(&base, Method::DELETE, &category, key, ACCOUNT, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{key}: {refusal}");
+  }
+  assert!(ground.app.store.category(&name).is_ok());
+  // A unit's call, saying no role, is as it was.
+  assert_eq!(
+    read(&base, "/stack", "key-agency", Some(("Owner-Key", ACCOUNT))).await.0,
+    StatusCode::OK
+  );
+  assert_eq!(read(&base, "/stack", "test-token", None).await.0, StatusCode::OK);
 }

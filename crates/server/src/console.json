@@ -1,18 +1,18 @@
 {
   "name": "research-presets",
-  "title": "research-presets.title",
-  "icon": "i-material-symbols-account-tree-outline",
-  "screenPath": "/research-presets",
+  "title": "research-presets.screen",
+  "icon": "i-material-symbols-travel-explore",
+  "screenPath": "/research",
   "serviceName": "research-presets",
-  "apiPrefix": "/owned-presets",
-  "entry": false,
+  "apiPrefix": "/",
+  "sidebarSection": "administration",
   "role": "member",
   "ownerKey": true,
   "panels": [
     {
       "place": "owner-settings",
       "name": "presets",
-      "title": "research-presets.title",
+      "title": "research-presets.name",
       "icon": "i-material-symbols-account-tree-outline"
     }
   ]

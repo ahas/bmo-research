@@ -121,6 +121,9 @@ mkdir -p tools/research/.placed
 cp bin/research-tool tools/research/tool.toml tools/research/*.json tools/research/manual.md tools/research/.placed/
 mkdir -p tools/research/.placed/prompts
 cp -R prompts/skills tools/research/.placed/prompts/
+rm -rf tools/search/.placed
+mkdir -p tools/search/.placed
+cp bin/research-tool tools/search/tool.toml tools/search/search.json tools/search/manual.md tools/search/.placed/
 '''
 
 # The tool registered with the tool host once the daemon answers, as this service's own (docs/api.md, "The
@@ -131,6 +134,16 @@ phase = "after-health"
 command = '''
 set -eu
 bmo pocket put tools/research/.placed --placed --service bmo-research --allow research.ask --allow web.rulebooks
+'''
+
+# `bmo/search`, registered as this service's own too. The host refuses a name another tool holds, so a machine
+# whose job service still holds it takes that release first.
+[[deploy.step]]
+id = "register-search-tool"
+phase = "after-health"
+command = '''
+set -eu
+bmo pocket put tools/search/.placed --placed --service bmo-research --allow room.tools
 '''
 
 # This service's standing line in every agent's brain, declared once the service is up (the brain's

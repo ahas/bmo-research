@@ -24,6 +24,33 @@ pub const CONSOLE: &str = "research/console:root";
 /// The header a console says the signed-in login's role in.
 const OWNER_ROLE: &str = "owner-role";
 
+/// Whether a console makes this call for a signed-in login: it says the login's role on every one, under its key
+/// and under the daemon's old token alike. The header only ever narrows what the call reaches.
+pub fn from_screen(headers: &HeaderMap) -> bool {
+  headers.contains_key(OWNER_ROLE)
+}
+
+/// Whether the screens call this route. A console relays the whole API, since its manifest cannot name a path
+/// holding an id, so a call from a screen is held to these.
+pub fn screen_route(method: &Method, path: &str) -> bool {
+  let method = if *method == Method::HEAD { "GET" } else { method.as_str() };
+  let parts: Vec<&str> = path.split('/').skip(1).collect();
+
+  match parts.as_slice() {
+    ["owned-presets", ..] => true,
+    ["state"] => matches!(method, "GET" | "PATCH"),
+    ["categories"] | ["sources"] | ["queue"] => matches!(method, "GET" | "POST"),
+    ["categories", _] => matches!(method, "GET" | "PATCH" | "DELETE"),
+    ["sources", _] => matches!(method, "PATCH" | "DELETE"),
+    ["queue", _] => method == "PATCH",
+    ["research-runs", _] | ["research-runs", _, "log-lines" | "map"] => method == "GET",
+    ["research-settings"] => matches!(method, "GET" | "PUT"),
+    ["presets"] => method == "GET",
+    ["presets", _] => matches!(method, "GET" | "PUT" | "DELETE"),
+    _ => false,
+  }
+}
+
 /// Refused unless the unit behind `key` may make the call: the health read, a branch and an owner's presets on
 /// the unit's own line alone, every other route for the owner the call names, and a research asked with an
 /// owner's presets on both.

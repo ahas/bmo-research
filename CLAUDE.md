@@ -47,8 +47,9 @@ state how all of it works.
 - `crates/client`: the types of the boundary and the HTTP client, `bmo-research-client`.
 - `crates/server`: the daemon and the `bmo-research` binary (`serve`, `health`, `openapi`, `migrate` and the
   `research` nouns).
-- `client`: the console bundle the daemon serves, the panel an owner's research presets are set in.
-- `tools/research`: the tool the tool host places, one executable answering every entry of the namespace.
+- `client`: the console bundle the daemon serves: the research screen and the panel an owner's research presets are set in.
+- `tools/research`: the tool the tool host places, one executable answering every entry of the namespace; `tools/search` is
+  `bmo/search`, a second tool answered by the same executable.
 - `prompts/`: the search instructions, the rule against destroying the system, the question
   templates and the words. The rulebooks are skills of the skills repository, placed under
   `prompts/skills/` of the release by its build and never committed (`docs/runner.md`, 「The line's instructions」).

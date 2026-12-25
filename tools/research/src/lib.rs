@@ -12,6 +12,8 @@ use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+pub mod search;
+
 /// The protocol version this tool speaks.
 pub const PROTOCOL: u64 = 1;
 
@@ -129,6 +131,9 @@ pub async fn answer(handed: Value) -> Value {
     }
   }
   let entry = handed["entry"].as_str().unwrap_or_default();
+  if entry == search::ENTRY {
+    return search::answer(&handed).await;
+  }
   let Some(name) = entry.strip_prefix("research/").filter(|n| ENTRIES.contains(n)) else {
     return result(format!("ERROR: this tool holds no entry {entry}"), true);
   };

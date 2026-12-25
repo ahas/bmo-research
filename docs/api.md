@@ -36,10 +36,9 @@ the one to read.
 - **The token's form** is `sk-bmo-` followed by 64 random hex digits, so the platform's secret shapes find
   it by its prefix alone. A token minted bare before keeps working: the file is read and compared whole,
   whatever its form. It is made anew, in the new form, by removing `env/research.token` under the data
-  root and restarting the unit (`systemctl --user restart bmo-research.service`). The console holds the
-  value too, as the `RESEARCH_TOKEN` line of `env/web-console.env`, which the install writes only where the
-  line does not stand: that line is set to the new file's value and the console restarted
-  (`systemctl --user restart bmo-web.service`).
+  root and restarting the unit (`systemctl --user restart bmo-research.service`). A console calls under its own
+  key; one whose `env/web-console.env` still holds a `RESEARCH_TOKEN` line has that line set to the new file's
+  value and is restarted (`systemctl --user restart bmo-web.service`).
 - A route takes and answers JSON, keys in camelCase, times in epoch milliseconds, ids as signed 64-bit
   integers. A list is a page, `{"items": [...], "more": boolean}`, asked with `after` or `before` and
   `limit` (50 where it names none, at most 200).
@@ -99,6 +98,11 @@ the one to read.
   judged after, as for any caller.
 - A key that holds nothing of the call, or that the account service does not know, is 403 `forbidden`; where
   the account service does not answer, 502 `upstream-failed`.
+- **A call from a screen** is one saying `Owner-Role`, which a console sends on every call it makes for a login,
+  under its key or the daemon's token. It reaches the routes the screens call and no other: the owned presets,
+  `GET` and `PATCH /state`, the categories, the sources, the queue, a research run with its log lines and map read,
+  the research settings and the presets; every other route is 403 `forbidden` to it. Of the categories it
+  registers topics alone (403 for another shape), and changes and removes topics alone (404 for another shape).
 - **The unit's designed relations** stand in `relations.toml`; the unit declares the whole list under its key
   (`env/identity/research.token` under the data root) each time it starts (`PUT /relations/designed`), asking
   again while the account service does not answer.
@@ -489,7 +493,8 @@ the one to read.
   (each `key`, `branches`, `pages` and `branchPages`, the last two null for no ceiling), `source` (`default`
   where the settings file's stand, `set` once changed), `engines` (each `name`, `category`, `state`, `reason`,
   `observedAt` and `suspendedUntil`, as the web tools answer them; null where they could not be read, or an
-  engine names no `name` or `state`) and `enginesUnread` (why not, or null).
+  engine names no `name` or `state`), `enginesUnread` (why not, or null) and `branchRoles` (the roles agency's
+  `GET /roles` lists with an agent switched on; empty where they could not be read).
 - **A change** names any of `branchRole`, `strategy`, `hostIntervalMs`, `engineIntervalMs` (null returns to
   the web tools' default), `verifyProvider`, `verifyModel` and `keys`; a key's `pages` or `branchPages` left out keeps what it holds. A role
   agency's `GET /roles` does not list, a strategy outside the three, a gap below 0, a key that is no research
@@ -549,8 +554,10 @@ and nothing is followed.
 The daemon serves a console bundle under bmo-ui's console plugin contract, through bmo-chat's
 `bmo-console-face`: `GET /console-manifest` and `GET /console/{file}`, answered to the daemon's token or to the
 console's key (a key holding `editor` on `research/console:root`) and to no other. The bundle is
-`research-presets`: no screen of its own, one `owner-settings` panel with an owner's presets, its calls held to
-`/owned-presets`. A bundle folder that does not read is said once and the face is not served.
+`research-presets`: the research screen at `/research` and one `owner-settings` panel with an owner's presets,
+its calls under `/` and narrowed by the daemon to what a screen calls (「Who calls」). The unit's attachment
+states the screens' section, `research`: a reader holds none of it by default, a change through it needs the
+section's write grant, and `/owned-presets` is open to every reader. A bundle folder that does not read is said once and the face is not served.
 
 ## The deep dive
 
@@ -1007,6 +1014,12 @@ call protocol 1, answering each entry by calling the routes above at the address
 under the agency's key (`env/identity/agency.token`) first and, where there is none or it is refused, with the
 token those settings name, all read under the data root the session record's `BMO_DATA_DIR` names; a record that
 names none is refused, for every entry, the skill readers among them.
+
+It places `tools/search` besides, one entry in the chat agent's namespace, answered by the same executable:
+`bmo/search` (capability `room.tools`) sends a research out. It takes `query` or `import`, and its options and
+room, and asks `research/run` on the call's own socket back into the host, so the host judges that call as the
+session's own. It is a tool of its own because a run line takes every namespace of a tool's entries. The host
+keeps one tool for a name, so its registration is refused while another tool holds `bmo/search`.
 
 | Entry | Arguments | Calls | Capability |
 |---|---|---|---|

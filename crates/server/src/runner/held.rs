@@ -194,5 +194,6 @@ pub async fn view(app: &App, held: &Held, set: bool) -> ResearchSettings {
     source: if set { "set" } else { "default" }.into(),
     engines,
     engines_unread,
+    branch_roles: Vec::new(),
   }
 }

@@ -12,7 +12,7 @@ import { defineConfig } from "vite";
 import type { Plugin } from "vite";
 
 // The served bundle's build, on bmo-ui's bundle build (bmo-ui's `docs/console-bundles.md`, "The layer a
-// bundle is built on"): the panel as one browser module, the utility classes it uses as one stylesheet, the
+// bundle is built on"): the screen and the panel as one browser module, the utility classes it uses as one stylesheet, the
 // language pack as one words object and the layer the bundle is built on, all written into `dist/`, which the
 // daemon's console face answers under its manifest. The same sources are typechecked as a Nuxt project, so what
 // a Nuxt build supplies without an import is imported here.
@@ -54,10 +54,12 @@ function words(): Plugin {
 
 export default defineConfig({
   root,
+  // A library build leaves this standing, and a library the screen carries reads it in a browser that has no `process`.
+  define: { "process.env.NODE_ENV": JSON.stringify("production") },
   resolve: { alias: { "#build": join(root, ".nuxt") } },
   plugins: [
     consoleBundle({ name: "research-presets", words: WORDS }),
-    AutoImport({ imports: ["vue", { "nuxt/app": ["useAppConfig", "useRuntimeConfig"] }], dts: false }),
+    AutoImport({ imports: ["vue", { "nuxt/app": ["useAppConfig", "useAsyncData", "useRuntimeConfig"], "vue-router": ["useRoute", "useRouter"], "vue-i18n": ["useI18n"] }], dts: false }),
     Components({ dirs: [join(root, "app/components")], resolvers: [libraryComponent, layerComponent], dts: false }),
     vue(),
     tailwindcss(),

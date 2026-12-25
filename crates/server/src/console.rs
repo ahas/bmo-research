@@ -1,5 +1,5 @@
 //! The console face the daemon serves (`docs/api.md`, 「The console face」), through bmo-chat's `bmo-console-face`:
-//! the manifest of a bundle that offers panels and no screen of its own, over the bundle build's folder, answered
+//! the manifest of the bundle that holds the research screen and the owner's preset panel, over the bundle build's folder, answered
 //! to the daemon's token or the key of the console the account service answers for.
 
 use std::sync::Arc;

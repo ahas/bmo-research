@@ -1,0 +1,21 @@
+# The chat agent's search entry, `bmo/search`: a tool of its own, so that no run line takes the `bmo` namespace
+# with the research tool's entries. The research tool's executable answers it (docs/api.md, "The tools"), and a
+# call ends with the research daemon's answer, never on a clock.
+
+[tool]
+name = "search"
+protocol = 1
+language = "rust"
+build = 'cargo build --release -p research-tool && cp "$BMO_CARGO_TARGET/release/research-tool" "$BMO_TOOL_OUT/"'
+check = 'cargo test -p research-checks --test main tool::'
+run = ["research-tool"]
+
+[[entry]]
+namespace = "bmo"
+name = "search"
+description = "Send a web search or a browse out; its result comes back to the room."
+input = "search.json"
+manual = "manual.md"
+hints = { open_world = true }
+capabilities = ["room.tools"]
+unbounded = true

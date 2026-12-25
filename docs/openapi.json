@@ -2046,6 +2046,14 @@
             "description": "the role a branch's session is started as",
             "type": "string"
           },
+          "branchRoles": {
+            "default": [],
+            "description": "the roles a branch may be started as, by name; none where the agency did not answer",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "engineIntervalMs": {
             "description": "null where the web tools' default stands",
             "format": "int64",
@@ -2112,7 +2120,8 @@
           "keys",
           "source",
           "engines",
-          "enginesUnread"
+          "enginesUnread",
+          "branchRoles"
         ],
         "type": "object"
       },
