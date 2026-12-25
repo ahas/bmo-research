@@ -4,7 +4,7 @@
 
 use reqwest::{Method, StatusCode};
 use research_server::store::NewResearchRun;
-use bmo_research_client::RecipientKind;
+use bmo_research_client::{CategoryShape, NewCategory, RecipientKind};
 use serde_json::{Value, json};
 
 use crate::support::{self, ACCOUNT, Ground, Owned};
@@ -123,6 +123,19 @@ async fn health_and_a_branch_open_to_the_unit_holding_their_line() {
 async fn a_room_holding_answers_the_rows_naming_the_room_to_the_receiver_alone() {
   let (ground, base) = served().await;
   let store = &ground.app.store;
+  let category = NewCategory {
+    name: "health".into(),
+    purpose: "p".into(),
+    shape: CategoryShape::ManualOrInvestigation,
+    cadence_minutes: None,
+    gather_minutes: None,
+    provider: None,
+    model: None,
+    instruction: None,
+    calendar: None,
+    preset: None,
+  };
+  store.add_category(&category, support::account()).unwrap();
   store.add_recipient("health", RecipientKind::Room, Some(-100), None, "added").unwrap();
   store
     .open_research_run(&NewResearchRun {
