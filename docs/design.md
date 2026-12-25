@@ -12,7 +12,7 @@ launch room, and the lock of a worker's checkout, and nothing more.
 
 - **Bongbos's routine, running on its own.** The owner's collaborator reads a maker's material, measures
   what it claims on the lab's own hardware and reports in a fixed shape (the rulebook
-  `bmo-research-routine`, a skill of the skills repository: the investigation, the manual and the
+  `bmo-research-routine`, a skill this unit holds: the investigation, the manual and the
   verification). The daemon does the
   first two shapes by itself, continuously, and the third on the owner's word.
 - **Continuous, uncapped and cheap.** Everything its sources turn up waits in the queue, which has no cap;
@@ -236,7 +236,7 @@ A source is a registration: a category, a kind, an address and, where the kind t
 ## Where the runner lives
 
 - **The research runner is this unit's** (`docs/runner.md`): the search and reference instructions,
-  composed with the rulebooks, which are skills of the skills repository the deployment places beside it, the
+  composed with the rulebooks, which are skills this unit holds, the plain-writing one of the skills repository beside them, the
   request, the research settings, the rounds, the branch allowance, the filing of the
   document and the room's instruction, and the run's ledger and log. Agency supplies the configuration of the
   role a run goes out as — `voyager`, the one its search line is kept on — which is where a run reads its
@@ -355,7 +355,7 @@ A source is a registration: a category, a kind, an address and, where the kind t
 - **No count of failures gives an item up.** Past its retries the item is `stuck`: still asked on every
   retry wait, while the repair worker is handed the evidence — the item, its runs, their errors and the last lines
   of their log — through a repair item in the job service, to fix the cause in the prompts, the rulebooks (the
-  skills repository's research skills), the runner or the engine's road and then ask the item again (`docs/api.md`, 「The repair」). The owner's
+  research skills under `prompts/skills/`), the runner or the engine's road and then ask the item again (`docs/api.md`, 「The repair」). The owner's
   dismissal is the one way an item leaves the queue unreported.
 
 ## The notifier

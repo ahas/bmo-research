@@ -3,4 +3,4 @@ node_modules/
 client/dist/
 .placed/
 .graph/
-prompts/skills/
+prompts/skills/bmo-docs-plain-writing/

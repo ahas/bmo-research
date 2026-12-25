@@ -437,7 +437,7 @@ pub async fn serve(router: Router) -> String {
 }
 
 /// The stand-in skills a run is composed of, held as the folder every run of the process reads them from:
-/// the skills repository holds the real ones, and a deployment places them.
+/// `prompts/skills/` holds the real ones, the plain-writing one placed there by the release build.
 pub fn skills() -> PathBuf {
   let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/skills");
   research_server::words::hold_skills(folder.clone());

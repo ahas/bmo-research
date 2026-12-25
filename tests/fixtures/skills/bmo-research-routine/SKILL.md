@@ -6,7 +6,7 @@ bundle: worker
 
 # The bmo-research-routine stand-in
 
-- A stand-in for the skill bmo-research-routine, which the skills repository holds and a deployment places.
+- A stand-in for the skill bmo-research-routine, which this repository holds under `prompts/skills/`.
 
 ## Whether this rulebook applies at all
 

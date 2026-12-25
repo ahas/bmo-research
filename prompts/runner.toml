@@ -1,7 +1,7 @@
 # What the research runner composes a run of (docs/runner.md): the search rulebooks and the rounds.
 
-# The rulebooks a search is bound by, in this order, each a skill of the skills repository named as it is
-# placed under prompts/skills/; the ones binding only some searches, of which only the section deciding
+# The rulebooks a search is bound by, in this order, each a skill named as its folder under
+# prompts/skills/; the ones binding only some searches, of which only the section deciding
 # whether each applies stands in the instructions, the run reading the rest with research/rulebook; and that
 # section's heading. The plain-writing rulebook follows them whole, then the rule against destroying the
 # system under prompts/rules/. A references run is handed its one rulebook whole.

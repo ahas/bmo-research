@@ -68,7 +68,7 @@ How a research run goes out (`docs/runner.md`).
 |---|---|---|
 | `search_role` | `voyager` | The role every run goes out as: its own sessions, its branches' and its page check's are started from that role's configuration, as one of its seats (`docs/runner.md`, 「The keys」) |
 | `capabilities` | `room.chat`, `room.tools`, `web.read`, `web.sites`, `web.branches`, `web.rulebooks` | The capabilities a run's session record keeps, handed as `toolsAllowed`: `web.branches` is left out where the run may open no branch, `web.rulebooks` where it is handed no rulebook. A review's session is handed only `web.read` and `web.rulebooks` of them, and no capability the settings leave out reaches it (`docs/runner.md`, 「The review」) |
-| `skills` | empty | The folder the skills a run is composed of are read from, a folder a skill under its name; empty reads `prompts/skills/` in the release the running binary stands in, where the release build places them (`docs/runner.md`, 「The line's instructions」) |
+| `skills` | empty | The folder the skills a run is composed of are read from, a folder a skill under its name; empty reads `prompts/skills/` in the release the running binary stands in (`docs/runner.md`, 「The line's instructions」) |
 
 ## A person's own rules: `research/people.toml`
 

@@ -92,11 +92,12 @@ id = "console-bundle"
 dir = "client"
 command = "bun install --frozen-lockfile && bun run bundle && release=\"$(git rev-parse --show-toplevel)/../deploy-releases/$(git rev-parse HEAD | cut -c1-12)/client\" && mkdir -p \"$release\" && rm -rf \"$release/dist\" && cp -r dist \"$release/\""
 
-# The skills the runner composes a run of, each placed under the release's prompts/skills/ by the skills
-# repository's own placer on the building machine, a skill at a time as the commit's binary names them
-# (docs/runner.md, "The line's instructions"): from the skills checkout beside this one in the workspace the
-# checkout stands in, or the one BMO_SKILLS_DIR names, built into the shared Cargo target. The names are read
-# from the binary of the build tree's own release build, which a source deployment has just made.
+# The skills the runner composes a run of that this repository does not hold (docs/runner.md, "The line's
+# instructions"), each placed under the release's prompts/skills/ by the skills repository's own placer on the
+# building machine, a skill at a time as the commit's binary names them: from the skills checkout beside this one
+# in the workspace the checkout stands in, or the one BMO_SKILLS_DIR names, built into the shared Cargo target.
+# The names are read from the binary of the build tree's own release build, which a source deployment has just
+# made. A skill the commit holds stands in the release as it was committed.
 [[build.step]]
 id = "place-skills"
 command = '''
@@ -107,11 +108,38 @@ target="${BMO_CARGO_TARGET_DIR:-$HOME/.local/share/bmo/cargo-target}"
 release="$(git rev-parse --show-toplevel)/../deploy-releases/$(git rev-parse HEAD | cut -c1-12)"
 cargo build --quiet --release --manifest-path "$skills/Cargo.toml" --bin bmo-skills --target-dir "$target"
 names="$(cargo run --quiet --release --locked -p research-server --bin bmo-research -- skills)"
-rm -rf "$release/prompts/skills"
 mkdir -p "$release/prompts/skills"
 for name in $names; do
-  "$target/release/bmo-skills" place --skill "$name" --into "$release/prompts/skills" --from "$skills"
+  if ! git cat-file -e "HEAD:prompts/skills/$name/SKILL.md" 2>/dev/null; then
+    "$target/release/bmo-skills" place --skill "$name" --into "$release/prompts/skills" --from "$skills"
+  fi
 done
+'''
+
+# The skills this service offers the programs agency runs on this machine, by a file it reads in the data root's
+# env/harness-skills/ (bmo-agency's docs): the folder they stand in, through the deploy tree's link so it names
+# the live release, and the agency bundles that take them.
+[[deploy.step]]
+id = "harness-skills"
+phase = "before-flip"
+command = '''
+set -eu
+data="${BMO_DATA_DIR:-$HOME/.local/share/bmo/data}"
+mkdir -p "$data/env/harness-skills"
+file="$data/env/harness-skills/research.toml"
+cat > "$file.writing" <<END
+folder = "$HOME/.local/share/bmo-research/deploy/prompts/skills"
+bundles = ["worker", "producer"]
+END
+mv "$file.writing" "$file"
+'''
+
+[[deploy.step]]
+id = "harness-skills-withdraw"
+phase = "removal"
+command = '''
+set -eu
+rm -f "${BMO_DATA_DIR:-$HOME/.local/share/bmo/data}/env/harness-skills/research.toml"
 '''
 
 # The tool is placed in its folder's .placed/: the executable the release's bin/ holds, its manifest and the

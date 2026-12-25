@@ -6,7 +6,7 @@ bundle: worker
 
 # The bmo-research-restaurants stand-in
 
-- A stand-in for the skill bmo-research-restaurants, which the skills repository holds and a deployment places.
+- A stand-in for the skill bmo-research-restaurants, which this repository holds under `prompts/skills/`.
 
 ## Whether this rulebook applies at all
 

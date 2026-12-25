@@ -1095,8 +1095,8 @@ keeps one tool for a name, so its registration is refused while another tool hol
 `bmo-research` serves and answers the deployment: `serve` runs the daemon; `health` answers 0 once the
 daemon answers ready; `openapi` prints the OpenAPI document;
 `console-reach` prints how a console reaches the daemon, for the deployment's console probe; `skills` prints the name of every skill the
-runner composes a run of, one a line, which the release build places under `prompts/skills/` with the skills
-repository's placer (`docs/runner.md`, 「The line's instructions」); `migrate` lays the store's schema where it has none,
+runner composes a run of, one a line, which the release build places under `prompts/skills/`, each one the commit
+does not hold with the skills repository's placer (`docs/runner.md`, 「The line's instructions」); `migrate` lays the store's schema where it has none,
 brings one at or past the baseline up by the steps it has not taken (`docs/store.md`), refuses one older than the baseline or newer than the binary, and says which, then names every category and how many items, research runs and stack rows own nothing; `redraw` draws every filed page again where it differs from what
 this binary draws, and prints how many it set (「The page」); `nouns` prints `research`, the noun `bmo research …` hands it.
 Under `research` stand `state`, `stop`, `resume`, `categories`, `queue`, `ask`, `taken`, `dismiss`,

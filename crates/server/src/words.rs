@@ -4,8 +4,8 @@
 //! and the words a deep dive's page is drawn with (`docs/api.md`, 「The questions」 and 「The page」); and the runner's: the search line's task,
 //! request and branch instructions, the rule against destroying the system, the words a run's document is
 //! written in, and the rulebooks' order, the rounds and the narration's question (`docs/runner.md`). The
-//! rulebooks themselves are skills of the skills repository, read from the folder the deployment places them
-//! in (`docs/runner.md`, 「The line's instructions」).
+//! rulebooks themselves are skills, read from the folder the release holds them in (`docs/runner.md`, 「The
+//! line's instructions」).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

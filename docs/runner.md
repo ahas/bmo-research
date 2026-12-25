@@ -54,12 +54,14 @@ link, because those are what the runner, and nothing else, gives a run.
 
 ## The line's instructions
 
-- **The rulebooks are skills.** Each is a skill of the skills repository, bmo-skills, by its name there
-  (`bmo-research-kinds`, `bmo-research-products`, `bmo-research-restaurants` and the rest, and
-  `bmo-docs-plain-writing`), the same text a job worker is given and the chat agent reads. This unit holds
-  none of them: `prompts/runner.toml` names which a run is composed of, `bmo-research skills` prints those
-  names, and the release build places each, with that repository's own placer, under `prompts/skills/` of the
-  release, so an artifact packed from it carries them (`docs/api.md`, 「The command」). A run reads a skill's
+- **The rulebooks are skills.** The research skills (`bmo-research-kinds`, `bmo-research-products`,
+  `bmo-research-restaurants` and the rest) are this unit's, under `prompts/skills/`; the plain-writing one,
+  `bmo-docs-plain-writing`, is the skills repository's (bmo-skills). `prompts/runner.toml` names which a run is
+  composed of, `bmo-research skills` prints those names, and the release build places each one the commit does
+  not hold, with that repository's own placer, under `prompts/skills/` of the release, so an artifact packed
+  from it carries them all (`docs/api.md`, 「The command」). A deployment offers that folder to the agents agency
+  runs by `env/harness-skills/research.toml` under the data root, which the service's removal takes away, so
+  they read the same text where this service is installed and none where it is not. A run reads a skill's
   body, its front matter left out, from the folder the settings name (`[runner]`, `skills`), else from `prompts/skills/` in the release the running binary stands in; a
   skill that is not placed there, or lacks the section a run is given, refuses the run as a broken prompt.
   The rule against destroying the system is the platform's, not a skill: this unit keeps its copy under

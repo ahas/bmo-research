@@ -1,5 +1,5 @@
-# This service's standing line in every agent's brain: when to reach for it. How its tools are called is their
-# manual's, handed with a tool's first call in a session.
+# This service's standing lines in every agent's brain: when to reach for it, and which of its skills a job reads.
+# How its tools are called is their manual's, handed with a tool's first call in a session.
 held_by = "research"
 
 [[memory]]
@@ -8,3 +8,15 @@ type = "tip"
 situations = ["someone asks for a research or a look into something, a thing to watch or study, where to eat, what to buy or where to put money, or anything to look up on the web"]
 always = true
 text = "Use the research tool only for a question that needs digging into: several sources to check or compare, or an answer worth a document. Answer a simple question (one value, one fact, anything a search or two settles) with your own web search. Send a deep question with research/run, a thing to watch with research/ask, and read research/skill first for food, shopping or money. Never stand a deep research in with a role, a queue job, a subagent or a plain session: the tool alone returns a reviewed document page, its spoken briefing and its share link to the room that asked."
+
+[[memory]]
+key = "research.job-study"
+type = "tip"
+text = "Read the maker's own material first, by the deep dive's rules in the bmo-research-deep-dives skill, and write the report by the bmo-research-routine skill."
+situations = ["a job researching, measuring or comparing a thing somebody made", "a bench or a tuning job on a model, engine, library or tool"]
+
+[[memory]]
+key = "research.job-narration"
+type = "tip"
+text = "Write a document's narration, the script for the ear, by the 「The narration」 section of the bmo-research-kinds skill."
+situations = ["a job adding a narration to a document a person will study", "a long reading filed for a person, such as how something is built or a deep investigation"]

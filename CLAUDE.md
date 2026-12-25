@@ -51,8 +51,9 @@ state how all of it works.
 - `tools/research`: the tool the tool host places, one executable answering every entry of the namespace; `tools/search` is
   `bmo/search`, a second tool answered by the same executable.
 - `prompts/`: the search instructions, the rule against destroying the system, the question
-  templates and the words. The rulebooks are skills of the skills repository, placed under
-  `prompts/skills/` of the release by its build and never committed (`docs/runner.md`, 「The line's instructions」).
+  templates and the words. The research rulebooks are skills held under `prompts/skills/`; the plain-writing one
+  is the skills repository's, placed there by the release build and never committed (`docs/runner.md`, 「The
+  line's instructions」).
 - `docs/`, `deploy/`, `tests/`, and `testbed.toml` at the root.
 
 ## Checks
