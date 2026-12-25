@@ -1,4 +1,4 @@
-//! The deep dive against stand-in agency, artifact, receiver, voice and tool host servers (`docs/api.md`, 「The
+//! The deep dive against stand-in agency, documents, receiver, speaking service and tool host servers (`docs/api.md`, 「The
 //! deep dive」, 「The page」 and 「The notices」), with the bodies each unit is asked with: this file holds what its
 //! modules share, each module one part of the dive. The filed documents are composed from the English words
 //! `prompts/document.toml` holds, so these files hold none of them.

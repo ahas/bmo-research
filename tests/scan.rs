@@ -1,7 +1,7 @@
 //! The scan against stand-in sources and a stand-in archive (`docs/sources.md`): each kind asked as it
 //! states, the filter and the archive applied, every candidate kept queued at once with no cap, a source
 //! read no more often than its cadence, a failing source counted, what each reading leaves on its source,
-//! and a listing page read through a stand-in explorer.
+//! and a listing page read through a stand-in page reader.
 
 use crate::support;
 
@@ -67,7 +67,7 @@ async fn a_scan_reads_every_kind_and_queues_what_is_new() {
   );
   assert!(asked.iter().any(|a| a.path == "/feed.xml"));
 
-  let archived = ground.asked_path("artifact", "GET", "/documents");
+  let archived = ground.asked_path("documents", "GET", "/documents");
   assert!(
     archived.iter().all(|a| a.owner == support::Named::account(support::ACCOUNT)),
     "the scan asks the archive as the account owning the category it reads for"

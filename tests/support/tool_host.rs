@@ -39,7 +39,7 @@ async fn host_session(State(w): State<Shared>, method: Method, uri: Uri, body: B
   (StatusCode::CREATED, axum::Json(json!({"token": "tool-session-1"}))).into_response()
 }
 
-/// A page as explorer's `web_fetch` answers it: the slice from the offset asked, under its head.
+/// A page as the page reader answers it: the slice from the offset asked, under its head.
 fn web_fetch(w: &Shared, input: &Value) -> Value {
   let world = w.lock().unwrap();
   let url = input["url"].as_str().unwrap_or_default();

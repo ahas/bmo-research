@@ -63,8 +63,8 @@ async fn a_manual_is_asked_read_filed_and_told_with_what_the_owner_s_word_needs(
     "the page is filed under its item's shape, its Korean side pending"
   );
   assert!(filed[0]["html"].as_str().unwrap().contains(&words::document().manual[0].plan_heading));
-  assert_eq!(ground.asked_path("artifact", "GET", "/shares?documentId=501").len(), 1);
-  let made = ground.asked_path("artifact", "POST", "/shares");
+  assert_eq!(ground.asked_path("documents", "GET", "/shares?documentId=501").len(), 1);
+  let made = ground.asked_path("documents", "POST", "/shares");
   let english: Vec<_> = made.iter().filter(|a| a.body["documentId"] == 501).collect();
   assert_eq!(english.len(), 1, "the run's own link stands");
   assert!(english[0].body["expiresAt"].is_i64());
@@ -175,7 +175,7 @@ async fn a_report_s_korean_side_is_drawn_into_the_same_page_with_a_switch_and_to
   }
   assert!(html.find("data-show=\"ko\"") < html.find("data-show=\"en\""), "Korean first");
   assert!(html.contains("<audio"), "the page draws its narration's player");
-  let shared = ground.asked_path("artifact", "POST", "/shares");
+  let shared = ground.asked_path("documents", "POST", "/shares");
   assert_eq!(shared.iter().map(|a| a.body["documentId"].clone()).collect::<Vec<_>>(), [501]);
 
   let told = orders(&ground);
@@ -253,7 +253,7 @@ async fn a_report_carries_the_pictures_it_read_with_the_source_they_came_from() 
   let picture = calls
     .iter()
     .find(|call| call["slot"] == "web/raster")
-    .expect("the picture is read through explorer");
+    .expect("the picture is read through its slot");
   assert_eq!(picture["input"]["address"], "https://example.org/screen.png");
   assert_eq!(picture["input"]["pacing"], "research:1");
 

@@ -21,7 +21,7 @@ async fn served() -> (Ground, String) {
 /// The owner every call of the archive named, each once, in the order first named.
 fn archive_owners(ground: &Ground) -> Vec<Named> {
   let mut named: Vec<Named> = Vec::new();
-  for asked in ground.asked("artifact") {
+  for asked in ground.asked("documents") {
     if !named.contains(&asked.owner) {
       named.push(asked.owner);
     }
@@ -66,8 +66,8 @@ async fn a_research_asked_for_an_account_is_filed_shared_and_finished_as_that_ac
   closed(&ground, asked.run_id).await;
 
   assert_eq!(ground.app.store.research_run(asked.run_id).unwrap().owner, Some(Owner::Account(12)));
-  assert!(!ground.asked_path("artifact", "POST", "/documents").is_empty());
-  assert!(!ground.asked_path("artifact", "POST", "/shares").is_empty());
+  assert!(!ground.asked_path("documents", "POST", "/documents").is_empty());
+  assert!(!ground.asked_path("documents", "POST", "/shares").is_empty());
   assert_eq!(archive_owners(&ground), vec![Named::account(12)]);
   assert!(
     ground
@@ -100,7 +100,7 @@ async fn an_ask_queued_for_a_unit_has_its_page_filed_finished_and_drawn_again_as
   assert_eq!(page.document_id, Some(501));
   assert_eq!(ground.app.store.research_run(page.run_id.unwrap()).unwrap().owner, Some(Owner::Unit(9)));
   assert!(
-    !ground.asked_path("artifact", "POST", "/documents/501/attachments").is_empty(),
+    !ground.asked_path("documents", "POST", "/documents/501/attachments").is_empty(),
     "its narration is attached"
   );
 
@@ -125,7 +125,7 @@ async fn a_category_s_work_goes_as_its_owner_and_a_category_nobody_owns_is_not_w
     (ItemState::Waiting, 0),
     "nobody owns it, so no try takes it"
   );
-  assert!(ground.asked("artifact").is_empty(), "no call goes to the archive naming no owner");
+  assert!(ground.asked("documents").is_empty(), "no call goes to the archive naming no owner");
 
   // Once the category is settled to an account, its work goes as that account.
   ground.app.store.settle(support::account(), &["it".into()]).unwrap();

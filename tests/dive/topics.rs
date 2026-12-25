@@ -114,7 +114,7 @@ async fn an_investigation_with_no_earlier_report_says_none_stands_and_proceeds()
 }
 
 /// A topic's report holding its events table: one day-long event with its place and page, one with a time,
-/// one over several days, one the stand-in calendar refuses and one whose date does not read.
+/// one over several days, one the stand-in agenda refuses and one whose date does not read.
 fn topic_document() -> String {
   let w = &words::document().events[0];
   format!(
@@ -179,7 +179,7 @@ async fn a_topic_with_no_source_runs_on_its_instruction_and_writes_its_dated_fin
   // Each row whose dates read is one event of the calendar the topic names, written for the account owning
   // the topic: a day with no time takes the whole day, a time with no end an hour, a span its last day whole.
   let path = format!("/mine/events?account={}", support::ACCOUNT);
-  let written = ground.asked_path("calendar", "POST", &path);
+  let written = ground.asked_path("agenda", "POST", &path);
   let events: Vec<(&str, &str, &str, bool)> = written
     .iter()
     .map(|asked| {
@@ -197,7 +197,7 @@ async fn a_topic_with_no_source_runs_on_its_instruction_and_writes_its_dated_fin
       ("Summit A", "2026-11-20T00:00:00", "2026-11-21T00:00:00", true),
       ("Meetup B", "2026-11-21T19:00:00", "2026-11-21T20:00:00", false),
       ("Week C", "2026-12-01T00:00:00", "2026-12-04T00:00:00", true),
-      // The calendar refused this one; the run's document stands all the same.
+      // The agenda refused this one; the run's document stands all the same.
       ("Day refused", "2026-12-05T00:00:00", "2026-12-06T00:00:00", true),
     ]
   );
@@ -232,7 +232,7 @@ async fn a_topic_gathers_what_its_sources_turned_up_under_its_instruction_and_wr
   assert!(prompt.contains("- N1 — https://example.org/n1"));
   // It names no calendar, so its question asks no events table and nothing is written to one.
   assert!(!prompt.contains("| Title | Start | End | Place | Source |"));
-  assert!(ground.asked("calendar").is_empty());
+  assert!(ground.asked("agenda").is_empty());
   // The standing item led the run, and what the source turned up is reported with it.
   let items = store.queue(Some("ai-news"), &[], None, 10).unwrap().items;
   assert_eq!(items.len(), 2);

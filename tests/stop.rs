@@ -1,4 +1,4 @@
-//! A stop (`docs/runner.md`, 「A stop」) against stand-in agency, artifact and receiver servers: the routes
+//! A stop (`docs/runner.md`, 「A stop」) against stand-in agency, documents and receiver servers: the routes
 //! accept no connection once it is asked; a run, a branch's ask and a room's tell under way within
 //! `stop_seconds` end as they would; a run still under way at the bound is closed cut, its room told once and
 //! what it held given back by its owner before the stop ends; and the daemon as its own process, stopped by

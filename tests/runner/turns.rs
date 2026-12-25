@@ -215,7 +215,7 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
       && !body.contains("ANSWERED:"),
     "{body}"
   );
-  let shared = ground.asked_path("artifact", "POST", "/shares");
+  let shared = ground.asked_path("documents", "POST", "/shares");
   assert!(shared[0].body["expiresAt"].as_i64().unwrap() > now_ms() + 23 * 3_600_000);
 
   let told: Vec<Value> = ground

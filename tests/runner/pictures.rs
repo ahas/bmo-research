@@ -56,7 +56,7 @@ async fn a_room_s_document_keeps_the_pictures_it_read_and_names_their_source() {
   let picture = calls
     .iter()
     .find(|call| call["slot"] == "web/raster")
-    .expect("the picture is read through explorer");
+    .expect("the picture is read through its slot");
   assert_eq!(picture["input"]["address"], "https://example.org/screen.png");
   assert_eq!(picture["input"]["pacing"], "research:1");
 }
@@ -103,7 +103,7 @@ async fn a_marked_picture_s_figure_names_the_kept_file_and_the_address_where_the
 
     let body = match refused {
       false => ground.run_documents()[0]["body"].clone(),
-      true => ground.asked_path("artifact", "PATCH", "/documents/901")[0].body["body"].clone(),
+      true => ground.asked_path("documents", "PATCH", "/documents/901")[0].body["body"].clone(),
     };
     let image = match refused {
       false => "\"image\":\"picture-01.png\"",

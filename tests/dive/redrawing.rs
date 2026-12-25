@@ -24,7 +24,7 @@ async fn a_filed_page_drawn_otherwise_is_drawn_again_and_one_drawn_alike_is_left
 
   assert_eq!(redraw_filed(&ground.app).await, 0, "a page drawn alike is not set");
   let rewrites = ground.rewrites(501).len();
-  let read = ground.asked_path("artifact", "GET", "/documents/501/content");
+  let read = ground.asked_path("documents", "GET", "/documents/501/content");
   assert!(
     read.iter().any(|a| a.path.ends_with("?download=true")),
     "the page is read as the archive keeps it"
@@ -77,11 +77,11 @@ async fn a_page_whose_document_is_gone_is_closed_as_failed_and_never_drawn_again
   assert!(kept.pending.is_empty(), "a closed page lacks nothing");
   let filed = logged(&ground, "filed");
   assert!(filed.iter().any(|text| text.starts_with("The page was closed as failed")), "{filed:?}");
-  let read = ground.asked_path("artifact", "GET", "/documents/501").len();
+  let read = ground.asked_path("documents", "GET", "/documents/501").len();
 
   assert_eq!(redraw_filed(&ground.app).await, 0);
   assert_eq!(
-    ground.asked_path("artifact", "GET", "/documents/501").len(),
+    ground.asked_path("documents", "GET", "/documents/501").len(),
     read,
     "a closed page is not read again"
   );

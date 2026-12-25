@@ -1,5 +1,5 @@
 //! The narration's sounds: its script asked for, a synthesis waited on however long with its reasons logged, a
-//! missing sound logged and asked again on every retry wait, a long script cut to what the voice speaks, and
+//! missing sound logged and asked again on every retry wait, a long script cut to what the speaking service speaks, and
 //! the report held until they are attached.
 
 use super::*;
@@ -191,7 +191,7 @@ async fn a_report_waits_while_a_narration_is_pending_and_is_told_once_it_is_atta
     .ask("it", "example.org/thing", "Thing-7B", "https://example.org/thing", Shape::Manual)
     .unwrap();
   file(&ground, 1, 501, narrated(manual_document()));
-  ground.world.lock().unwrap().voice_failing = true;
+  ground.world.lock().unwrap().speech_failing = true;
 
   settle(&ground).await;
 
@@ -226,7 +226,7 @@ async fn a_report_waits_while_a_narration_is_pending_and_is_told_once_it_is_atta
   );
   assert!(logged(&ground, "told").is_empty());
 
-  ground.world.lock().unwrap().voice_failing = false;
+  ground.world.lock().unwrap().speech_failing = false;
   settle(&ground).await;
 
   let rewrites = ground.rewrites(501);
@@ -279,7 +279,7 @@ async fn a_failing_narration_is_asked_again_on_every_retry_wait_until_it_is_made
     .ask("it", "example.org/thing", "Thing-7B", "https://example.org/thing", Shape::Manual)
     .unwrap();
   file(&ground, 1, 501, narrated(manual_document()));
-  ground.world.lock().unwrap().voice_failing = true;
+  ground.world.lock().unwrap().speech_failing = true;
 
   for tries in 1..=4 {
     settle(&ground).await;
@@ -305,7 +305,7 @@ async fn a_failing_narration_is_asked_again_on_every_retry_wait_until_it_is_made
   let waits: Vec<String> = logged(&ground, "filed").into_iter().filter(|t| t.contains("waits")).collect();
   assert_eq!(waits.len(), 1, "what it waits on is said once while it stands: {waits:?}");
 
-  ground.world.lock().unwrap().voice_failing = false;
+  ground.world.lock().unwrap().speech_failing = false;
   settle(&ground).await;
 
   assert_eq!(ground.spoken().len(), 10);
@@ -329,16 +329,16 @@ async fn a_narration_goes_to_the_voice_as_its_written_words_and_a_refusal_leaves
     .ask("it", "example.org/thing", "Thing-7B", "https://example.org/thing", Shape::Manual)
     .unwrap();
   file(&ground, 1, 501, narrated(manual_document()));
-  ground.world.lock().unwrap().voice_refusing = true;
+  ground.world.lock().unwrap().speech_refusing = true;
 
   settle(&ground).await;
 
-  let asked = ground.asked_path("voice", "POST", "/syntheses");
+  let asked = ground.asked_path("speech", "POST", "/syntheses");
   assert_eq!(asked.len(), 2, "each language asked once");
   for synthesis in &asked {
     assert!(
       synthesis.body.get("spoken").is_none(),
-      "the voice unit derives the spoken words: {:?}",
+      "the speaking service derives the spoken words: {:?}",
       synthesis.body
     );
     assert!(
@@ -363,7 +363,7 @@ async fn a_narration_goes_to_the_voice_as_its_written_words_and_a_refusal_leaves
   );
   assert!(orders(&ground).is_empty());
 
-  ground.world.lock().unwrap().voice_refusing = false;
+  ground.world.lock().unwrap().speech_refusing = false;
   settle(&ground).await;
 
   let told = ground.app.store.item(item.id).unwrap();
@@ -390,7 +390,7 @@ async fn a_narration_is_spoken_in_a_served_voice_where_the_named_one_is_not() {
     })
     .await;
     support::first_recipients(&ground.app).await;
-    ground.world.lock().unwrap().voice_refused_names = vec![(name.to_string(), status, code.to_string())];
+    ground.world.lock().unwrap().speech_refused_names = vec![(name.to_string(), status, code.to_string())];
     let item = ground
       .app
       .store
@@ -400,7 +400,7 @@ async fn a_narration_is_spoken_in_a_served_voice_where_the_named_one_is_not() {
 
     settle(&ground).await;
 
-    let asked = ground.asked_path("voice", "POST", "/syntheses");
+    let asked = ground.asked_path("speech", "POST", "/syntheses");
     let voices: Vec<&str> = asked.iter().filter_map(|made| made.body["voiceName"].as_str()).collect();
     let expected: Vec<&str> = if name.is_empty() {
       vec!["voice-a"; 2]
@@ -433,7 +433,7 @@ async fn a_missing_english_sound_is_logged_and_retried_on_the_retry_wait() {
     .ask("it", "example.org/thing", "Thing-7B", "https://example.org/thing", Shape::Manual)
     .unwrap();
   file(&ground, 1, 501, narrated(manual_document()));
-  ground.world.lock().unwrap().voice_failing_on = Some(SCRIPT.to_string());
+  ground.world.lock().unwrap().speech_failing_on = Some(SCRIPT.to_string());
 
   settle(&ground).await;
 
@@ -456,7 +456,7 @@ async fn a_missing_english_sound_is_logged_and_retried_on_the_retry_wait() {
   let size = SCRIPT.chars().count().to_string();
   assert!(said.contains(&size), "the synthesis is named with its text's length: {said}");
 
-  ground.world.lock().unwrap().voice_failing_on = None;
+  ground.world.lock().unwrap().speech_failing_on = None;
   settle(&ground).await;
 
   let attached: Vec<String> =
@@ -479,10 +479,10 @@ async fn a_page_a_stopped_daemon_left_finishing_is_finished_and_told_by_the_next
     .ask("it", "example.org/thing", "Thing-7B", "https://example.org/thing", Shape::Manual)
     .unwrap();
   file(&ground, 1, 501, narrated(manual_document()));
-  ground.world.lock().unwrap().voice_failing = true;
+  ground.world.lock().unwrap().speech_failing = true;
   settle(&ground).await;
   assert_eq!(ground.app.store.item(item.id).unwrap().state, ItemState::Finishing);
-  ground.world.lock().unwrap().voice_failing = false;
+  ground.world.lock().unwrap().speech_failing = false;
 
   let settings = (*ground.app.settings).clone();
   let store = Store::open(&settings.store_dir()).unwrap();
@@ -551,7 +551,7 @@ async fn a_narration_waits_for_its_synthesis_however_long_and_logs_each_new_reas
     .unwrap();
   file(&ground, 1, 501, narrated(manual_document()));
   let reasons = ["Every card of voice is in use.", "Voice is starting on a card."];
-  ground.world.lock().unwrap().voice_waiting_on =
+  ground.world.lock().unwrap().speech_waiting_on =
     vec![reasons[0].into(), reasons[0].into(), reasons[1].into()];
 
   settle(&ground).await;
@@ -585,9 +585,9 @@ async fn a_narration_waits_for_its_synthesis_however_long_and_logs_each_new_reas
   }
 }
 
-/// How often the voice unit was asked how synthesis `id` stands.
+/// How often the speaking service was asked how synthesis `id` stands.
 fn readings(ground: &Ground, id: usize) -> usize {
-  ground.asked_path("voice", "GET", &format!("/syntheses/{id}")).len()
+  ground.asked_path("speech", "GET", &format!("/syntheses/{id}")).len()
 }
 
 #[tokio::test]
@@ -600,7 +600,7 @@ async fn a_narration_whose_synthesis_still_waits_is_asked_nothing_beside_it_on_a
     .ask("it", "example.org/thing", "Thing-7B", "https://example.org/thing", Shape::Manual)
     .unwrap();
   file(&ground, 1, 501, narrated(manual_document()));
-  ground.world.lock().unwrap().voice_holding = true;
+  ground.world.lock().unwrap().speech_holding = true;
 
   let mut started = tick(&ground.app).await;
   until("the Korean synthesis's wait", || readings(&ground, 1) > 0).await;
@@ -625,7 +625,7 @@ async fn a_narration_whose_synthesis_still_waits_is_asked_nothing_beside_it_on_a
   again.extend(tick(&next).await);
   assert_eq!(ground.spoken().len(), 1, "the synthesis kept is followed, not asked again");
 
-  ground.world.lock().unwrap().voice_holding = false;
+  ground.world.lock().unwrap().speech_holding = false;
   for handle in again {
     handle.await.unwrap();
   }
@@ -652,7 +652,7 @@ async fn a_kept_synthesis_that_failed_or_is_gone_is_asked_again_once() {
       .ask("it", "example.org/thing", "Thing-7B", "https://example.org/thing", Shape::Manual)
       .unwrap();
     file(&ground, 1, 501, narrated(manual_document()));
-    ground.world.lock().unwrap().voice_holding = true;
+    ground.world.lock().unwrap().speech_holding = true;
     let started = tick(&ground.app).await;
     until("the Korean synthesis's wait", || readings(&ground, 1) > 0).await;
     for handle in &started {
@@ -663,11 +663,11 @@ async fn a_kept_synthesis_that_failed_or_is_gone_is_asked_again_once() {
     assert_eq!(kept, Some((1, size)), "the synthesis is kept with its text's length");
     {
       let mut world = ground.world.lock().unwrap();
-      world.voice_holding = false;
+      world.speech_holding = false;
       if gone {
-        world.voice_gone.push(1);
+        world.speech_gone.push(1);
       } else {
-        world.voice_failed.push(1);
+        world.speech_failed.push(1);
       }
     }
 
@@ -697,12 +697,12 @@ async fn a_synthesis_is_followed_through_readings_the_voice_unit_does_not_answer
     .ask("it", "example.org/thing", "Thing-7B", "https://example.org/thing", Shape::Manual)
     .unwrap();
   file(&ground, 1, 501, narrated(manual_document()));
-  ground.world.lock().unwrap().voice_down = true;
+  ground.world.lock().unwrap().speech_down = true;
 
   let started = tick(&ground.app).await;
-  until("readings the voice unit does not answer", || readings(&ground, 1) >= 3).await;
+  until("readings the speaking service does not answer", || readings(&ground, 1) >= 3).await;
   assert_eq!(ground.spoken().len(), 1);
-  ground.world.lock().unwrap().voice_down = false;
+  ground.world.lock().unwrap().speech_down = false;
   for handle in started {
     handle.await.unwrap();
   }
@@ -761,7 +761,7 @@ async fn a_narration_s_synthesis_is_asked_under_its_key_and_under_a_new_one_once
     .ask("it", "example.org/thing", "Thing-7B", "https://example.org/thing", Shape::Manual)
     .unwrap();
   file(&ground, 1, 501, narrated(manual_document()));
-  ground.world.lock().unwrap().voice_failed.push(1);
+  ground.world.lock().unwrap().speech_failed.push(1);
 
   settle(&ground).await;
 

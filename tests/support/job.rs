@@ -1,4 +1,4 @@
-//! The stand-in job service's items and the stand-in calendar's events.
+//! The stand-in job service's items and the stand-in agenda's events.
 
 use super::*;
 
@@ -38,8 +38,8 @@ pub fn job(world: Shared) -> Router {
   Router::new().route("/items", post(job_items)).with_state(world)
 }
 
-async fn calendar_events(State(w): State<Shared>, method: Method, uri: Uri, body: Bytes) -> Response {
-  keep(&w, "calendar", &method, &uri, &body);
+async fn agenda_events(State(w): State<Shared>, method: Method, uri: Uri, body: Bytes) -> Response {
+  keep(&w, "agenda", &method, &uri, &body);
   let event: Value = serde_json::from_slice(&body).unwrap_or_default();
   // A row the test marks refused is refused as the calendar refuses an event it does not take.
   if event["title"].as_str().is_some_and(|title| title.contains("refused")) {
@@ -52,7 +52,7 @@ async fn calendar_events(State(w): State<Shared>, method: Method, uri: Uri, body
   (StatusCode::CREATED, axum::Json(event)).into_response()
 }
 
-/// A stand-in for the calendar unit: the events written to a realm.
-pub fn calendar(world: Shared) -> Router {
-  Router::new().route("/{realm}/events", post(calendar_events)).with_state(world)
+/// A stand-in for the agenda service: the events written to a realm.
+pub fn agenda(world: Shared) -> Router {
+  Router::new().route("/{realm}/events", post(agenda_events)).with_state(world)
 }

@@ -22,24 +22,24 @@ use serde_json::{Value, json};
 
 mod accounts;
 mod agency;
-mod arbiter;
-mod artifact;
+mod cards;
+mod documents;
 mod job;
 mod receiver;
 mod sources;
 mod tool_host;
-mod voice;
+mod speech;
 
 pub use accounts::{Owned, accounts};
 use agency::serve_agency;
 pub use agency::{OPENING, OPENING_PICTURES, REVIEW_REFUSAL, Seat, VERDICT, checkout_of, result_text};
-pub use arbiter::arbiter;
-pub use artifact::artifact;
-pub use job::{calendar, job};
+pub use cards::cards;
+pub use documents::documents;
+pub use job::{agenda, job};
 pub use receiver::receiver;
 pub use sources::sources;
 pub use tool_host::{ISSUER, tool_host};
-pub use voice::voice;
+pub use speech::speech;
 
 /// One request a stand-in was asked: the unit, the method, the path with its query, the body and, for the
 /// archive, the owner its `Owner-Key` or `Owner-Unit` named.
@@ -288,29 +288,29 @@ pub struct World {
   pub fillers: BTreeMap<String, String>,
   /// The slots no placed tool fills.
   pub unfilled_tools: Vec<String>,
-  /// The syntheses the voice unit made, by id from 1: the key each was asked under and the text it speaks.
+  /// The syntheses the speaking service made, by id from 1: the key each was asked under and the text it speaks.
   pub syntheses: Vec<(Option<String>, String)>,
-  /// Whether every synthesis the voice unit is asked fails.
-  pub voice_failing: bool,
+  /// Whether every synthesis the speaking service is asked fails.
+  pub speech_failing: bool,
   /// A text whose synthesis fails while it is set.
-  pub voice_failing_on: Option<String>,
-  /// Whether the voice unit refuses every synthesis it is asked, as it refuses spoken words it cannot clear.
-  pub voice_refusing: bool,
-  /// The voice names the voice unit refuses with a status and a code, as it refuses one it has retired (422
+  pub speech_failing_on: Option<String>,
+  /// Whether the speaking service refuses every synthesis it is asked, as it refuses spoken words it cannot clear.
+  pub speech_refusing: bool,
+  /// The voice names the speaking service refuses with a status and a code, as it refuses one it has retired (422
   /// `retired-voice`) or does not know (404 `not-found`).
-  pub voice_refused_names: Vec<(String, u16, String)>,
+  pub speech_refused_names: Vec<(String, u16, String)>,
   /// What each synthesis waits on, one sentence for each reading of it in turn, before it is spoken.
-  pub voice_waiting_on: Vec<String>,
+  pub speech_waiting_on: Vec<String>,
   /// While set, every synthesis waits for its card, every card in use, however often it is read.
-  pub voice_holding: bool,
-  /// While set, the voice unit answers every reading of a synthesis 503.
-  pub voice_down: bool,
-  /// The syntheses read as failed, and those the voice unit holds no longer, by id.
-  pub voice_failed: Vec<usize>,
-  pub voice_gone: Vec<usize>,
-  /// The markup the stand-in explorer answers each page address with; an address not here answers 404.
+  pub speech_holding: bool,
+  /// While set, the speaking service answers every reading of a synthesis 503.
+  pub speech_down: bool,
+  /// The syntheses read as failed, and those the speaking service holds no longer, by id.
+  pub speech_failed: Vec<usize>,
+  pub speech_gone: Vec<usize>,
+  /// The markup the stand-in page reader answers each page address with; an address not here answers 404.
   pub pages: BTreeMap<String, String>,
-  /// The picture the stand-in explorer answers each address with: its media type and its bytes; an address
+  /// The picture the stand-in page reader answers each address with: its media type and its bytes; an address
   /// not here is refused.
   pub pictures: BTreeMap<String, (String, Vec<u8>)>,
   /// How many characters one slice of a page holds, however many were asked for.
@@ -505,7 +505,7 @@ impl Ground {
   /// The documents the research runs filed.
   pub fn run_documents(&self) -> Vec<Value> {
     self
-      .asked_path("artifact", "POST", "/documents")
+      .asked_path("documents", "POST", "/documents")
       .into_iter()
       .map(|a| a.body)
       .filter(|b| b["actorName"] == "research")
@@ -515,7 +515,7 @@ impl Ground {
   /// The rewrites of a document that draw its page or set its body, in the order they were asked.
   pub fn rewrites(&self, document: i64) -> Vec<Value> {
     self
-      .asked("artifact")
+      .asked("documents")
       .into_iter()
       .filter(|a| a.method == "PATCH" && a.path == format!("/documents/{document}"))
       .filter(|a| a.body.get("html").is_some() || a.body.get("body").is_some())
@@ -526,7 +526,7 @@ impl Ground {
   /// The labels a document was set to alone, as what its page lacks changed, in order.
   pub fn label_sets(&self, document: i64) -> Vec<Value> {
     self
-      .asked("artifact")
+      .asked("documents")
       .into_iter()
       .filter(|a| a.method == "PATCH" && a.path == format!("/documents/{document}"))
       .filter(|a| a.body.get("html").is_none() && a.body.get("body").is_none())
@@ -534,19 +534,19 @@ impl Ground {
       .collect()
   }
 
-  /// The keys the voice unit's syntheses were asked under, in order.
+  /// The keys the speaking service's syntheses were asked under, in order.
   pub fn synthesis_keys(&self) -> Vec<String> {
     self
-      .asked_path("voice", "POST", "/syntheses")
+      .asked_path("speech", "POST", "/syntheses")
       .into_iter()
       .map(|a| a.body["key"].as_str().unwrap_or_default().to_string())
       .collect()
   }
 
-  /// The texts the voice unit was asked to speak, in order.
+  /// The texts the speaking service was asked to speak, in order.
   pub fn spoken(&self) -> Vec<String> {
     self
-      .asked_path("voice", "POST", "/syntheses")
+      .asked_path("speech", "POST", "/syntheses")
       .into_iter()
       .map(|a| a.body["text"].as_str().unwrap_or_default().to_string())
       .collect()
@@ -625,12 +625,12 @@ pub async fn ground(change: impl FnOnce(&mut Settings)) -> Ground {
 pub async fn unowned(change: impl FnOnce(&mut Settings)) -> Ground {
   let world = world();
   let agency = serve_agency(world.clone()).await;
-  let artifact = serve(artifact(world.clone())).await;
+  let documents = serve(documents(world.clone())).await;
   let receiver = serve(receiver(world.clone())).await;
-  let arbiter = serve(arbiter(world.clone())).await;
-  let voice = serve(voice(world.clone())).await;
+  let cards = serve(cards(world.clone())).await;
+  let speech = serve(speech(world.clone())).await;
   let job = serve(job(world.clone())).await;
-  let calendar = serve(calendar(world.clone())).await;
+  let agenda = serve(agenda(world.clone())).await;
   let accounts = serve(accounts(world.clone())).await;
   let sources = serve(sources(world.clone())).await;
   let root = scratch();
@@ -672,10 +672,10 @@ pub async fn unowned(change: impl FnOnce(&mut Settings)) -> Ground {
   settings.data_root = root.clone();
   keep_key(&root);
   for (slot, address) in [
-    ("common/documents", artifact),
-    ("common/agenda", calendar),
-    ("agency/cards", arbiter),
-    ("receiver/speech", voice),
+    ("common/documents", documents),
+    ("common/agenda", agenda),
+    ("agency/cards", cards),
+    ("receiver/speech", speech),
   ] {
     world.lock().unwrap().fill(slot, &address);
   }

@@ -1,4 +1,4 @@
-//! The stand-in artifact service: the documents it keeps, their attachments and their shares.
+//! The stand-in documents service: the documents it keeps, their attachments and their shares.
 
 use super::*;
 
@@ -21,13 +21,13 @@ fn keep_owned(
     (Some(_), Some(_)) => Some((StatusCode::BAD_REQUEST, "bad-request", "the call names two owners")),
     _ => None,
   };
-  keep_named(world, "artifact", named, method, uri, body);
+  keep_named(world, "documents", named, method, uri, body);
   refusal.map(|(status, code, error)| {
     (status, axum::Json(json!({"code": code, "error": error}))).into_response()
   })
 }
 
-async fn artifact_documents(
+async fn documents_list(
   State(w): State<Shared>,
   Query(q): Query<BTreeMap<String, String>>,
   headers: HeaderMap,
@@ -71,7 +71,7 @@ async fn artifact_documents(
   axum::Json(json!({"items": items, "more": false})).into_response()
 }
 
-async fn artifact_content(
+async fn documents_content(
   State(w): State<Shared>,
   Path(id): Path<i64>,
   headers: HeaderMap,
@@ -97,7 +97,7 @@ async fn artifact_content(
   }
 }
 
-async fn artifact_document(
+async fn documents_document(
   State(w): State<Shared>,
   Path(id): Path<i64>,
   headers: HeaderMap,
@@ -125,7 +125,7 @@ async fn artifact_document(
   axum::Json(json!({"ok": true})).into_response()
 }
 
-async fn artifact_attach(
+async fn documents_attach(
   State(w): State<Shared>,
   Path(id): Path<i64>,
   headers: HeaderMap,
@@ -171,7 +171,7 @@ async fn artifact_attach(
   (StatusCode::CREATED, axum::Json(json!({"id": next, "documentId": id, "name": name}))).into_response()
 }
 
-async fn artifact_attachment(
+async fn documents_attachment(
   State(w): State<Shared>,
   Path((id, attachment)): Path<(i64, i64)>,
   headers: HeaderMap,
@@ -193,7 +193,7 @@ async fn artifact_attachment(
   }
 }
 
-async fn artifact_shares(
+async fn documents_shares(
   State(w): State<Shared>,
   headers: HeaderMap,
   method: Method,
@@ -228,13 +228,13 @@ async fn artifact_shares(
   (StatusCode::CREATED, axum::Json(json!({"token": "abcdefgh", "url": url}))).into_response()
 }
 
-pub fn artifact(world: Shared) -> Router {
+pub fn documents(world: Shared) -> Router {
   Router::new()
-    .route("/documents", get(artifact_documents).post(artifact_documents))
-    .route("/documents/{id}", get(artifact_document).patch(artifact_document))
-    .route("/documents/{id}/attachments", get(artifact_attach).post(artifact_attach))
-    .route("/documents/{id}/attachments/{attachment}", get(artifact_attachment))
-    .route("/documents/{id}/content", get(artifact_content))
-    .route("/shares", get(artifact_shares).post(artifact_shares))
+    .route("/documents", get(documents_list).post(documents_list))
+    .route("/documents/{id}", get(documents_document).patch(documents_document))
+    .route("/documents/{id}/attachments", get(documents_attach).post(documents_attach))
+    .route("/documents/{id}/attachments/{attachment}", get(documents_attachment))
+    .route("/documents/{id}/content", get(documents_content))
+    .route("/shares", get(documents_shares).post(documents_shares))
     .with_state(world)
 }

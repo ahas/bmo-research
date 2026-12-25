@@ -1,4 +1,4 @@
-//! The research runner against stand-in agency, artifact, receiver and tool host servers (`docs/runner.md`,
+//! The research runner against stand-in agency, documents, receiver and tool host servers (`docs/runner.md`,
 //! `docs/api.md`, 「research runs」 and 「research settings」): this file holds what its modules share, each module
 //! one part of a run's life.
 

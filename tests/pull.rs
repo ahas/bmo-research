@@ -1,4 +1,4 @@
-//! A node pulls (`docs/design.md`, 「A node pulls」) against stand-in agency and arbiter servers: a watched
+//! A node pulls (`docs/design.md`, 「A node pulls」) against stand-in agency and card master servers: a watched
 //! road starts no more tries at once than its engine's pool may use, and an item waits until one of them ends;
 //! no try is taken while agency holds the machine's launches; a stopped category's items are taken by no try
 //! until it runs again; a daemon asked to stop takes no try; a try is taken on a road of its own asking no

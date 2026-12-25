@@ -67,7 +67,7 @@ async fn a_research_reaches_its_document_with_nothing_to_write_to_grant_or_speak
 
   let page = ground.app.store.page_state(301).unwrap();
   assert!(page.pending.is_empty(), "{:?}", page.pending);
-  for unit in ["calendar", "arbiter", "voice"] {
+  for unit in ["agenda", "cards", "speech"] {
     assert!(ground.asked(unit).is_empty(), "{unit} was asked");
   }
 }
@@ -110,18 +110,18 @@ async fn with_nothing_filing_documents_no_research_is_taken_and_the_queue_waits(
   assert!(ground.app.store.research_run(1).is_err(), "no run was opened");
   let waiting = ground.app.store.item(item).unwrap();
   assert_eq!((waiting.state, waiting.tries), (ItemState::Waiting, 0));
-  assert!(ground.asked("artifact").is_empty() && ground.asked("agency").is_empty());
+  assert!(ground.asked("documents").is_empty() && ground.asked("agency").is_empty());
 }
 
 #[tokio::test]
 async fn a_key_the_release_dropped_is_taken_out_before_the_settings_are_read() {
   let file = support::scratch().join("settings.toml");
-  let text = "listen = \"127.0.0.1:1\"\n[artifact]\ntoken = \"a\"\n[engine]\naddress = \"x\"\npool = \"p\"\n";
+  let text = "listen = \"127.0.0.1:1\"\n[voice.settings]\nfile = \"a\"\n[engine]\naddress = \"x\"\npool = \"p\"\n";
   std::fs::write(&file, text).unwrap();
-  let keys = ["artifact".to_owned(), "calendar".to_owned(), "engine.address".to_owned()];
+  let keys = ["voice.settings".to_owned(), "engine.address".to_owned(), "engine.token".to_owned()];
   assert!(research_server::config::Settings::read(text).is_err());
 
-  assert_eq!(drop_settings(&file, &keys).unwrap(), ["artifact", "engine.address"]);
+  assert_eq!(drop_settings(&file, &keys).unwrap(), ["voice.settings", "engine.address"]);
   let kept = std::fs::read_to_string(&file).unwrap();
   assert_eq!(research_server::config::Settings::read(&kept).unwrap().engine.pool, "p");
   assert_eq!(std::fs::read_to_string(file.with_extension("toml.before-drop")).unwrap(), text);

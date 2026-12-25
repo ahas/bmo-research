@@ -53,7 +53,7 @@ async fn a_room_s_document_carries_its_narration_at_its_head_and_its_room_is_tol
   assert_eq!(attached, [(901, "narration-en.ogg".to_string(), Some("head".to_string()))]);
   assert_eq!(ground.spoken(), [script], "spoken as written");
   assert_eq!(ground.synthesis_keys(), ["research:901:en"]);
-  let asked = ground.asked_path("voice", "POST", "/syntheses");
+  let asked = ground.asked_path("speech", "POST", "/syntheses");
   assert_eq!(asked[0].body["language"], "en");
   assert!(
     asked[0].body.get("askedBy").is_none(),
@@ -109,7 +109,7 @@ async fn the_voice_is_asked_as_the_supervisor_whose_turn_asked_the_run() {
 
   let run = closed(&ground, 1).await;
   assert_eq!(run.asked_by.as_deref(), Some("sup-a"));
-  let asked = ground.asked_path("voice", "POST", "/syntheses");
+  let asked = ground.asked_path("speech", "POST", "/syntheses");
   assert_eq!(asked.len(), 1, "the narration is asked once");
   assert_eq!(asked[0].body["askedBy"], "sup-a", "the voice asks its seats as the run's supervisor");
   assert_eq!(ground.spoken(), [script]);
@@ -132,7 +132,7 @@ async fn a_room_s_document_whose_sound_fails_is_told_at_once_and_its_narration_a
   {
     let mut world = ground.world.lock().unwrap();
     world.raw.insert(1, narrated_result(1, script));
-    world.voice_failing = true;
+    world.speech_failing = true;
   }
   client
     .ask_research(&ResearchRunAsk {
@@ -168,7 +168,7 @@ async fn a_room_s_document_whose_sound_fails_is_told_at_once_and_its_narration_a
   let due = ground.app.store.run_pages_due(now_ms() + 3_600_000).unwrap();
   assert_eq!(due.iter().map(|row| row.id).collect::<Vec<_>>(), [1]);
 
-  ground.world.lock().unwrap().voice_failing = false;
+  ground.world.lock().unwrap().speech_failing = false;
   finish_told(&ground.app, &due[0]).await;
   assert_eq!(
     ground.synthesis_keys(),
@@ -176,7 +176,7 @@ async fn a_room_s_document_whose_sound_fails_is_told_at_once_and_its_narration_a
     "a failed one asked anew"
   );
   assert_eq!(ground.spoken(), [script, script], "spoken as written, untranslated");
-  let asked = ground.asked_path("voice", "POST", "/syntheses");
+  let asked = ground.asked_path("speech", "POST", "/syntheses");
   assert_eq!(asked[1].body["language"], "ko");
   let translated = ground.asked_path("agency", "POST", "/translation-runs");
   assert!(
@@ -262,7 +262,7 @@ async fn a_room_whose_narration_keeps_failing_is_told_once_at_the_third_try_and_
   {
     let mut world = ground.world.lock().unwrap();
     world.raw.insert(1, narrated_result(1, "Thing-7B is a model."));
-    world.voice_failing = true;
+    world.speech_failing = true;
     world.receiver_refusing = Some("research-unheard:".to_string());
   }
   client
@@ -320,7 +320,7 @@ async fn a_room_s_document_gone_after_its_link_was_told_is_told_whole_once_and_n
   {
     let mut world = ground.world.lock().unwrap();
     world.raw.insert(1, narrated_result(1, "Thing-7B is a model."));
-    world.voice_failing = true;
+    world.speech_failing = true;
   }
   client
     .ask_research(&ResearchRunAsk {

@@ -181,7 +181,7 @@ async fn a_page_check_s_narration_fix_makes_that_sound_again_under_the_check_s_n
   settle(&ground).await;
 
   assert_eq!(ground.spoken(), [translated(SCRIPT), SCRIPT.to_string(), words.clone()]);
-  // The voice unit answers a repeat of a key with the synthesis done under it: the rewrite is asked under a
+  // the speaking service answers a repeat of a key with the synthesis done under it: the rewrite is asked under a
   // key counted anew, so it is spoken rather than answered with the first sound.
   assert_eq!(ground.synthesis_keys(), ["research:501:ko", "research:501:en", "research:501:ko:1"]);
   assert_eq!(ground.world.lock().unwrap().syntheses.len(), 3);

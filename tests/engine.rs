@@ -1,4 +1,4 @@
-//! The engine a run needs against stand-in agency, artifact, receiver, tool host and arbiter servers
+//! The engine a run needs against stand-in agency, documents, receiver, tool host and card master servers
 //! (`docs/api.md`, 「The engine」): a run asks its card before its first session, every session of it stands
 //! on the grant, and the demand is given back as the run ends; a run waiting for its card starts nothing,
 //! takes no item and the state says why; what a stopped daemon left held is given back; a branch asks its own
@@ -42,12 +42,12 @@ fn ask(ground: &Ground, name: &str) -> i64 {
 }
 
 fn demands_asked(ground: &Ground) -> Vec<Value> {
-  ground.asked_path("arbiter", "POST", "/demands").into_iter().map(|a| a.body).collect()
+  ground.asked_path("cards", "POST", "/demands").into_iter().map(|a| a.body).collect()
 }
 
 fn given_back(ground: &Ground) -> Vec<String> {
   ground
-    .asked_path("arbiter", "DELETE", "/demands/")
+    .asked_path("cards", "DELETE", "/demands/")
     .into_iter()
     .map(|a| a.path)
     .collect()
@@ -97,7 +97,7 @@ async fn a_run_asks_its_card_first_and_its_try_stands_on_the_grant_and_gives_it_
       .unwrap()
   };
   assert!(
-    first("arbiter", "POST", "/demands") < first("agency", "POST", "/sessions"),
+    first("cards", "POST", "/demands") < first("agency", "POST", "/sessions"),
     "the card before the run's first session"
   );
 
@@ -120,7 +120,7 @@ async fn a_run_asks_its_card_first_and_its_try_stands_on_the_grant_and_gives_it_
   assert_eq!((reported.state, reported.tries), (ItemState::Reported, 1));
 }
 
-/// A run whose card the arbiter will not grant starts nothing and the state says why, while the item its try
+/// A run whose card the card master will not grant starts nothing and the state says why, while the item its try
 /// was taken for stands running (`docs/api.md`, 「The state」, 「The engine」).
 #[tokio::test]
 async fn a_run_waiting_for_its_card_starts_nothing_and_the_state_says_why() {
@@ -257,7 +257,7 @@ async fn a_branch_of_a_run_holding_a_card_asks_its_own_within_the_run_s() {
   assert_eq!(store.run_demand(run).unwrap(), Some(3000));
 }
 
-/// A branch's card not granted yet is waited for however long the arbiter takes, while the run is running.
+/// A branch's card not granted yet is waited for however long the card master takes, while the run is running.
 #[tokio::test]
 async fn a_branch_s_card_granted_late_still_opens_the_branch() {
   let ground = support::ground(|_| {}).await;
@@ -299,7 +299,7 @@ async fn a_branch_s_card_granted_late_still_opens_the_branch() {
       .await
   });
   until("the branch's demand", || !demands_asked(&ground).is_empty()).await;
-  until("the demand read twice", || ground.asked_path("arbiter", "GET", "/demands/").len() >= 2).await;
+  until("the demand read twice", || ground.asked_path("cards", "GET", "/demands/").len() >= 2).await;
   assert!(!asked.is_finished(), "still waiting for its card");
   ground.world.lock().unwrap().grant_cards();
 
@@ -403,7 +403,7 @@ async fn a_card_that_does_not_come_is_told_to_the_owner_s_room_once() {
   file(&ground, 1, 11);
   let carried = tick(&ground.app).await;
   until("the notice", || !restore_notices(&ground).is_empty()).await;
-  until("another reading", || ground.asked_path("arbiter", "GET", "/demands/4001").len() >= 2).await;
+  until("another reading", || ground.asked_path("cards", "GET", "/demands/4001").len() >= 2).await;
 
   let told = restore_notices(&ground);
   assert_eq!(told.len(), 1, "told once");
@@ -451,7 +451,7 @@ async fn with_no_master_named_a_try_asks_no_card() {
   let item = ask(&ground, "a");
   file(&ground, 1, 11);
   settle(&ground).await;
-  assert!(ground.asked("arbiter").is_empty());
+  assert!(ground.asked("cards").is_empty());
   assert!(sessions(&ground).iter().all(|s| s.get("demandId").is_none()));
   assert_eq!(ground.app.store.item(item).unwrap().state, ItemState::Reported);
 }

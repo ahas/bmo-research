@@ -1,4 +1,4 @@
-//! The stand-in arbiter's master: its demands and the cards it grants them.
+//! The stand-in card master's master: its demands and the cards it grants them.
 
 use super::*;
 
@@ -14,8 +14,8 @@ fn demand_now(world: &World, demand: &Value) -> Value {
   demand
 }
 
-async fn arbiter_demands(State(w): State<Shared>, method: Method, uri: Uri, body: Bytes) -> Response {
-  keep(&w, "arbiter", &method, &uri, &body);
+async fn cards_demands(State(w): State<Shared>, method: Method, uri: Uri, body: Bytes) -> Response {
+  keep(&w, "cards", &method, &uri, &body);
   let asked: Value = serde_json::from_slice(&body).unwrap_or_default();
   let mut world = w.lock().unwrap();
   world.next_demand += 1;
@@ -42,14 +42,14 @@ async fn arbiter_demands(State(w): State<Shared>, method: Method, uri: Uri, body
   (status, axum::Json(demand)).into_response()
 }
 
-async fn arbiter_demand(
+async fn cards_demand(
   State(w): State<Shared>,
   Path(id): Path<i64>,
   method: Method,
   uri: Uri,
   body: Bytes,
 ) -> Response {
-  keep(&w, "arbiter", &method, &uri, &body);
+  keep(&w, "cards", &method, &uri, &body);
   let mut world = w.lock().unwrap();
   let held = if method == Method::DELETE {
     world.demands.remove(&id)
@@ -81,10 +81,10 @@ impl World {
   }
 }
 
-/// A stand-in for the arbiter's master: its demands, granted at once unless the world keeps every card busy.
-pub fn arbiter(world: Shared) -> Router {
+/// A stand-in for the card master: its demands, granted at once unless the world keeps every card busy.
+pub fn cards(world: Shared) -> Router {
   Router::new()
-    .route("/demands", post(arbiter_demands))
-    .route("/demands/{id}", get(arbiter_demand).delete(arbiter_demand))
+    .route("/demands", post(cards_demands))
+    .route("/demands/{id}", get(cards_demand).delete(cards_demand))
     .with_state(world)
 }
