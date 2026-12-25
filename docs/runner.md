@@ -48,9 +48,9 @@ link, because those are what the runner, and nothing else, gives a run.
   base address), which the web tools' branch tool asks a branch at.
 - **The capabilities a record keeps** are the settings' `runner.capabilities`, handed as `toolsAllowed`, less
   `web.branches` where the run may open no branch and less `web.rulebooks` where it is handed no rulebook.
-- **The search engines' state** is the web tools' own, read through the tool host's call of
-  `explorer/search_engines` and answered beside the settings; where the tool host cannot be asked, the answer
-  says why instead.
+- **The search engines' state** is read through the tool host's call of whatever fills
+  `common/search-engines` and answered beside the settings; where nothing fills it or the tool host cannot be
+  asked, the answer says why instead.
 
 ## The line's instructions
 

@@ -142,15 +142,13 @@ pub fn changed(mut held: Held, change: &ResearchSettingsChange, roles: &[String]
   Ok(held)
 }
 
-/// The search engines' state, as the web tools answer it through the tool host, or why it could not be read.
+/// The search engines' state, as whatever reads it answers through the tool host, or why it could not be read.
 pub async fn engines(app: &App) -> Result<Vec<SearchEngineState>, String> {
-  let read = ToolHost::new(&app.settings)
-    .system_call("explorer", "search_engines", json!({}))
-    .await?;
-  let listed = read["engines"].as_array().ok_or("the web tools named no engines")?;
+  let read = ToolHost::new(&app.settings).search_engines().await?;
+  let listed = read["engines"].as_array().ok_or("the reading named no engines")?;
   let text = |engine: &Value, name: &str| engine[name].as_str().map(str::to_owned);
   let named = |engine: &Value, name: &str| {
-    text(engine, name).ok_or_else(|| format!("the web tools named an engine with no {name}: {engine}"))
+    text(engine, name).ok_or_else(|| format!("the reading named an engine with no {name}: {engine}"))
   };
   listed
     .iter()

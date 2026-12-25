@@ -19,7 +19,8 @@ async fn the_research_settings_are_read_changed_and_refused_where_they_do_not_st
   );
   assert_eq!(read.engines.unwrap()[0].name, "example-engine");
   let issued = &ground.asked_path("tool-host", "POST", "/tool-sessions")[0].body;
-  assert_eq!(issued["namespaces"], json!(["explorer"]));
+  assert_eq!(issued["namespaces"], json!([]));
+  assert_eq!(issued["slots"], json!(["common/search-engines"]));
   assert!(issued.get("ttlMs").is_none(), "the record stands until its call ends: {issued}");
   assert!(issued["variables"]["BMO_DATA_DIR"].as_str().is_some());
   assert_eq!(ground.asked_path("tool-host", "DELETE", "/tool-sessions/tool-session-1").len(), 1);
@@ -67,6 +68,16 @@ async fn the_research_settings_are_read_changed_and_refused_where_they_do_not_st
       "{body}"
     );
   }
+}
+
+#[tokio::test]
+async fn the_settings_answer_why_the_engines_are_unread_where_nothing_reads_them() {
+  let (ground, _, client) = served().await;
+  ground.world.lock().unwrap().unfilled_tools.push("common/search-engines".into());
+
+  let read = client.research_settings().await.unwrap();
+  assert!(read.engines.is_none());
+  assert_eq!(read.engines_unread.as_deref(), Some("nothing reads the search engines' state"));
 }
 
 #[tokio::test]

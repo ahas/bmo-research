@@ -1,8 +1,8 @@
 //! The tool host's control socket (`docs/api.md`, 「Calls this unit makes」): HTTP/1.1 over a Unix socket, a
 //! record issued under this unit's own key or else the issuer token the host keeps, both read afresh at every
 //! call. The runner reads the web namespace's
-//! listing from it, the research settings the web tools' search engines' state, and the scan a `page`
-//! source's listing and a document its pictures, each through whatever fills its slot.
+//! listing from it, the research settings the search engines' state, and the scan a `page` source's
+//! listing and a document its pictures, each through whatever fills its slot.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -21,6 +21,9 @@ const WEB_READ: &str = "common/web-read";
 
 /// The slot a picture is fetched through.
 const RASTER: &str = "web/raster";
+
+/// The slot the search engines' state is read through.
+const SEARCH_ENGINES: &str = "common/search-engines";
 
 /// The most characters of a page one slice holds, the reading's own ceiling.
 const SLICE_CHARS: usize = 100_000;
@@ -118,27 +121,27 @@ impl<'a> ToolHost<'a> {
     Ok(listed.into_iter().map(|(_, line)| line).collect::<Vec<_>>().join("\n"))
   }
 
-  /// One call of a system's entry under a record of its own naming the namespace alone and the data root,
-  /// standing until the call ends and taken back then: the call's structured content.
-  pub async fn system_call(&self, namespace: &str, name: &str, input: Value) -> Result<Value, String> {
-    let record = self.record(&[namespace], &[], &[], json!({ "line": "system" }));
-    let call = json!({ "namespace": namespace, "name": name, "input": input });
+  /// The search engines' state as whatever fills its slot answers it, under a record of its own standing until the
+  /// call ends: the call's structured content.
+  pub async fn search_engines(&self) -> Result<Value, String> {
+    let record = self.record(&[SEARCH_ENGINES], &[], json!({ "line": "system" }));
+    let call = json!({ "slot": SEARCH_ENGINES, "input": {} });
     let result = self
-      .one_call(&record, &call, "a system call")
+      .one_call(&record, &call, "a search engines reading")
       .await?
-      .ok_or_else(|| format!("nothing answers {namespace}/{name}"))?;
+      .ok_or("nothing reads the search engines' state")?;
     result
       .get("structuredContent")
       .filter(|v| !v.is_null())
       .cloned()
-      .ok_or_else(|| format!("{namespace}/{name} answered no structured content"))
+      .ok_or_else(|| "the reading answered no search engines".to_owned())
   }
 
-  // A record naming namespaces or slots, and the data root.
-  fn record(&self, namespaces: &[&str], slots: &[&str], capabilities: &[&str], labels: Value) -> Value {
+  // A record naming slots, and the data root.
+  fn record(&self, slots: &[&str], capabilities: &[&str], labels: Value) -> Value {
     json!({
       "holderName": HOLDER,
-      "namespaces": namespaces,
+      "namespaces": [],
       "slots": slots,
       "capabilities": capabilities,
       "grants": [],
@@ -183,7 +186,7 @@ impl<'a> ToolHost<'a> {
   /// A picture read through whatever fills the raster slot, its requests paced under `pacing`, under a record
   /// of its own taken back once the reading ends: its bytes and its media type.
   pub async fn fetch_raster(&self, address: &str, pacing: &str) -> Result<(Vec<u8>, String), String> {
-    let record = self.record(&[], &[RASTER], &[], json!({ "line": "system" }));
+    let record = self.record(&[RASTER], &[], json!({ "line": "system" }));
     let call = json!({ "slot": RASTER, "input": { "address": address, "pacing": pacing } });
     let result = self
       .one_call(&record, &call, "a picture reading")
@@ -210,7 +213,7 @@ impl<'a> ToolHost<'a> {
   pub async fn read_page(&self, address: &str, strategy: &str) -> Result<Option<(String, String)>, String> {
     let issuer = self.issuer()?;
     let labels = json!({ "line": "system", "research": { "strategy": strategy } });
-    let record = self.record(&[], &[WEB_READ], &["web.read"], labels);
+    let record = self.record(&[WEB_READ], &["web.read"], labels);
     let issued = self.issue(&issuer, &record, "a page reading").await?;
     let read = self.slices(address, &issued.token).await;
     issued.take_back().await;

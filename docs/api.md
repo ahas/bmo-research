@@ -491,7 +491,7 @@ the one to read.
   `verifyModel` (the road a document's review goes out on; an empty provider for the run's own seat), `keys`
   (each `key`, `branches`, `pages` and `branchPages`, the last two null for no ceiling), `source` (`default`
   where the settings file's stand, `set` once changed), `engines` (each `name`, `category`, `state`, `reason`,
-  `observedAt` and `suspendedUntil`, as the web tools answer them; null where they could not be read, or an
+  `observedAt` and `suspendedUntil`, as the engines' reading answers them; null where they could not be read, or an
   engine names no `name` or `state`), `enginesUnread` (why not, or null) and `branchRoles` (the roles agency's
   `GET /roles` lists with an agent switched on; empty where they could not be read).
 - **A change** names any of `branchRole`, `strategy`, `hostIntervalMs`, `engineIntervalMs` (null returns to
@@ -1235,8 +1235,8 @@ token stands below: a record is issued, read and taken back under the key, else 
 - **the tool host:** on its control socket, under this unit's key or, where that is refused, the issuer token it
   keeps (`docs/settings.md`,
   「The tool host」): `GET /namespaces/web/tools` page by page, read for each tool's `listing`;
-  `POST /tool-sessions` with a record naming the namespace `explorer` and `BMO_DATA_DIR`,
-  `POST /tool-calls` under that session's token calling `explorer/search_engines`, the search engines' state;
+  `POST /tool-sessions` with a record naming the slot `common/search-engines` and `BMO_DATA_DIR`,
+  `POST /tool-calls` under that session's token calling that slot, the search engines' state;
   a record naming the slot `web/raster`, whose call hands `address` and `pacing`, the picture a document keeps,
   answered as one image block with its base64 `data` and `mimeType`; a `page` source's listing under a record
   naming the slot `common/web-read`, the capability `web.read` and the label `research` with its `strategy`
