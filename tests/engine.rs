@@ -46,11 +46,7 @@ fn demands_asked(ground: &Ground) -> Vec<Value> {
 }
 
 fn given_back(ground: &Ground) -> Vec<String> {
-  ground
-    .asked_path("cards", "DELETE", "/demands/")
-    .into_iter()
-    .map(|a| a.path)
-    .collect()
+  ground.asked_path("cards", "DELETE", "/demands/").into_iter().map(|a| a.path).collect()
 }
 
 fn sessions(ground: &Ground) -> Vec<Value> {

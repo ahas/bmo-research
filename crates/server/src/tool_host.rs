@@ -149,7 +149,12 @@ impl<'a> ToolHost<'a> {
 
   // One call under a record of its own, taken back once the call ends; a result saying it failed is the
   // failure.
-  async fn one_call(&self, record: &Value, call: &Value, what: &'static str) -> Result<Option<Value>, String> {
+  async fn one_call(
+    &self,
+    record: &Value,
+    call: &Value,
+    what: &'static str,
+  ) -> Result<Option<Value>, String> {
     let issuer = self.issuer()?;
     let issued = self.issue(&issuer, record, what).await?;
     let answered = self.answered(&issued.token, call).await;
@@ -180,15 +185,19 @@ impl<'a> ToolHost<'a> {
   pub async fn fetch_raster(&self, address: &str, pacing: &str) -> Result<(Vec<u8>, String), String> {
     let record = self.record(&[], &[RASTER], &[], json!({ "line": "system" }));
     let call = json!({ "slot": RASTER, "input": { "address": address, "pacing": pacing } });
-    let result =
-      self.one_call(&record, &call, "a picture reading").await?.ok_or("nothing fetches pictures")?;
+    let result = self
+      .one_call(&record, &call, "a picture reading")
+      .await?
+      .ok_or("nothing fetches pictures")?;
     let block = result["content"]
       .as_array()
       .and_then(|blocks| blocks.iter().find(|block| block["type"] == "image"))
       .ok_or("the reading answered no picture")?;
     let data = block["data"].as_str().ok_or("the reading answered a picture with no data")?;
-    let media_type =
-      block["mimeType"].as_str().ok_or("the reading answered a picture with no type")?.to_owned();
+    let media_type = block["mimeType"]
+      .as_str()
+      .ok_or("the reading answered a picture with no type")?
+      .to_owned();
     let bytes = base64::engine::general_purpose::STANDARD
       .decode(data)
       .map_err(|e| format!("the reading answered a picture that did not read: {e}"))?;

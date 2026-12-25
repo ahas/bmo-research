@@ -245,7 +245,11 @@ async fn a_listing_is_read_through_its_slot_slice_by_slice_and_its_posts_queued(
   let calls = ground.asked_path("tool-host", "POST", "/tool-calls");
   let total = support::fixture("listing.html").chars().count();
   assert_eq!(calls.len(), total.div_ceil(300), "the page is read on to its end");
-  assert!(calls.iter().all(|c| c.body["slot"] == "common/web-read" && c.body["input"]["raw"] == true));
+  assert!(
+    calls
+      .iter()
+      .all(|c| c.body["slot"] == "common/web-read" && c.body["input"]["raw"] == true)
+  );
   let offsets: Vec<u64> = calls.iter().map(|c| c.body["input"]["offset"].as_u64().unwrap()).collect();
   assert_eq!(offsets, (0..calls.len() as u64).map(|n| n * 300).collect::<Vec<_>>());
   assert_eq!(

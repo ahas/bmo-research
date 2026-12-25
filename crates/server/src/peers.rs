@@ -679,7 +679,10 @@ impl Peers {
     let cards = self.filled(CARDS).await?;
     let path = format!("/demands/{id}");
     let request = self.request(&cards, reqwest::Method::GET, &path).query(&[("waitMs", wait_ms)]);
-    let answer = self.sent(&cards, request).await.map_err(|e| format!("the card master GET {path}: {e}"))?;
+    let answer = self
+      .sent(&cards, request)
+      .await
+      .map_err(|e| format!("the card master GET {path}: {e}"))?;
     let status = answer.status().as_u16();
     let body = answer.text().await.unwrap_or_default();
     match status {
@@ -1060,8 +1063,8 @@ impl Peers {
         "GET /documents",
       )
       .await?;
-    let listed: Listed<Document> = serde_json::from_value(answer)
-      .map_err(|e| format!("the filed documents did not read: {e}"))?;
+    let listed: Listed<Document> =
+      serde_json::from_value(answer).map_err(|e| format!("the filed documents did not read: {e}"))?;
     Ok(listed.items)
   }
 
@@ -1087,8 +1090,8 @@ impl Peers {
         "GET /shares",
       )
       .await?;
-    let listed: Listed<Share> = serde_json::from_value(standing)
-      .map_err(|e| format!("the document's shares did not read: {e}"))?;
+    let listed: Listed<Share> =
+      serde_json::from_value(standing).map_err(|e| format!("the document's shares did not read: {e}"))?;
     if let Some(share) = listed.items.into_iter().next() {
       return Ok(share.url);
     }
@@ -1101,8 +1104,8 @@ impl Peers {
         "POST /shares",
       )
       .await?;
-    let share: Share = serde_json::from_value(made)
-      .map_err(|e| format!("the document's share did not read: {e}"))?;
+    let share: Share =
+      serde_json::from_value(made).map_err(|e| format!("the document's share did not read: {e}"))?;
     Ok(share.url)
   }
 

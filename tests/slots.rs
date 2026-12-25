@@ -102,9 +102,14 @@ async fn with_nothing_filing_documents_no_research_is_taken_and_the_queue_waits(
     query: "Q".into(),
     ..ResearchRunAsk::default()
   };
-  let refused =
-    research_server::runner::launch(ground.app.clone(), ask, research_server::runner::Filing::Room, None, None)
-      .await;
+  let refused = research_server::runner::launch(
+    ground.app.clone(),
+    ask,
+    research_server::runner::Filing::Room,
+    None,
+    None,
+  )
+  .await;
 
   assert!(matches!(refused, Err(research_server::runner::Refused::Unavailable(_))));
   assert!(ground.app.store.research_run(1).is_err(), "no run was opened");
@@ -116,7 +121,8 @@ async fn with_nothing_filing_documents_no_research_is_taken_and_the_queue_waits(
 #[tokio::test]
 async fn a_key_the_release_dropped_is_taken_out_before_the_settings_are_read() {
   let file = support::scratch().join("settings.toml");
-  let text = "listen = \"127.0.0.1:1\"\n[voice.settings]\nfile = \"a\"\n[engine]\naddress = \"x\"\npool = \"p\"\n";
+  let text =
+    "listen = \"127.0.0.1:1\"\n[voice.settings]\nfile = \"a\"\n[engine]\naddress = \"x\"\npool = \"p\"\n";
   std::fs::write(&file, text).unwrap();
   let keys = ["voice.settings".to_owned(), "engine.address".to_owned(), "engine.token".to_owned()];
   assert!(research_server::config::Settings::read(text).is_err());

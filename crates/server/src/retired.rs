@@ -26,8 +26,7 @@ pub fn drop_settings<'a>(file: &Path, keys: &'a [String]) -> Result<Vec<&'a str>
   // The file a link names is the one written, so the link stands.
   let target = file.canonicalize().map_err(|why| failed(why.to_string()))?;
   let text = std::fs::read_to_string(&target).map_err(|why| failed(why.to_string()))?;
-  let mut held: DocumentMut =
-    text.parse().map_err(|why: toml_edit::TomlError| failed(why.to_string()))?;
+  let mut held: DocumentMut = text.parse().map_err(|why: toml_edit::TomlError| failed(why.to_string()))?;
   let dropped: Vec<&str> =
     keys.iter().map(String::as_str).filter(|key| taken(held.as_table_mut(), key)).collect();
   if dropped.is_empty() {

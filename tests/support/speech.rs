@@ -26,7 +26,11 @@ async fn speech_synthesize(State(w): State<Shared>, method: Method, uri: Uri, bo
       json!({"code": "unconverted-run", "error": "The spoken words still hold the run Thing-7B."});
     return (StatusCode::UNPROCESSABLE_ENTITY, axum::Json(refused)).into_response();
   }
-  let refused = world.speech_refused_names.iter().find(|(name, ..)| asked["voiceName"] == *name).cloned();
+  let refused = world
+    .speech_refused_names
+    .iter()
+    .find(|(name, ..)| asked["voiceName"] == *name)
+    .cloned();
   if let Some((_, status, code)) = refused {
     let said = json!({"code": code, "error": "the voice is not served"});
     return (StatusCode::from_u16(status).unwrap(), axum::Json(said)).into_response();

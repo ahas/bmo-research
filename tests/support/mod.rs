@@ -27,8 +27,8 @@ mod documents;
 mod job;
 mod receiver;
 mod sources;
-mod tool_host;
 mod speech;
+mod tool_host;
 
 pub use accounts::{Owned, accounts};
 use agency::serve_agency;
@@ -38,8 +38,8 @@ pub use documents::documents;
 pub use job::{agenda, job};
 pub use receiver::receiver;
 pub use sources::sources;
-pub use tool_host::{ISSUER, tool_host};
 pub use speech::speech;
+pub use tool_host::{ISSUER, tool_host};
 
 /// One request a stand-in was asked: the unit, the method, the path with its query, the body and, for the
 /// archive, the owner its `Owner-Key` or `Owner-Unit` named.

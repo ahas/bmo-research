@@ -60,7 +60,13 @@ pub async fn read_source(app: &App, category: &Category, owner: Owner, source: &
     Ok(Some(c)) => c,
     // Nothing reads pages: the source is read again at its next turn, and no failure is counted.
     Ok(None) => {
-      let _ = app.store.source_read(source.id, Ok(Yield { candidates: 0, taken: 0 }));
+      let _ = app.store.source_read(
+        source.id,
+        Ok(Yield {
+          candidates: 0,
+          taken: 0,
+        }),
+      );
       return;
     }
     Err(why) => {
