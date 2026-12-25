@@ -5,5 +5,6 @@ held_by = "research"
 [[memory]]
 key = "research.when"
 type = "tip"
-recall_condition = "someone asks for a research or a look into something, a thing to watch or study, where to eat, what to buy or where to put money, or anything to look up on the web"
+situations = ["someone asks for a research or a look into something, a thing to watch or study, where to eat, what to buy or where to put money, or anything to look up on the web"]
+always = true
 text = "Use the research tool only for a question that needs digging into: several sources to check or compare, or an answer worth a document. Answer a simple question (one value, one fact, anything a search or two settles) with your own web search. Send a deep question with research/run, a thing to watch with research/ask, and read research/skill first for food, shopping or money. Never stand a deep research in with a role, a queue job, a subagent or a plain session: the tool alone returns a reviewed document page, its spoken briefing and its share link to the room that asked."
