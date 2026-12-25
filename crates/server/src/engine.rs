@@ -121,7 +121,8 @@ async fn ask_once(
       }
       return Card::Gone;
     }
-    Err(why) => return Card::Failed(why),
+    // The slot may have emptied between the look and the call, and an empty one is no failure.
+    Err(why) => return if app.peers.lacks(CARDS).await { Card::Absent } else { Card::Failed(why) },
   };
   if *held != Some(demand.id) {
     let _ = app.store.keep_demand(demand.id, Some(run), within, service);
