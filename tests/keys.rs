@@ -2,9 +2,9 @@
 //! it acts for and what the unit's own design (`relations.toml`) gives it, over the stand-in answering
 //! `POST /callers/check` from that design. The daemon's token stands as it did.
 
+use bmo_research_client::{CategoryShape, NewCategory, RecipientKind};
 use reqwest::{Method, StatusCode};
 use research_server::store::NewResearchRun;
-use bmo_research_client::{CategoryShape, NewCategory, RecipientKind};
 use serde_json::{Value, json};
 
 use crate::support::{self, ACCOUNT, Ground, Owned};
