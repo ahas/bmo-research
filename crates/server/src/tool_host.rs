@@ -2,7 +2,7 @@
 //! record issued under this unit's own key or else the issuer token the host keeps, both read afresh at every
 //! call. The runner reads the web namespace's
 //! listing from it, the research settings the web tools' search engines' state, and the scan a `page`
-//! source's listing through explorer's `web/web_fetch`.
+//! source's listing and a document its pictures, each through whatever fills its slot.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -16,7 +16,13 @@ use serde_json::{Value, json};
 
 use crate::config::Settings;
 
-/// The most characters of a page one slice holds, explorer's own ceiling.
+/// The slot a page is read through.
+const WEB_READ: &str = "common/web-read";
+
+/// The slot a picture is fetched through.
+const RASTER: &str = "web/raster";
+
+/// The most characters of a page one slice holds, the reading's own ceiling.
 const SLICE_CHARS: usize = 100_000;
 
 /// The most slices of one page read; a page longer than these is read as far as they go.
@@ -61,18 +67,6 @@ impl<'a> ToolHost<'a> {
       what,
       taken_back: false,
     })
-  }
-
-  /// A request answered with a success, its body; any other answer is the failure's sentence.
-  async fn called(
-    &self,
-    method: hyper::Method,
-    path: &str,
-    token: &str,
-    body: Option<&Value>,
-  ) -> Result<Value, String> {
-    let answer = ask_at(&self.settings.tool_host_socket(), method.clone(), path, token, body).await?;
-    succeeded(&method, path, answer)
   }
 
   fn key(&self) -> Option<String> {
@@ -127,7 +121,12 @@ impl<'a> ToolHost<'a> {
   /// One call of a system's entry under a record of its own naming the namespace alone and the data root,
   /// standing until the call ends and taken back then: the call's structured content.
   pub async fn system_call(&self, namespace: &str, name: &str, input: Value) -> Result<Value, String> {
-    let result = self.one_call(namespace, name, input, "a system call").await?;
+    let record = self.record(&[namespace], &[], &[], json!({ "line": "system" }));
+    let call = json!({ "namespace": namespace, "name": name, "input": input });
+    let result = self
+      .one_call(&record, &call, "a system call")
+      .await?
+      .ok_or_else(|| format!("nothing answers {namespace}/{name}"))?;
     result
       .get("structuredContent")
       .filter(|v| !v.is_null())
@@ -135,11 +134,12 @@ impl<'a> ToolHost<'a> {
       .ok_or_else(|| format!("{namespace}/{name} answered no structured content"))
   }
 
-  // A record naming one namespace and the data root.
-  fn record(&self, namespace: &str, capabilities: &[&str], labels: Value) -> Value {
+  // A record naming namespaces or slots, and the data root.
+  fn record(&self, namespaces: &[&str], slots: &[&str], capabilities: &[&str], labels: Value) -> Value {
     json!({
       "holderName": HOLDER,
-      "namespaces": [namespace],
+      "namespaces": namespaces,
+      "slots": slots,
       "capabilities": capabilities,
       "grants": [],
       "variables": BTreeMap::from([("BMO_DATA_DIR", self.settings.data_root.to_string_lossy())]),
@@ -147,70 +147,78 @@ impl<'a> ToolHost<'a> {
     })
   }
 
-  // One call under a system's record of its own, taken back once the call ends: the call's result, or what it
-  // said where it failed.
-  async fn one_call(
-    &self,
-    namespace: &str,
-    name: &str,
-    input: Value,
-    what: &'static str,
-  ) -> Result<Value, String> {
+  // One call under a record of its own, taken back once the call ends; a result saying it failed is the
+  // failure.
+  async fn one_call(&self, record: &Value, call: &Value, what: &'static str) -> Result<Option<Value>, String> {
     let issuer = self.issuer()?;
-    let record = self.record(namespace, &[], json!({ "line": "system" }));
-    let issued = self.issue(&issuer, &record, what).await?;
-    let call = json!({ "namespace": namespace, "name": name, "input": input });
-    let called = self.called(hyper::Method::POST, "/tool-calls", &issued.token, Some(&call)).await;
+    let issued = self.issue(&issuer, record, what).await?;
+    let answered = self.answered(&issued.token, call).await;
     issued.take_back().await;
-    let result = called?.get_mut("result").map(Value::take).unwrap_or_default();
-    if result["isError"].as_bool() == Some(true) {
-      return Err(said(&result, " "));
+    let result = answered?;
+    if let Some(result) = &result
+      && result["isError"].as_bool() == Some(true)
+    {
+      return Err(said(result, " "));
     }
     Ok(result)
   }
 
-  /// A picture read through explorer's `explorer/fetch_raster` under a record of its own naming the
-  /// namespace and the data root, its requests paced under `pacing`, standing until the reading ends and
-  /// taken back then: its bytes and its media type.
+  /// A call's result under a record's token; none where nothing fills the slot it names.
+  async fn answered(&self, token: &str, call: &Value) -> Result<Option<Value>, String> {
+    let (method, path) = (hyper::Method::POST, "/tool-calls");
+    let socket = self.settings.tool_host_socket();
+    let answer = ask_at(&socket, method.clone(), path, token, Some(call)).await?;
+    if answer.1["code"] == "unfilled" {
+      return Ok(None);
+    }
+    let mut answer = succeeded(&method, path, answer)?;
+    Ok(Some(answer.get_mut("result").map(Value::take).unwrap_or_default()))
+  }
+
+  /// A picture read through whatever fills the raster slot, its requests paced under `pacing`, under a record
+  /// of its own taken back once the reading ends: its bytes and its media type.
   pub async fn fetch_raster(&self, address: &str, pacing: &str) -> Result<(Vec<u8>, String), String> {
-    let input = json!({ "address": address, "pacing": pacing });
-    let result = self.one_call("explorer", "fetch_raster", input, "a picture reading").await?;
+    let record = self.record(&[], &[RASTER], &[], json!({ "line": "system" }));
+    let call = json!({ "slot": RASTER, "input": { "address": address, "pacing": pacing } });
+    let result =
+      self.one_call(&record, &call, "a picture reading").await?.ok_or("nothing fetches pictures")?;
     let block = result["content"]
       .as_array()
       .and_then(|blocks| blocks.iter().find(|block| block["type"] == "image"))
-      .ok_or("explorer answered no picture")?;
-    let data = block["data"].as_str().ok_or("explorer answered a picture with no data")?;
+      .ok_or("the reading answered no picture")?;
+    let data = block["data"].as_str().ok_or("the reading answered a picture with no data")?;
     let media_type =
-      block["mimeType"].as_str().ok_or("explorer answered a picture with no type")?.to_owned();
+      block["mimeType"].as_str().ok_or("the reading answered a picture with no type")?.to_owned();
     let bytes = base64::engine::general_purpose::STANDARD
       .decode(data)
-      .map_err(|e| format!("explorer answered a picture that did not read: {e}"))?;
+      .map_err(|e| format!("the reading answered a picture that did not read: {e}"))?;
     Ok((bytes, media_type))
   }
 
-  /// A page's markup read through explorer's `web/web_fetch` under a record of its own, held to the strategy
-  /// explorer's word names, slice by slice to its end, the record standing until the reading ends and taken
-  /// back then: the address the reading ended at, and the markup.
-  pub async fn read_page(&self, address: &str, strategy: &str) -> Result<(String, String), String> {
+  /// A page's markup read through whatever fills the web read slot under a record of its own, held to the
+  /// strategy the label names, slice by slice to its end, the record standing until the reading ends and taken
+  /// back then: the address the reading ended at, and the markup; none where nothing reads pages.
+  pub async fn read_page(&self, address: &str, strategy: &str) -> Result<Option<(String, String)>, String> {
     let issuer = self.issuer()?;
     let labels = json!({ "line": "system", "research": { "strategy": strategy } });
-    let record = self.record("web", &["web.read"], labels);
+    let record = self.record(&[], &[WEB_READ], &["web.read"], labels);
     let issued = self.issue(&issuer, &record, "a page reading").await?;
     let read = self.slices(address, &issued.token).await;
     issued.take_back().await;
     read
   }
 
-  async fn slices(&self, address: &str, token: &str) -> Result<(String, String), String> {
+  async fn slices(&self, address: &str, token: &str) -> Result<Option<(String, String)>, String> {
     let mut markup = String::new();
     let mut at = address.to_string();
     let mut offset = 0;
     for _ in 0..SLICES {
       let input = json!({ "url": address, "raw": true, "max_chars": SLICE_CHARS, "offset": offset });
-      let call = json!({ "namespace": "web", "name": "web_fetch", "input": input });
-      let called = self.called(hyper::Method::POST, "/tool-calls", token, Some(&call)).await?;
-      let result = &called["result"];
-      let text = said(result, "\n");
+      let call = json!({ "slot": WEB_READ, "input": input });
+      let Some(result) = self.answered(token, &call).await? else {
+        return Ok(None);
+      };
+      let text = said(&result, "\n");
       if result["isError"].as_bool() == Some(true) {
         return Err(text);
       }
@@ -225,7 +233,7 @@ impl<'a> ToolHost<'a> {
         _ => break,
       }
     }
-    Ok((at, markup))
+    Ok(Some((at, markup)))
   }
 }
 
@@ -359,7 +367,7 @@ fn said(result: &Value, between: &str) -> String {
   blocks.join(between)
 }
 
-/// One slice of a page as `web_fetch` answers it: its head's lines, `URL`, `HTTP-STATUS` and `CHARS` with
+/// One slice of a page as the web read answers it: its head's lines, `URL`, `HTTP-STATUS` and `CHARS` with
 /// the offset to read on from where more stands, and the content between its marks.
 struct Slice {
   url: String,
@@ -372,7 +380,7 @@ impl Slice {
   fn read(text: &str) -> Result<Slice, String> {
     let first = text.lines().next().unwrap_or_default();
     let Some((head, rest)) = text.split_once("\nCONTENT (") else {
-      return Err(format!("explorer answered no page: {first}"));
+      return Err(format!("the web read answered no page: {first}"));
     };
     let content = rest.split_once('\n').map(|(_, content)| content).unwrap_or_default();
     let content = content
@@ -385,7 +393,7 @@ impl Slice {
         .find_map(|line| line.strip_prefix(name).and_then(|rest| rest.strip_prefix(": ")))
     };
     let url = field("URL")
-      .ok_or_else(|| format!("explorer answered no page: {first}"))?
+      .ok_or_else(|| format!("the web read answered no page: {first}"))?
       .trim()
       .to_string();
     let next = field("CHARS")

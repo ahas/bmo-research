@@ -632,7 +632,7 @@
             ]
           },
           "demandId": {
-            "description": "the arbiter demand it waits on; null until the master has answered the ask",
+            "description": "the card demand it waits on; null until the master has answered the ask",
             "format": "int64",
             "type": [
               "integer",
@@ -655,7 +655,7 @@
             "type": "boolean"
           },
           "serviceName": {
-            "description": "the arbiter service whose card it waits for",
+            "description": "the card service whose card it waits for",
             "type": "string"
           },
           "since": {
@@ -679,7 +679,7 @@
         "type": "object"
       },
       "HoldReason": {
-        "description": "Why a place asked is not let in now: it waits for the arbiter to grant its engine's card.",
+        "description": "Why a place asked is not let in now: it waits for the card master to grant its engine's card.",
         "enum": [
           "waiting-card"
         ],
@@ -5439,31 +5439,31 @@
     },
     {
       "route": "GET /documents",
-      "unit": "artifact"
+      "unit": "common/documents"
     },
     {
       "route": "POST /documents",
-      "unit": "artifact"
+      "unit": "common/documents"
     },
     {
       "route": "PATCH /documents/{documentId}",
-      "unit": "artifact"
+      "unit": "common/documents"
     },
     {
       "route": "POST /documents/{documentId}/attachments",
-      "unit": "artifact"
+      "unit": "common/documents"
     },
     {
       "route": "GET /documents/{documentId}/content",
-      "unit": "artifact"
+      "unit": "common/documents"
     },
     {
       "route": "GET /shares",
-      "unit": "artifact"
+      "unit": "common/documents"
     },
     {
       "route": "POST /shares",
-      "unit": "artifact"
+      "unit": "common/documents"
     },
     {
       "route": "GET /accounts/{accountId}/private-room",

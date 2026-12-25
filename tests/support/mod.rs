@@ -284,6 +284,10 @@ pub struct World {
   pub leaking: bool,
   /// The files attached to documents.
   pub attachments: Vec<Attached>,
+  /// The service filling each slot, by the address it is called at.
+  pub fillers: BTreeMap<String, String>,
+  /// The slots no placed tool fills.
+  pub unfilled_tools: Vec<String>,
   /// The syntheses the voice unit made, by id from 1: the key each was asked under and the text it speaks.
   pub syntheses: Vec<(Option<String>, String)>,
   /// Whether every synthesis the voice unit is asked fails.
@@ -404,7 +408,7 @@ pub fn korean_of(part: &str) -> String {
   skeleton.filled(&said)
 }
 
-/// The sound the stand-in voice unit speaks a text as.
+/// The sound the stand-in speaking service speaks a text as.
 pub fn spoken(text: &str) -> Vec<u8> {
   format!("OggS {text}").into_bytes()
 }
@@ -583,7 +587,7 @@ pub fn running(ground: &Ground, branches: i64) -> i64 {
       nodes: None,
     })
     .unwrap();
-  let record = json!({"run": run, "source": "search", "role": "voyager", "branches": branches, "pages": 8, "branchPages": 4, "branchesAt": "http://x", "branchesToken": "t"});
+  let record = json!({"run": run, "source": "search", "role": "voyager", "branches": branches, "pages": 8, "branchPages": 4, "branchesAt": "http://x"});
   store.keep_research_road(run, "registered", "flash-next", &record).unwrap();
   store.research_running(run).unwrap();
   ground
@@ -641,13 +645,6 @@ pub async fn unowned(change: impl FnOnce(&mut Settings)) -> Ground {
     format!("RECEIVER_ADDRESS={receiver}\nRECEIVER_TOKEN=receiver-test\n"),
   )
   .unwrap();
-  std::fs::write(root.join("env/artifact.token"), "artifact-test\n").unwrap();
-  std::fs::write(
-    root.join("env/voice.toml"),
-    format!("listen = \"127.0.0.1:0\"\naddress = \"{voice}\"\ntoken_file = \"voice.token\"\n"),
-  )
-  .unwrap();
-  std::fs::write(root.join("env/voice.token"), "voice-test\n").unwrap();
   std::fs::write(
     root.join("env/bmo-job.toml"),
     format!(
@@ -657,14 +654,6 @@ pub async fn unowned(change: impl FnOnce(&mut Settings)) -> Ground {
   )
   .unwrap();
   std::fs::write(root.join("env/job.token"), "job-test\n").unwrap();
-  std::fs::write(
-    root.join("env/calendar.toml"),
-    format!(
-      "[server]\nlisten = \"{}\"\ntoken = \"calendar-test\"\ndata_root = \"unused\"\n\n[console]\ntoken = \"console-test\"\n",
-      calendar.trim_start_matches("http://")
-    ),
-  )
-  .unwrap();
   std::fs::write(
     root.join("env/web.toml"),
     format!(
@@ -681,8 +670,15 @@ pub async fn unowned(change: impl FnOnce(&mut Settings)) -> Ground {
   tokio::spawn(async move { axum::serve(listener, host).await.unwrap() });
   let mut settings = Settings::read("").unwrap();
   settings.data_root = root.clone();
-  settings.artifact.address = artifact;
-  settings.engine.address = arbiter;
+  keep_key(&root);
+  for (slot, address) in [
+    ("common/documents", artifact),
+    ("common/agenda", calendar),
+    ("agency/cards", arbiter),
+    ("receiver/speech", voice),
+  ] {
+    world.lock().unwrap().fill(slot, &address);
+  }
   // The engine watch names no model by default; the ground watches the road its runs go out on.
   settings.engine.models = vec![research_server::config::Watched {
     registration: "flash-next".into(),
@@ -697,6 +693,7 @@ pub async fn unowned(change: impl FnOnce(&mut Settings)) -> Ground {
     end: pace,
     busy: pace,
     synthesis: pace,
+    slots: std::time::Duration::ZERO,
   };
   settings.agency.away_first_ms = 1;
   settings.agency.away_most_ms = 5;
@@ -709,6 +706,13 @@ pub async fn unowned(change: impl FnOnce(&mut Settings)) -> Ground {
     app,
     root,
     sources,
+  }
+}
+
+impl World {
+  /// The slot filled by the service at `address`.
+  pub fn fill(&mut self, slot: &str, address: &str) {
+    self.fillers.insert(slot.to_owned(), address.to_owned());
   }
 }
 

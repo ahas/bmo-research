@@ -189,6 +189,21 @@ async fn a_reading_writes_what_it_turned_up_and_a_failed_one_keeps_the_earlier_y
   assert_eq!((failed.last_yield, failed.last_taken), (Some(2), Some(0)), "the earlier yield is kept");
 }
 
+#[tokio::test]
+async fn a_page_source_is_no_failure_where_nothing_reads_pages() {
+  let ground = support::ground(|_| {}).await;
+  ground.world.lock().unwrap().unfilled_tools.push("common/web-read".into());
+  let address = "https://example-lab.org/news";
+  let store = &ground.app.store;
+  let id = store.add_source(&listing(address, "/news/", None), address, 30).unwrap().id;
+
+  scan(&ground.app).await.unwrap();
+
+  let read = store.source(id).unwrap();
+  assert_eq!((read.failure_count, read.last_error), (0, None));
+  assert!(read.read_at.is_some(), "read again at its next turn, not on every pass");
+}
+
 /// A `page` source of the listing at `address`, matching `pattern`.
 fn listing(address: &str, pattern: &str, strategy: Option<&str>) -> NewSource {
   NewSource {
@@ -202,7 +217,7 @@ fn listing(address: &str, pattern: &str, strategy: Option<&str>) -> NewSource {
 }
 
 #[tokio::test]
-async fn a_listing_is_read_through_explorer_slice_by_slice_and_its_posts_queued() {
+async fn a_listing_is_read_through_its_slot_slice_by_slice_and_its_posts_queued() {
   let ground = support::ground(|_| {}).await;
   let address = "https://example-lab.org/news";
   {
@@ -224,13 +239,13 @@ async fn a_listing_is_read_through_explorer_slice_by_slice_and_its_posts_queued(
   let sessions = ground.asked_path("tool-host", "POST", "/tool-sessions");
   assert_eq!(sessions.len(), 1, "one record holds the whole reading");
   let record = &sessions[0].body;
-  assert_eq!(record["namespaces"], serde_json::json!(["web"]));
+  assert_eq!(record["slots"], serde_json::json!(["common/web-read"]));
   assert_eq!(record["capabilities"], serde_json::json!(["web.read"]));
   assert_eq!(record["labels"]["research"]["strategy"], "browser-first");
   let calls = ground.asked_path("tool-host", "POST", "/tool-calls");
   let total = support::fixture("listing.html").chars().count();
   assert_eq!(calls.len(), total.div_ceil(300), "the page is read on to its end");
-  assert!(calls.iter().all(|c| c.body["name"] == "web_fetch" && c.body["input"]["raw"] == true));
+  assert!(calls.iter().all(|c| c.body["slot"] == "common/web-read" && c.body["input"]["raw"] == true));
   let offsets: Vec<u64> = calls.iter().map(|c| c.body["input"]["offset"].as_u64().unwrap()).collect();
   assert_eq!(offsets, (0..calls.len() as u64).map(|n| n * 300).collect::<Vec<_>>());
   assert_eq!(
@@ -278,7 +293,7 @@ async fn a_listing_that_fails_or_matches_nothing_says_which() {
   let failed = store.source(gone).unwrap();
   let why = failed.last_error.unwrap_or_default();
   assert!(
-    why.contains("explorer could not read https://example-lab.org/gone") && why.contains("404"),
+    why.contains("https://example-lab.org/gone could not be read") && why.contains("404"),
     "{why}"
   );
   assert_eq!((failed.failure_count, failed.scan_count, failed.last_yield), (1, 1, None));

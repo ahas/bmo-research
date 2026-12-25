@@ -446,7 +446,8 @@ async fn a_stopped_category_gives_back_the_card_its_waiting_run_asked() {
 
 #[tokio::test]
 async fn with_no_master_named_a_try_asks_no_card() {
-  let ground = support::ground(|s| s.engine.address = String::new()).await;
+  let ground = support::ground(|_| {}).await;
+  ground.world.lock().unwrap().fillers.remove("agency/cards");
   let item = ask(&ground, "a");
   file(&ground, 1, 11);
   settle(&ground).await;

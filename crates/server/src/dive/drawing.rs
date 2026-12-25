@@ -21,7 +21,7 @@ fn sound_of(check: Option<&PageCheck>, code: &str) -> String {
   }
 }
 
-/// The key a narration's synthesis is asked under, so the voice unit answers a repeat with the synthesis it
+/// The key a narration's synthesis is asked under, so the speaking service answers a repeat with the synthesis it
 /// holds for it: the page's document and the narration's language, and how often the narration was asked anew
 /// where it was.
 pub fn synthesis_key(document_id: i64, code: &str, renewed: i64) -> String {
@@ -31,7 +31,7 @@ pub fn synthesis_key(document_id: i64, code: &str, renewed: i64) -> String {
   }
 }
 
-/// A text as the voice unit can speak it: whole where it holds at most `most` characters, else up to the last
+/// A text as the speaking service can speak it: whole where it holds at most `most` characters, else up to the last
 /// sentence that ends within them, the last word where no sentence does, or its first `most` characters.
 pub fn speakable(text: &str, most: usize) -> &str {
   let text = text.trim();
@@ -76,7 +76,7 @@ pub enum Speech<'a> {
 /// the one followed is followed however long it waits, the run's log saying what on whenever that changes, and
 /// attached under `role`, `head` for the sound heard at the document's head. The archive is called for
 /// `owner`, the run's, and the synthesis names `asked_by`, the supervisor whose turn asked the run, where
-/// one did.
+/// one did. Answers whether the sound is attached: not where nothing fills the speech slot.
 pub async fn narration(
   app: &App,
   owner: Owner,
@@ -85,10 +85,13 @@ pub async fn narration(
   name: &str,
   role: Option<&str>,
   asked_by: Option<&str>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
   if app.peers.attached(owner, document_id, name).await? {
     let _ = app.store.forget_synthesis(document_id, code);
-    return Ok(());
+    return Ok(true);
+  }
+  if app.peers.lacks(SPEECH).await {
+    return Ok(false);
   }
   let mut kept = app.store.synthesis(document_id, code)?;
   if let Some((id, _)) = kept
@@ -138,15 +141,19 @@ pub async fn narration(
       let _ = app.store.log_research(run, "narration", &said);
     })
     .await?;
+  if ended == Synthesis::Absent {
+    return Ok(false);
+  }
   if ended != Synthesis::Done {
     app.store.forget_synthesis(document_id, code)?;
     app.store.renew_narration(document_id, code)?;
     let how = if ended == Synthesis::Gone { "is gone" } else { "failed" };
-    return Err(format!("the voice unit's synthesis {id} of {size} characters {how}"));
+    return Err(format!("the speaking service's synthesis {id} of {size} characters {how}"));
   }
   let (bytes, media_type) = app.peers.synthesis_sound(id).await?;
   app.peers.attach(owner, document_id, name, &media_type, role, &bytes).await?;
-  app.store.forget_synthesis(document_id, code)
+  app.store.forget_synthesis(document_id, code)?;
+  Ok(true)
 }
 
 /// The page's English body: the check's rewrite where it rewrote one, else the run's result drawn as the
@@ -232,7 +239,7 @@ fn page_labels(source: &Source, lead: &Item, languages: &[&str], pending: &[Stri
 async fn set_labels(app: &App, owner: Owner, document_id: i64, labels: &Value) -> Result<(), String> {
   app
     .peers
-    .artifact_send(
+    .document_send(
       owner,
       reqwest::Method::PATCH,
       &format!("/documents/{document_id}"),
@@ -246,7 +253,7 @@ async fn set_labels(app: &App, owner: Owner, document_id: i64, labels: &Value) -
 async fn set_page(app: &App, owner: Owner, document_id: i64, drawn: &Drawing) -> Result<(), String> {
   app
     .peers
-    .artifact_send(
+    .document_send(
       owner,
       reqwest::Method::PATCH,
       &format!("/documents/{document_id}"),
@@ -292,6 +299,9 @@ fn played<'a>(sounds: &[String], check: Option<&PageCheck>) -> Vec<(&'a str, Str
 /// its HTML or its labels differ from what the archive keeps; a page being finished now is left to its
 /// finishing, which draws it the same way. Answers how many pages were set.
 pub async fn redraw_filed(app: &App) -> usize {
+  if app.peers.lacks(DOCUMENTS).await {
+    return 0;
+  }
   let items = match app.store.filed_pages() {
     Ok(items) => items,
     Err(why) => {
@@ -340,7 +350,7 @@ fn page_owner(app: &App, run_id: i64) -> Result<Owner, String> {
 }
 
 /// Whether a page's document is gone, the page closed as failed where it is (`docs/runner.md`, 「The page」):
-/// read with the artifact service's `GET /documents/{id}`, and on its 404 the page closed, never asked again,
+/// read with the document's `GET /documents/{id}`, and on its 404 the page closed, never asked again,
 /// every item its document was filed for keeping why, one still `finishing` waiting for a try of its own, and
 /// its run's log saying so. A read answered otherwise leaves the page to its work as it stands. The read acts
 /// for `owner`, the run's, so a document it does not reach is never taken for gone.
@@ -352,7 +362,7 @@ pub async fn gone(app: &App, owner: Owner, run: i64, document_id: i64) -> bool {
       false
     }
     Ok(true) => {
-      let why = format!("its document {document_id} is gone: the artifact service answers 404 for it");
+      let why = format!("its document {document_id} is gone: the documents service answers 404 for it");
       let retry = now_ms() + app.settings.retry_minutes * 60_000;
       let said = match app.store.close_gone_page(document_id, &why, retry) {
         Ok(waiting) if waiting.is_empty() => {
@@ -485,6 +495,9 @@ async fn make_sounds(
   let Some(script) = script else {
     return (false, None);
   };
+  if app.peers.lacks(SPEECH).await {
+    return (false, None);
+  }
   let mut failure = None;
   let asked_by = app.store.research_run(run).ok().and_then(|row| row.asked_by);
   let mut heard = false;
@@ -505,7 +518,8 @@ async fn make_sounds(
     };
     match narration(app, owner, (run, document_id), (code, speech), &name, role, asked_by.as_deref()).await
     {
-      Ok(()) => {
+      Ok(false) => {}
+      Ok(true) => {
         heard = true;
         sounds.push(code.to_owned());
         let _ = app.store.log_research(run, "narration", &format!("The {code} narration was attached."));
@@ -723,7 +737,9 @@ pub(super) async fn finish(
     &format!("item {}'s English script was not read", lead.id),
     english_script(app, document_id, source),
   )?;
-  let lacking = LANGUAGES.into_iter().any(|code| !state.narrations.iter().any(|had| had == code));
+  // With nothing speaking, a page is whole without its sounds.
+  let speaks = !app.peers.lacks(SPEECH).await;
+  let lacking = speaks && LANGUAGES.into_iter().any(|code| !state.narrations.iter().any(|had| had == code));
   let next = now_ms() + app.settings.retry_minutes * 60_000;
   let claimed = app.store.claim_page(document_id, next, ask_korean, lacking).map_err(unread).ok()?;
   // A result with no script is asked for it apart, and the page goes on from the result that holds it.
@@ -778,7 +794,7 @@ pub(super) async fn finish(
   let (mut heard, mut unheard) =
     make_sounds(app, owner, page, (script.as_deref(), check.as_ref()), &LANGUAGES, &mut sounds).await;
   unheard = unheard.or(missing);
-  let whole = LANGUAGES.iter().all(|code| sounds.iter().any(|had| had == code));
+  let whole = !speaks || LANGUAGES.iter().all(|code| sounds.iter().any(|had| had == code));
   if checking
     && check.is_none()
     && whole
@@ -850,7 +866,7 @@ pub(super) async fn finish(
   if rendering.is_none() {
     pending.push(KOREAN.to_string());
   }
-  for code in LANGUAGES.into_iter().filter(|code| !sounds.iter().any(|had| had == code)) {
+  for code in LANGUAGES.into_iter().filter(|code| speaks && !sounds.iter().any(|had| had == code)) {
     pending.push(format!("narration-{code}"));
   }
   match check.as_ref() {

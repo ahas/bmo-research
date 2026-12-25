@@ -191,13 +191,13 @@ The Korean side of a deep dive's page, kept so the page can be drawn again (`doc
 
 ## `syntheses`
 
-The synthesis asked of the voice unit for each narration a page still lacks, kept until its sound is
+The synthesis asked of the speaking service for each narration a page still lacks, kept until its sound is
 attached, so a narration has one synthesis living at a time (`docs/api.md`, 「The page」).
 
 | Column | Holds |
 |---|---|
 | `document_id`, `language` | The page's document and the narration's language, `ko` or `en`; the primary key |
-| `synthesis_id`, `characters` | The voice unit's synthesis, and how many characters it was asked to speak |
+| `synthesis_id`, `characters` | The speaking service's synthesis, and how many characters it was asked to speak |
 | `asked_at` | When it was asked |
 
 ## `translated_parts`
@@ -333,7 +333,7 @@ is being read in beside its own session.
 
 ## `demands`
 
-Every demand of this unit's work the daemon holds of the arbiter's master, kept until it is given back, so a
+Every demand of this unit's work the daemon holds of the card master, kept until it is given back, so a
 start gives back what a stopped daemon left and a pass gives back one whose run has closed
 (`docs/api.md`, 「The engine」).
 
@@ -342,7 +342,7 @@ start gives back what a stopped daemon left and a pass gives back one whose run 
 | `id` | The demand's id, as the master gave it |
 | `run_id` | The research run it stands for: the run that asked it, or the run a branch was opened from |
 | `within` | The demand it was asked within, a branch's run's, or null for the card a run asks for itself |
-| `service` | The arbiter service it asks a card of |
+| `service` | The card service it asks a card of |
 | `asked_at` | When it was asked |
 
 ## `research_settings`

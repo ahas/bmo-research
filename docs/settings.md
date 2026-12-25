@@ -45,19 +45,17 @@ How a page's body is cut for agency's translator (`docs/api.md`, 「The page」)
 
 ## The engine watch: `[engine]`
 
-Which registered models the runs stand on, the arbiter service each one's engine is, and the arbiter's
-master that grants them (`docs/design.md`, 「The engine a run needs」). Where the watch names a master, a run
+Which registered models the runs stand on and the card service each one's engine is (`docs/design.md`,
+「The engine a run needs」). Where something fills the `agency/cards` slot, a run
 going out on the watch's `provider` and one of its `models` asks one card of that model's `service` for itself
-and starts no session until the master grants it, holds it across its sessions and gives it back as it ends; a
+and starts no session until it is granted, holds it across its sessions and gives it back as it ends; a
 branch of a run holding a card asks its own within it, and a road the watch does not name asks no card at all.
 Which card answers is the master's; no setting names a node.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `address` | empty | The arbiter's master, which grants the demands; empty asks no demand, and every run starts its first session as its seats answer |
-| `token` | empty | The file under the data root's `env/` whose text is the master's bearer token; empty where the master takes none |
 | `provider` | `registered` | The provider whose models the watch names |
-| `models` | none | Each watched model, a table of `registration`, its name in agency's registry, and `service`, the arbiter service its engine is; an empty list watches nothing |
+| `models` | none | Each watched model, a table of `registration`, its name in agency's registry, and `service`, the card service its engine is; an empty list watches nothing |
 | `pool` | `research` | The key every demand of this unit's work is asked under: handed to the master with each demand, and to agency with a session's start where that session stands on no demand of this unit's; empty names none |
 | `cards` | 1 | The most cards of each engine that pool uses at once, whoever in this unit asks, a room's research among them; on a watched road the daemon starts no more tries at once than this |
 | `rank` | none | The rank every demand of this unit's work is asked at, the lower first, and handed to agency beside the pool; none takes the master's default |
@@ -127,7 +125,7 @@ How a document's narration is spoken, a deep dive's page's and a room's research
 
 | Key | Default | Meaning |
 |---|---|---|
-| `name` | empty | The voice the narration is spoken in; empty for the first voice the voice unit serves now. A name the voice unit refuses as retired or unknown is replaced by that voice, the run's log naming both |
+| `name` | empty | The voice the narration is spoken in; empty for the first voice the speaking service serves now. A name the speaking service refuses as retired or unknown is replaced by that voice, the run's log naming both |
 
 ## Peers
 
@@ -140,12 +138,9 @@ Every peer's address and token are read from the files that peer already keeps u
 | `[agency] away_first_ms` | 250 | The first wait before a call agency did not answer is asked again (`docs/runner.md`, 「Agency away」); a pace, never a bound |
 | `[agency] away_most_ms` | 10000 | The longest wait between two asks of such a call; each wait is twice the one before up to it, for as long as agency stays away |
 | `[receiver] env` | `receiver.env` | Holds `RECEIVER_ADDRESS`, the receiver's address, and `RECEIVER_TOKEN`, its token |
-| `[artifact] address` | `http://127.0.0.1:3230` | The artifact service's address |
-| `[artifact] token` | `artifact.token` | The file whose text is the artifact service's token |
-| `[voice] settings` | `voice.toml` | The voice unit's own settings file, whose `address` is where it answers and whose `token_file` names the file under `env/` holding its token |
 | `[gate] settings` | `gate.toml` | The gate's own settings file, whose `address` is where it answers and whose `token_file` names the file under `env/` holding its token; its translator puts a text a model is handed into English (`docs/api.md`, 「Calls this unit makes」) |
 | `[accounts] settings` | `web.toml` | The account service's own settings file, whose `[server] listen` is where it answers and whose `[server] token` is its token; it keeps the relation tuples every route's reach is judged by (`docs/design.md`, 「Who reaches what」) |
-| `[calendar] settings` | `calendar.toml` | The calendar unit's own settings file, whose `[server] listen` is where it answers and whose `[server] token` is its token |
+| `[voice] name` | empty | The voice a narration is spoken in; empty takes the first listed that is served |
 | `[job] settings` | `bmo-job.toml` | The job service's own settings file, whose `[server] listen` is where it answers (on the loopback where it listens on every address) and whose `[server] token_file` names the file holding its token, under `env/` where the name is not absolute |
 | `[job] queue` | `todo` | The job queue a stuck item's repair is filed in (`docs/api.md`, 「The repair」) |
 | `[job] assignee` | `bmo-research` | The worker a repair is filed for: the research unit's own worker, since the cause lies in what the research asked or wrote |
@@ -185,3 +180,9 @@ service = "local-llm"
 registration = "flash-next-coder"
 service = "local-llm-coder"
 ```
+
+## Retired keys
+
+`bmo-research drop-settings <table or table.key>...` takes keys a release no longer reads out of the settings
+file, keeping the file as it was beside it (`settings.toml.before-drop`). The deployment runs it before the new
+release reads the file.

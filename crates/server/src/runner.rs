@@ -46,7 +46,7 @@ use crate::dive::{self, Speech};
 use crate::document;
 use crate::english;
 use crate::mindmap;
-use crate::peers::{Ending, Fault, Peers};
+use crate::peers::{DOCUMENTS, Ending, Fault, Peers, SPEECH};
 use crate::references::{self, ReferenceAsk};
 use crate::review;
 use crate::store::{DEFAULT_PRESET, NewResearchRun, Refusal, ResearchRunRow, RunDocument, Store, now_ms};
@@ -180,7 +180,6 @@ pub fn record(app: &App, made: &Recorded<'_>) -> Value {
   set("engineIntervalMs", made.held.engine_interval_ms.map(|ms| json!(ms)));
   if made.kept.branches > 0 {
     set("branchesAt", Some(json!(format!("http://{}", app.settings.listen))));
-    set("branchesToken", Some(json!(app.token)));
   }
   record
 }
@@ -191,7 +190,6 @@ pub fn round_record(record: &Value) -> Value {
   if let Some(fields) = round.as_object_mut() {
     fields.insert("branches".into(), json!(0));
     fields.remove("branchesAt");
-    fields.remove("branchesToken");
   }
   round
 }
@@ -272,7 +270,7 @@ pub struct Start<'a> {
   pub system: &'a str,
   pub record: &'a Value,
   pub capabilities: &'a [String],
-  /// The arbiter demand every turn of the session stands on, where its run or branch holds one.
+  /// The card demand every turn of the session stands on, where its run or branch holds one.
   pub demand: Option<i64>,
 }
 
@@ -766,6 +764,9 @@ pub async fn launch(
   if let Some(why) = ask_fault(&ask) {
     return Err(Refused::Ask(why));
   }
+  if app.peers.lacks(DOCUMENTS).await {
+    return Err(Refused::Unavailable("nothing here files documents, so no research is taken".to_owned()));
+  }
   let reference = if ask.key == references::KEY {
     Some(references::ask(&ask).map_err(Refused::Ask)?)
   } else {
@@ -975,7 +976,7 @@ pub const STOPPED: &str = "stopped by its owner";
 
 /// The run's seat settled and its first session started (`docs/runner.md`, 「One run, step by step」): the seats
 /// its role's configuration gave it walked in their order, each asked for a session of the standing the run's
-/// first turn goes out in, its card asked of the arbiter first where its road is one the engine watch names. A
+/// first turn goes out in, its card asked of the card master first where its road is one the engine watch names. A
 /// seat whose road cannot carry the run now is passed over for the next; once every road of it is closed the run
 /// waits, its role's configuration read again, however long that takes and for as long as the run stands.
 /// Answers the road the run went out on, or why it never went out.

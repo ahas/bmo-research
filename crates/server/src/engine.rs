@@ -1,8 +1,9 @@
-//! The engine a run needs (`docs/api.md`, 「The engine」): a run going out on a watched road asks the arbiter's
+//! The engine a run needs (`docs/api.md`, 「The engine」): a run going out on a watched road asks the card
 //! master for one card of its engine's service and waits for the grant with no clock of its own, holds it for
 //! its whole run and gives it back as the run ends; a branch of such a run asks its own within the run's; what
 //! the daemon left behind given back; the holds the state answers; the waiting run's owner told once where a
-//! card does not come; and why a failed try was the arbiter's, where it was.
+//! card does not come; and why a failed try was the card's, where it was. With nothing filling the card slot
+//! no card is asked, and a run waiting for one goes on without it.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -13,7 +14,7 @@ use serde_json::{Value, json};
 
 use crate::App;
 use crate::config::Watched;
-use crate::peers::Demand;
+use crate::peers::{CARDS, Demand};
 use crate::pull::{self, Road};
 use crate::store::now_ms;
 use crate::words::{self, fill};
@@ -58,7 +59,7 @@ impl Waits {
   fn failed(&self, why: String) {
     let mut failure = self.failure.lock().unwrap();
     if failure.as_deref() != Some(why.as_str()) {
-      eprintln!("bmo-research: the arbiter's master: {why}");
+      eprintln!("bmo-research: the card master: {why}");
       *failure = Some(why);
     }
   }
@@ -68,9 +69,10 @@ impl Waits {
   }
 }
 
-/// The watched model a road goes out on, or none where it is not watched or the watch names no master.
-pub fn watched(app: &App, provider: &str, model: &str) -> Option<Watched> {
-  app.settings.engine.model(provider, model).cloned()
+/// The watched model a road goes out on, or none where it is not watched or nothing fills the card slot.
+pub async fn watched(app: &App, provider: &str, model: &str) -> Option<Watched> {
+  let watched = app.settings.engine.model(provider, model)?.clone();
+  (!app.peers.lacks(CARDS).await).then_some(watched)
 }
 
 /// A run's own card (`docs/design.md`, 「The engine a run needs」): what a run going out on a watched road asks
@@ -90,6 +92,8 @@ enum Card {
   Waiting(Demand),
   /// The master no longer holds the demand, which is to be asked again.
   Gone,
+  /// Nothing fills the card slot any longer.
+  Absent,
   Failed(String),
 }
 
@@ -102,6 +106,9 @@ async fn ask_once(
   within: Option<i64>,
   service: &str,
 ) -> Card {
+  if app.peers.lacks(CARDS).await {
+    return Card::Absent;
+  }
   let read = match *held {
     None => app.peers.ask_demand(ask).await.map(Some),
     Some(id) => app.peers.read_demand(id, HOLD_OPEN_MS).await,
@@ -177,6 +184,7 @@ async fn asked(
         waits(app, &key, &demand).await;
       }
       Card::Gone => {}
+      Card::Absent => break None,
       Card::Failed(why) => {
         app.waits.failed(why);
         tokio::time::sleep(Duration::from_secs(app.settings.tick_seconds.max(1))).await;
@@ -243,6 +251,9 @@ async fn tell(app: &App, waiting: &Waiting, minutes: i64) {
 /// A demand given back to the master and taken out of the store; one the master could not be asked to take
 /// back stays kept, given back on a later pass.
 pub async fn give_back(app: &App, id: i64) {
+  if app.peers.lacks(CARDS).await {
+    return;
+  }
   match app.peers.give_back_demand(id).await {
     Ok(()) => {
       let _ = app.store.drop_demand(id);
@@ -268,7 +279,7 @@ pub async fn give_back_left(app: &App) {
   }
 }
 
-/// Why a try that has just failed was the arbiter's, where it was: the fact kept as the run gave its card
+/// Why a try that has just failed was the card master's, where it was: the fact kept as the run gave its card
 /// back, or — where the run never paid one back — its demand read afresh, which names who took its card, or no
 /// longer stands granted, or is no longer held. A run standing on no demand, and a try that never reached one,
 /// never are.
@@ -280,11 +291,14 @@ pub async fn evicted(app: &App, run: Option<i64>) -> Option<String> {
   let Ok(Some(id)) = app.store.run_demand(run) else {
     return None;
   };
+  if app.peers.lacks(CARDS).await {
+    return None;
+  }
   match app.peers.read_demand(id, 0).await {
     Ok(Some(demand)) if demand.taken() => Some("the engine's card was taken".into()),
     Ok(Some(_)) => None,
-    Ok(None) => Some(format!("the arbiter no longer holds the run's demand {id}")),
-    Err(why) => Some(format!("the arbiter could not be asked for the run's demand: {why}")),
+    Ok(None) => Some(format!("the card master no longer holds the run's demand {id}")),
+    Err(why) => Some(format!("the card master could not be asked for the run's demand: {why}")),
   }
 }
 
@@ -300,12 +314,15 @@ fn taken_away(app: &App, run: i64, why: &str) {
 /// The run's card read one last time before it is given back: the master cannot be asked for it once it is
 /// back, so where it no longer carries the run the reason is kept here for the try's end (`evicted`).
 pub async fn read_before_giving_back(app: &App, run: i64, demand: i64) {
+  if app.peers.lacks(CARDS).await {
+    return;
+  }
   match app.peers.read_demand(demand, 0).await {
     Ok(Some(demand)) if demand.taken() => taken_away(app, run, "the engine's card was taken"),
     Ok(Some(_)) => {}
-    Ok(None) => taken_away(app, run, &format!("the arbiter no longer holds the run's demand {demand}")),
+    Ok(None) => taken_away(app, run, &format!("the card master no longer holds the run's demand {demand}")),
     Err(why) => {
-      taken_away(app, run, &format!("the arbiter could not be asked for the run's demand: {why}"))
+      taken_away(app, run, &format!("the card master could not be asked for the run's demand: {why}"))
     }
   }
 }
@@ -329,7 +346,7 @@ pub async fn branch_card(
   model: &str,
   index: i64,
 ) -> Result<Option<i64>, Uncarded> {
-  let Some(model) = watched(app, provider, model) else {
+  let Some(model) = watched(app, provider, model).await else {
     return Ok(None);
   };
   let Ok(Some(within)) = app.store.run_demand(run_id) else {
@@ -356,6 +373,7 @@ pub async fn branch_card(
     }
     match ask_once(app, &ask, &mut held, run_id, Some(within), &model.service).await {
       Card::Granted(id) => return Ok(Some(id)),
+      Card::Absent => return Ok(None),
       Card::Waiting(_) | Card::Gone => tokio::time::sleep(app.settings.paces.demand).await,
       Card::Failed(why) => {
         if let Some(id) = held {

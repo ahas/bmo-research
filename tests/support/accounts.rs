@@ -107,6 +107,25 @@ async fn accounts_followed(
   axum::Json(json!({ "owners": owners })).into_response()
 }
 
+/// `GET /attachments` as the account service answers it: a service for each slot the world fills.
+async fn accounts_attachments(State(w): State<Shared>) -> Response {
+  let world = w.lock().unwrap();
+  if world.accounts_down {
+    return StatusCode::SERVICE_UNAVAILABLE.into_response();
+  }
+  let attachments: Vec<Value> = world
+    .fillers
+    .iter()
+    .map(|(slot, address)| {
+      json!({
+        "service": slot.replace('/', "-"), "address": address, "name": {}, "icon": "",
+        "fills": [{ "slot": slot }],
+      })
+    })
+    .collect();
+  axum::Json(json!({ "attachments": attachments })).into_response()
+}
+
 /// `GET /owners/{label}?account=` as the account service answers it.
 async fn accounts_owner(
   State(w): State<Shared>,
@@ -178,6 +197,7 @@ async fn accounts_callers(State(w): State<Shared>, method: Method, uri: Uri, bod
 /// A stand-in for the account service's relation store.
 pub fn accounts(world: Shared) -> Router {
   Router::new()
+    .route("/attachments", get(accounts_attachments))
     .route("/callers/check", post(accounts_callers))
     .route("/owners", get(accounts_followed))
     .route("/owners/{label}", get(accounts_owner))

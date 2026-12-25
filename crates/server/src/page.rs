@@ -33,7 +33,7 @@ pub struct Side<'a> {
 }
 
 /// The side a page opens on: the first of the reader's languages whose primary subtag names a held side,
-/// else the language the artifact reader names in `named` where it names a held side and is not the
+/// else the language the documents' reader names in `named` where it names a held side and is not the
 /// fallback, else Korean where the page holds it, else the page's first side. A tag is matched by its
 /// primary subtag without regard to case. The page's own script applies this same order as it opens.
 pub fn opening<'a>(codes: &[&'a str], reader: &[&str], named: Option<&str>) -> Option<&'a str> {
@@ -110,7 +110,7 @@ var(--doc-rule);border-radius:999px;background:var(--doc-surface);color:var(--do
 color:var(--doc-accent);font-weight:600}";
 
 // The page's opening side, chosen before the body is drawn: the reader's own language where the page holds
-// it, the language the artifact reader names where that language is not Korean, Korean as the fallback, and
+// it, the language the documents' reader names where that language is not Korean, Korean as the fallback, and
 // the only side otherwise. The page's markup names the held languages and the fallback.
 const READER_SCRIPT: &str = "(function(){var root=document.documentElement;\
 var held=(root.getAttribute(\"data-languages\")||\"\").split(\",\");\

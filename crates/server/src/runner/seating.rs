@@ -161,11 +161,11 @@ pub(super) async fn seats_of(app: &App, going: &Going) -> Vec<Seat> {
   }
 }
 
-/// The card a run's own road needs: none where the watch names no master or the road is not one it watches, and
-/// else the arbiter's grant for that engine, waited on however long it takes (`docs/design.md`, 「The engine a
+/// The card a run's own road needs: none where nothing fills the card slot or the road is not one the watch
+/// names, and else the master's grant for that engine, waited on however long it takes (`docs/design.md`, 「The engine a
 /// run needs」).
 pub(super) async fn card_for(app: &App, going: &Going, seat: &Seat) -> Option<i64> {
-  let model = crate::engine::watched(app, &seat.provider, &seat.model)?;
+  let model = crate::engine::watched(app, &seat.provider, &seat.model).await?;
   crate::engine::run_card(app, going.run, &(seat.provider.clone(), seat.model.clone()), &model).await
 }
 
@@ -296,7 +296,7 @@ pub(super) struct Sitting {
   pub(super) session: Option<String>,
   pub(super) started: Option<Seating>,
   pub(super) seat: Option<Seat>,
-  /// The demand every session of the run stands on: the card its road needed, granted by the arbiter.
+  /// The demand every session of the run stands on: the card its road needed, as the master granted it.
   pub(super) demand: Option<i64>,
   /// The same card, which the run gives back at its end while its road may still stand.
   pub(super) asked: Option<i64>,

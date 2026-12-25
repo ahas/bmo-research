@@ -1,5 +1,5 @@
 //! A research run's branches (`docs/runner.md`, 「Branches」): the run's allowance counted here, and each
-//! branch carried — its card asked of the arbiter's master within the run's where the run holds one, then a
+//! branch carried — its card asked of the card master within the run's where the run holds one, then a
 //! session of the branch role on the run's road, started as the seat that road gives it, on the search line's
 //! branch instructions, and that session's one turn — to its notes. A caller that lets go ends its branch the
 //! same way a branch that ends does.
@@ -38,7 +38,7 @@ pub fn branch_prompt(angle: &str) -> String {
   )
 }
 
-/// What a branch holds of agency and of the arbiter until it is given back; a branch dropped before its end —
+/// What a branch holds of agency and of the card master until it is given back; a branch dropped before its end —
 /// its caller let go — gives it back on a task of its own.
 struct Held {
   app: Arc<App>,
@@ -112,7 +112,7 @@ pub async fn open(app: Arc<App>, ask: BranchAsk) -> Result<BranchEnd, Refusal> {
     Ok(demand) => held.demand = demand,
     Err(Uncarded::Ended) => return Err(Refusal::Refused(NO_LONGER_RUNNING.into())),
     Err(Uncarded::Failed(why)) => {
-      return Ok(failed(index, &format!("the arbiter granted this branch no card: {why}")));
+      return Ok(failed(index, &format!("the card master granted this branch no card: {why}")));
     }
   }
   let Some(role) = row.record["role"].as_str().map(str::to_owned) else {

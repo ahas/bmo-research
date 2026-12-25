@@ -133,7 +133,7 @@ impl SourceKind {
   }
 
   /// The request a reading of the source makes with the daemon's own client; none for a `page`, whose
-  /// listing is read through explorer.
+  /// listing is read through the web read slot.
   pub fn request(self, http: &reqwest::Client, source: &Source) -> Option<reqwest::RequestBuilder> {
     let address = source.address.trim_end_matches('/');
     let query = source.query.clone().unwrap_or_default();
@@ -222,7 +222,7 @@ impl LinkPattern {
   }
 }
 
-/// How explorer reads a `page` source's listing.
+/// How a `page` source's listing is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Strategy {
   /// The direct client, and the real Chrome only after a block or an empty shell.
@@ -243,8 +243,8 @@ impl Strategy {
     [Strategy::Direct, Strategy::Browser].into_iter().find(|s| s.as_str() == word)
   }
 
-  /// The strategy as explorer's session record names it.
-  pub fn explorer(self) -> &'static str {
+  /// The strategy as the reading's session record names it.
+  pub fn label(self) -> &'static str {
     match self {
       Strategy::Direct => "direct-then-browser",
       Strategy::Browser => "browser-first",
@@ -327,17 +327,21 @@ pub fn read_listing(
 }
 
 /// A reading of one source: its candidates, every one the filter lets through.
-pub async fn fetch(app: &App, source: &Source) -> Result<Vec<Candidate>, String> {
+pub async fn fetch(app: &App, source: &Source) -> Result<Option<Vec<Candidate>>, String> {
   let kind = SourceKind::parse(&source.kind).ok_or_else(|| format!("{} is no source kind", source.kind))?;
   let candidates = match kind.request(&app.http, source) {
     Some(request) => kind.read(&ask(request, source).await?, source)?,
-    None => read_page(app, source).await?,
+    None => match read_page(app, source).await? {
+      Some(candidates) => candidates,
+      None => return Ok(None),
+    },
   };
-  Ok(candidates.into_iter().filter(|c| c.passes(&source.filter)).collect())
+  Ok(Some(candidates.into_iter().filter(|c| c.passes(&source.filter)).collect()))
 }
 
-/// A `page` source's listing read through explorer, its links read against the address the reading ended at.
-async fn read_page(app: &App, source: &Source) -> Result<Vec<Candidate>, String> {
+/// A `page` source's listing read through the web read slot, its links read against the address the reading
+/// ended at; none where nothing reads pages.
+async fn read_page(app: &App, source: &Source) -> Result<Option<Vec<Candidate>>, String> {
   let pattern = LinkPattern::parse(source.pattern.as_deref().unwrap_or_default())?;
   let strategy = match source.strategy.as_deref() {
     None => Strategy::Direct,
@@ -345,11 +349,11 @@ async fn read_page(app: &App, source: &Source) -> Result<Vec<Candidate>, String>
       format!("source {} holds the strategy \"{word}\", which is none of: direct, browser", source.id)
     })?,
   };
-  let (at, markup) = ToolHost::new(&app.settings)
-    .read_page(&source.address, strategy.explorer())
+  let read = ToolHost::new(&app.settings)
+    .read_page(&source.address, strategy.label())
     .await
-    .map_err(|why| format!("explorer could not read {}: {why}", source.address))?;
-  read_listing(&markup, &at, &pattern, source.limit)
+    .map_err(|why| format!("{} could not be read: {why}", source.address))?;
+  read.map(|(at, markup)| read_listing(&markup, &at, &pattern, source.limit)).transpose()
 }
 
 /// One request of the daemon's own client answered with a success, waited on until the source answers or its

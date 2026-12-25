@@ -252,7 +252,7 @@ async fn a_report_carries_the_pictures_it_read_with_the_source_they_came_from() 
     .collect();
   let picture = calls
     .iter()
-    .find(|call| call["namespace"] == "explorer" && call["name"] == "fetch_raster")
+    .find(|call| call["slot"] == "web/raster")
     .expect("the picture is read through explorer");
   assert_eq!(picture["input"]["address"], "https://example.org/screen.png");
   assert_eq!(picture["input"]["pacing"], "research:1");

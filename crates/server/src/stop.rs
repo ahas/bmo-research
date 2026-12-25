@@ -168,7 +168,7 @@ async fn runs_closed(app: &App) {
 }
 
 /// What is still in flight once the drain ends handed back: every open run cut and what it held given back,
-/// every place given back, then every arbiter demand the store holds.
+/// every place given back, then every card demand the store holds.
 async fn hand_back(app: &Arc<App>) {
   let cut = runner::hand_back(app).await;
   if cut > 0 {
@@ -176,6 +176,6 @@ async fn hand_back(app: &Arc<App>) {
   }
   let given = engine::give_back_all(app).await;
   if given > 0 {
-    eprintln!("bmo-research: {given} arbiter demands held at the stop were given back");
+    eprintln!("bmo-research: {given} card demands held at the stop were given back");
   }
 }

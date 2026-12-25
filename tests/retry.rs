@@ -59,11 +59,6 @@ fn call(path: &str, bearer: Option<&str>, key: Option<&str>) -> Call {
   (path.to_owned(), bearer.map(str::to_owned), key.map(str::to_owned))
 }
 
-fn keyed(ground: &support::Ground) {
-  std::fs::create_dir_all(ground.root.join("env/identity")).unwrap();
-  std::fs::write(ground.root.join("env/identity/research.token"), "key-research\n").unwrap();
-}
-
 #[tokio::test]
 async fn a_peer_is_asked_under_the_key_and_once_under_its_token_where_refused() {
   let cases: [(&'static [&'static str], &[&str], bool); 3] = [
@@ -73,7 +68,6 @@ async fn a_peer_is_asked_under_the_key_and_once_under_its_token_where_refused() 
   ];
   for (refuses, bearers, answered) in cases {
     let ground = support::ground(|_| {}).await;
-    keyed(&ground);
     let (router, asked) = recorder(refuses);
     let base = support::serve(router).await;
     let port = base.rsplit_once(':').unwrap().1;
@@ -93,7 +87,6 @@ async fn a_peer_is_asked_under_the_key_and_once_under_its_token_where_refused() 
 async fn the_account_service_takes_the_key_beside_the_token_and_is_asked_once_without_where_refused() {
   for refused in [false, true] {
     let ground = support::ground(|_| {}).await;
-    keyed(&ground);
     let (router, asked) = recorder(if refused { &["caller-key"] } else { &[] });
     let base = support::serve(router).await;
     std::fs::write(
@@ -116,12 +109,23 @@ async fn the_account_service_takes_the_key_beside_the_token_and_is_asked_once_wi
 async fn a_peer_with_no_token_is_asked_again_with_no_credential() {
   let (router, asked) = recorder(&["key-research"]);
   let base = support::serve(router).await;
-  let ground = support::ground(|settings| settings.engine.address = base).await;
-  keyed(&ground);
+  let ground = support::ground(|_| {}).await;
+  std::fs::write(ground.root.join("env/gate.toml"), format!("address = \"{base}\"\n")).unwrap();
 
-  ground.app.peers.give_back_demand(4).await.unwrap();
-  let path = "DELETE /demands/4";
+  let _ = ground.app.peers.english_reading("one").await;
+  let path = "POST /translations";
   assert_eq!(*asked.lock().unwrap(), [call(path, Some("key-research"), None), call(path, None, None)]);
+}
+
+#[tokio::test]
+async fn a_slot_s_filler_is_asked_once_under_the_key_where_it_refuses() {
+  let (router, asked) = recorder(&["key-research"]);
+  let base = support::serve(router).await;
+  let ground = support::ground(|_| {}).await;
+  ground.world.lock().unwrap().fill("agency/cards", &base);
+
+  assert!(ground.app.peers.give_back_demand(4).await.is_err());
+  assert_eq!(*asked.lock().unwrap(), [call("DELETE /demands/4", Some("key-research"), None)]);
 }
 
 #[tokio::test]
@@ -135,7 +139,6 @@ async fn the_tool_host_takes_the_key_or_the_issuer_token() {
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     let ground =
       support::ground(|settings| settings.tool_host.socket = socket.to_string_lossy().into_owned()).await;
-    keyed(&ground);
 
     ToolHost::new(&ground.app.settings).listing("web").await.unwrap();
     let expected: Vec<Call> = bearers

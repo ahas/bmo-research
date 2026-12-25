@@ -11,10 +11,10 @@ state how all of it works.
 ## Principles
 
 - **The unit runs on its own,** with no context from another repository.
-- **It talks to other units only through their documented APIs** (`docs/api.md`, 「Calls this unit makes」):
-  agency, the artifact service, the receiver, the voice unit and the arbiter's master, each at the address
-  its own files under the data root's `env/` hold, or the settings name, under this unit's key first and then
-  that unit's token from the same place, never copied.
+- **It talks to other services only through their documented APIs** (`docs/api.md`, 「Calls this unit makes」):
+  a unit of the core at the address its own files under the data root's `env/` hold, under this unit's key
+  first and then that unit's token from the same place, never copied; anything else through the slot it fills
+  (bmo-app-sdk's `docs/slots.md`), under this unit's key alone, a slot nothing fills taking its feature away.
 - **No other unit's code is depended on.** Among other repositories nothing is a dependency of any crate
   here but the base libraries `bmo-app-transport`, which gives every call between units of one machine its
   road, `bmo-chain`, which declares the unit's relations, and `bmo-app-attach`, which reads and follows the

@@ -68,6 +68,12 @@ if [ ! -s "$key" ]; then
 fi
 '''
 
+# Tables and keys an earlier release wrote and this one refuses, taken out of the settings file.
+[[deploy.step]]
+id = "retired-settings"
+phase = "before-flip"
+command = "bin/bmo-research drop-settings artifact calendar voice.settings engine.address engine.token"
+
 # The noun on the path: a link to the deploy tree's own binary, so the next release's binary is what a shell
 # line runs and a pruned release leaves nothing dangling.
 [[deploy.step]]

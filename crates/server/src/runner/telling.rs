@@ -99,7 +99,11 @@ async fn room_ended(app: &App, going: &Going, model: &str, result: Result<String
     Ok(text) => 'room: {
       let code = document::run_language(ask.language.as_deref(), &ask.query);
       let drawn = document::draw(text, words::search_document(code));
-      let filing = match document::filing(&drawn, run, &ask.key, &ask.query, code, ask.room_id) {
+      let lacks = match app.peers.lacks(SPEECH).await {
+        true => Vec::new(),
+        false => document::room_pending(code),
+      };
+      let filing = match document::filing(&drawn, run, &ask.key, &ask.query, code, ask.room_id, &lacks) {
         Ok(filing) => filing,
         Err(short) => {
           let why = format!("the result was not filed: {short}");
@@ -121,7 +125,7 @@ async fn room_ended(app: &App, going: &Going, model: &str, result: Result<String
             &format!("The result was filed as document {}: {}", filed.id, filed.link),
           );
           // The document's page is opened before the run closes, so a restart finds what it lacks.
-          pending = document::room_pending(code);
+          pending = lacks;
           let retry = (!pending.is_empty()).then(|| now_ms() + app.settings.retry_minutes * 60_000);
           if let Err(why) = app.store.open_page(filed.id, None, &[code.to_owned()], &pending, retry) {
             eprintln!("bmo-research: research {run}'s document {} was not kept as a page: {why}", filed.id);
@@ -247,7 +251,8 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
   let mut written = written;
   let mut drawn = document::draw(&written, words::search_document(code));
   let script = drawn.narration.clone().filter(|script| !script.trim().is_empty());
-  let lacking = !state.narrations.iter().any(|had| had == code);
+  let speaks = !app.peers.lacks(SPEECH).await;
+  let lacking = speaks && !state.narrations.iter().any(|had| had == code);
   let next = now_ms() + app.settings.retry_minutes * 60_000;
   let claimed = match app.store.claim_page(document_id, next, false, lacking) {
     Ok(claimed) => claimed,
@@ -281,7 +286,7 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
           (whole, script)
         }
       };
-      dive::narration(
+      let attached = dive::narration(
         app,
         owner,
         (run, document_id),
@@ -291,7 +296,7 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
         row.asked_by.as_deref(),
       )
       .await?;
-      Ok::<String, String>(whole)
+      Ok::<_, String>((whole, attached))
     };
     let made = {
       tokio::pin!(narrate);
@@ -309,14 +314,16 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
       }
     };
     match made {
-      Ok(whole) => {
+      Ok((whole, attached)) => {
         if whole != written {
           drawn = document::draw(&whole, words::search_document(code));
           written = whole;
         }
-        narrations.push(code.to_owned());
-        let _ = app.store.keep_narrations(document_id, &narrations);
-        note(app, run, "narration", &format!("The {code} narration was attached."));
+        if attached {
+          narrations.push(code.to_owned());
+          let _ = app.store.keep_narrations(document_id, &narrations);
+          note(app, run, "narration", &format!("The {code} narration was attached."));
+        }
       }
       Err(why) => {
         eprintln!("bmo-research: research {run}'s {code} narration was not made: {why}");
@@ -352,7 +359,8 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
       );
     }
   }
-  let pending = if narrations.iter().any(|had| had == code) {
+  let heard = narrations.iter().any(|had| had == code);
+  let pending = if heard || app.peers.lacks(SPEECH).await {
     Vec::new()
   } else {
     vec![format!("narration-{code}")]
@@ -373,7 +381,7 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
   let labels = document::room_labels(&drawn, run, &row.key, &row.query, code, &pending);
   let set = app
     .peers
-    .artifact_send(
+    .document_send(
       owner,
       reqwest::Method::PATCH,
       &format!("/documents/{document_id}"),
@@ -387,10 +395,16 @@ pub async fn finish_told(app: &App, row: &ResearchRunRow) {
     return;
   }
   if told_before || told_early {
-    note(app, run, "filed", "The document has its narration; its room was told before it came.");
+    if heard {
+      note(app, run, "filed", "The document has its narration; its room was told before it came.");
+    }
     return;
   }
-  note(app, run, "filed", "The document has its narration, so its room is told.");
+  let said = match heard {
+    true => "The document has its narration, so its room is told.",
+    false => "Nothing speaks the document's narration, so its room is told now.",
+  };
+  note(app, run, "filed", said);
   tell_linked(app, owner, row, &ask, &written, document_id).await;
 }
 

@@ -13,8 +13,6 @@ use crate::routes::{Refused, failure, labelled, owner};
 
 /// Every route made for an owner.
 pub const SCREENS: &str = "research/screen:*";
-/// The presets kept for an owner's label, which only a service holding this line reaches.
-pub const OWNED: &str = "research/owned:*";
 /// Opening a run's branches.
 pub const BRANCHES: &str = "research/branch:*";
 pub const HEALTH: &str = "research/health:root";
@@ -51,9 +49,8 @@ pub fn screen_route(method: &Method, path: &str) -> bool {
   }
 }
 
-/// Refused unless the unit behind `key` may make the call: the health read, a branch and an owner's presets on
-/// the unit's own line alone, every other route for the owner the call names, and a research asked with an
-/// owner's presets on both.
+/// Refused unless the unit behind `key` may make the call: the health read and a branch on the unit's own line
+/// alone, every other route for the owner the call names.
 pub async fn admit(
   app: &App,
   key: &str,
@@ -62,18 +59,9 @@ pub async fn admit(
   headers: &HeaderMap,
 ) -> Result<(), Refused> {
   let relation = if matches!(*method, Method::GET | Method::HEAD) { VIEWER } else { EDITOR };
-  let owned = path.strip_prefix("/owned-presets/");
-  let asks_research = *method == Method::POST
-    && owned
-      .and_then(|rest| rest.split_once('/'))
-      .is_some_and(|(_, rest)| rest == "research-runs");
-  if owned.is_some() && !holds(app, key, relation, OWNED, None).await.map_err(unanswered)? {
-    return Err(refused(&format!("{relation} on {OWNED}")));
-  }
   let (relation, object, owner) = match path {
     "/health" => (VIEWER, HEALTH, None),
     "/branches" => (relation, BRANCHES, None),
-    _ if owned.is_some() && !asks_research => return Ok(()),
     _ => {
       let named =
         owner(headers).map_err(|why| Box::new(failure(StatusCode::BAD_REQUEST, "bad-request", why)))?;
@@ -92,9 +80,9 @@ pub async fn admit(
 }
 
 /// The door of a call on an owner's presets, whose bearer is `key`, or the daemon's own token where none is
-/// given. A call naming a person, or saying a role, is made for that person and judged by the owner record,
-/// whichever bearer it carries, and answers the record. Any other is a unit's own, judged by [`admit`], as is a
-/// research asked for a person by a unit holding the owned presets' line that says no role.
+/// given. A call is made for a person and judged by the owner record, whichever bearer it carries, and answers
+/// the record; only the daemon's token naming no owner and saying no role passes without one, for the
+/// operator's commands.
 pub async fn presets(
   app: &App,
   key: Option<&str>,
@@ -109,19 +97,7 @@ pub async fn presets(
   let named =
     owner(headers).map_err(|why| Box::new(failure(StatusCode::BAD_REQUEST, "bad-request", why)))?;
   let role = headers.get(OWNER_ROLE);
-  let asks_research = *method == Method::POST && rest == Some("research-runs");
-  let unit_s_own = role.is_none()
-    && match (named, key) {
-      (None, _) => true,
-      (Some(_), None) => false,
-      (Some(_), Some(key)) => {
-        asks_research && holds(app, key, relation, OWNED, None).await.map_err(unanswered)?
-      }
-    };
-  if unit_s_own {
-    if let Some(key) = key {
-      admit(app, key, method, path, headers).await?;
-    }
+  if role.is_none() && named.is_none() && key.is_none() {
     return Ok(None);
   }
 

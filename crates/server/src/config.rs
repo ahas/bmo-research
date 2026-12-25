@@ -1,8 +1,8 @@
 //! The daemon's settings (`docs/settings.md`): where it listens, the loop's numbers, the road its runs go
 //! out on where a category names none, how a document is cut for the translator, the models the engine
-//! watch asks the arbiter's cards for, the roles the runner's runs hold and what they are held to where the
+//! watch asks cards for, the roles the runner's runs hold and what they are held to where the
 //! owner changed nothing, where the tool host answers, the voice a narration is spoken in, where a stuck
-//! item's repair is filed, and the files its peers' addresses and tokens are read from.
+//! item's repair is filed, and the files the core's addresses and tokens are read from.
 
 use std::collections::BTreeMap;
 
@@ -37,9 +37,7 @@ pub struct Settings {
   pub tool_host: ToolHost,
   pub agency: Agency,
   pub receiver: Receiver,
-  pub artifact: Artifact,
   pub voice: Voice,
-  pub calendar: Calendar,
   pub accounts: Accounts,
   pub job: Job,
   pub gate: Gate,
@@ -75,9 +73,7 @@ impl Default for Settings {
       tool_host: ToolHost::default(),
       agency: Agency::default(),
       receiver: Receiver::default(),
-      artifact: Artifact::default(),
       voice: Voice::default(),
-      calendar: Calendar::default(),
       accounts: Accounts::default(),
       job: Job::default(),
       gate: Gate::default(),
@@ -101,6 +97,8 @@ pub struct Paces {
   pub busy: Duration,
   /// A synthesis still going, read again.
   pub synthesis: Duration,
+  /// How long one read of the account service's attachments, which names who fills a slot, is reused.
+  pub slots: Duration,
 }
 
 impl Default for Paces {
@@ -111,6 +109,7 @@ impl Default for Paces {
       end: Duration::from_secs(2),
       busy: Duration::from_secs(2),
       synthesis: Duration::from_secs(1),
+      slots: Duration::from_secs(60),
     }
   }
 }
@@ -152,13 +151,11 @@ impl Default for Translation {
   }
 }
 
-/// The registered models the runs stand on, the arbiter service each one's engine is, and the arbiter's
-/// master that grants their cards; no master address asks no demand.
+/// The registered models the runs stand on and the card service each one's engine is; with nothing filling the
+/// card slot no demand is asked.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Engine {
-  pub address: String,
-  pub token: String,
   pub provider: String,
   pub models: Vec<Watched>,
   /// The key every demand of this unit's work is asked under; empty names none.
@@ -172,8 +169,6 @@ pub struct Engine {
 impl Default for Engine {
   fn default() -> Self {
     Engine {
-      address: String::new(),
-      token: String::new(),
       provider: "registered".into(),
       models: Vec::new(),
       pool: "research".into(),
@@ -183,7 +178,7 @@ impl Default for Engine {
   }
 }
 
-/// One watched model: its registration's name and the arbiter service its engine is.
+/// One watched model: its registration's name and the card service its engine is.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Watched {
@@ -192,9 +187,9 @@ pub struct Watched {
 }
 
 impl Engine {
-  /// The watched model a road goes out on, or none where the road is not watched or no master is named.
+  /// The watched model a road goes out on, or none where the road is not watched.
   pub fn model(&self, provider: &str, model: &str) -> Option<&Watched> {
-    if self.address.trim().is_empty() || provider != self.provider {
+    if provider != self.provider {
       return None;
     }
     self.models.iter().find(|w| w.registration == model)
@@ -350,38 +345,11 @@ impl Default for Receiver {
   }
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Artifact {
-  pub address: String,
-  pub token: String,
-}
-
-impl Default for Artifact {
-  fn default() -> Self {
-    Artifact {
-      address: "http://127.0.0.1:3230".into(),
-      token: "artifact.token".into(),
-    }
-  }
-}
-
-/// The voice unit a deep dive's narration is spoken by: its own settings file, which names its address and its
-/// token's file, and the voice the narration is spoken in, empty for the first the unit lists.
-#[derive(Debug, Clone, Deserialize)]
+/// The voice a deep dive's narration is spoken in, empty for the first listed.
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Voice {
-  pub settings: String,
   pub name: String,
-}
-
-impl Default for Voice {
-  fn default() -> Self {
-    Voice {
-      settings: "voice.toml".into(),
-      name: String::new(),
-    }
-  }
 }
 
 /// The gate whose translator puts a text a model is handed into English: its own settings file, whose `address` is
@@ -396,22 +364,6 @@ impl Default for Gate {
   fn default() -> Self {
     Gate {
       settings: "gate.toml".into(),
-    }
-  }
-}
-
-/// The calendar unit a topic's dated findings are written to: its own settings file, which names where it
-/// listens and its token.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Calendar {
-  pub settings: String,
-}
-
-impl Default for Calendar {
-  fn default() -> Self {
-    Calendar {
-      settings: "calendar.toml".into(),
     }
   }
 }
@@ -485,14 +437,18 @@ pub fn data_root() -> Result<PathBuf, String> {
 }
 
 impl Settings {
-  /// The settings file `BMO_RESEARCH_SETTINGS` names, else `research/settings.toml` under the data root, else
-  /// the defaults (`docs/settings.md`).
-  pub fn load() -> Result<Settings, String> {
-    let root = data_root()?;
-    let path = std::env::var_os("BMO_RESEARCH_SETTINGS")
+  /// The settings file `BMO_RESEARCH_SETTINGS` names, else `research/settings.toml` under the data root.
+  pub fn path(root: &Path) -> PathBuf {
+    std::env::var_os("BMO_RESEARCH_SETTINGS")
       .filter(|p| !p.is_empty())
       .map(PathBuf::from)
-      .unwrap_or_else(|| root.join("research/settings.toml"));
+      .unwrap_or_else(|| root.join("research/settings.toml"))
+  }
+
+  /// The settings of [`Settings::path`], else the defaults where no file stands (`docs/settings.md`).
+  pub fn load() -> Result<Settings, String> {
+    let root = data_root()?;
+    let path = Settings::path(&root);
     let mut settings = match std::fs::read_to_string(&path) {
       Ok(text) => Settings::read(&text).map_err(|e| format!("{}: {e}", path.display()))?,
       Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings::default(),

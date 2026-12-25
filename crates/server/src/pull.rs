@@ -13,6 +13,7 @@ use tokio::task::JoinHandle;
 
 use crate::App;
 use crate::dive;
+use crate::peers::DOCUMENTS;
 use crate::store::now_ms;
 
 /// A road: the provider and the model a category's tries go out on.
@@ -139,14 +140,15 @@ async fn room_stands(app: &Arc<App>) -> bool {
 /// its end. Where launches are held nothing is started: the room is read again on the loop's next pass, which
 /// is what a hold waits on.
 pub async fn pull(app: &Arc<App>) -> Vec<JoinHandle<()>> {
-  if app.stop.asked() || !room_stands(app).await {
+  // A try's result is filed as a document, so none is taken while nothing files them.
+  if app.stop.asked() || app.peers.lacks(DOCUMENTS).await || !room_stands(app).await {
     return Vec::new();
   }
   let mut started = Vec::new();
   for (road, tries) in due(app) {
     // A watched road's tries stand on cards its engine's pool may use at once. A road the watch does not name
     // is bounded by no count of this unit's, so the machine's room is read again before each launch of it.
-    let watched = app.settings.engine.model(&road.0, &road.1).is_some();
+    let watched = crate::engine::watched(app, &road.0, &road.1).await.is_some();
     let limit = if watched { i64::from(app.settings.engine.cards) } else { i64::MAX };
     let mut standing = app.places.out(&road);
     let mut taken = 0;

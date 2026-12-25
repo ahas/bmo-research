@@ -57,7 +57,12 @@ pub async fn scan(app: &App) -> Result<(), String> {
 /// reading left written on the source. The archive is asked as the category's owner, whose work the scan does.
 pub async fn read_source(app: &App, category: &Category, owner: Owner, source: &Source) {
   let candidates = match crate::sources::fetch(app, source).await {
-    Ok(c) => c,
+    Ok(Some(c)) => c,
+    // Nothing reads pages: the source is read again at its next turn, and no failure is counted.
+    Ok(None) => {
+      let _ = app.store.source_read(source.id, Ok(Yield { candidates: 0, taken: 0 }));
+      return;
+    }
     Err(why) => {
       if source.failure_count == 0 {
         eprintln!("bmo-research: source {} ({}) failed: {why}", source.id, source.kind);

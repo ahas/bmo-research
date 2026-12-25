@@ -38,7 +38,7 @@ use crate::document::{self, Drawn};
 use crate::engine;
 use crate::page::{self, Figure, Side, Sound};
 use crate::pagecheck::{self, Answer, Part, Shown};
-use crate::peers::{Peers, Synthesis};
+use crate::peers::{AGENDA, DOCUMENTS, Peers, SPEECH, Synthesis};
 use crate::pull::{self, Road};
 use crate::reading::{self, Exposure};
 use crate::runner::{self, Filing, PageAsk, Refused};
@@ -46,7 +46,7 @@ use crate::store::{Filed, PageCheck, Store, now_ms};
 use crate::translation::{self, English, Rendering};
 use crate::words::{self, fill};
 
-/// The most characters the voice unit speaks in one text; it refuses a longer one.
+/// The most characters one synthesis speaks; a longer text is refused.
 pub const VOICE_MOST_CHARACTERS: usize = 4_000;
 
 /// The languages a page may hold, in the order it shows them.
@@ -248,17 +248,20 @@ pub async fn tick(app: &Arc<App>) -> Vec<JoinHandle<()>> {
   }
   repair(app).await;
   let mut started = Vec::new();
-  for item in
-    crate::unread("the pages due were not read", app.store.pages_due(now_ms())).unwrap_or_default()
-  {
-    let app = app.clone();
-    started.push(tokio::spawn(async move { render_again(app, item).await }));
-  }
-  for row in crate::unread("the runs' pages due were not read", app.store.run_pages_due(now_ms()))
-    .unwrap_or_default()
-  {
-    let app = app.clone();
-    started.push(tokio::spawn(async move { runner::finish_told(&app, &row).await }));
+  // A page stands in its document, so none is finished while nothing files them.
+  if !app.peers.lacks(DOCUMENTS).await {
+    for item in
+      crate::unread("the pages due were not read", app.store.pages_due(now_ms())).unwrap_or_default()
+    {
+      let app = app.clone();
+      started.push(tokio::spawn(async move { render_again(app, item).await }));
+    }
+    for row in crate::unread("the runs' pages due were not read", app.store.run_pages_due(now_ms()))
+      .unwrap_or_default()
+    {
+      let app = app.clone();
+      started.push(tokio::spawn(async move { runner::finish_told(&app, &row).await }));
+    }
   }
   started.extend(pull::pull(app).await);
   started
@@ -656,6 +659,9 @@ fn event_id(category: &str, title: &str, start: &str) -> String {
 /// stands whatever the calendar took.
 async fn write_events(app: &App, category: &Category, owner: Option<Owner>, content: &str) {
   let Some(calendar) = &category.calendar else { return };
+  if app.peers.lacks(AGENDA).await {
+    return;
+  }
   let Some(owner) = owner else {
     eprintln!("bmo-research: topic {} names no owner, so no calendar is written for it", category.name);
     return;
@@ -761,7 +767,7 @@ fn interrupt(app: &App, run: i64, lead: &Item, state: &str, outcome: Option<&str
   let _ = app.store.requeue(run, state, outcome, &error, app.settings.retries);
 }
 
-/// A failed try: the arbiter's is interrupted instead; any other is counted and its items wait again after
+/// A failed try: the card's is interrupted instead; any other is counted and its items wait again after
 /// `retry_minutes`, `stuck` once the lead's tries pass `retries`. The stuck telling is not made here: it is
 /// made by `repair`, once the repair's filing outcome is known, so the recipients are told the truth about
 /// whether the repair reached the queue.

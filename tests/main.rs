@@ -27,6 +27,7 @@ mod review;
 mod routes;
 mod runner;
 mod scan;
+mod slots;
 mod sources;
 mod stack;
 mod stop;

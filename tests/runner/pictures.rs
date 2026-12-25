@@ -55,7 +55,7 @@ async fn a_room_s_document_keeps_the_pictures_it_read_and_names_their_source() {
     .collect();
   let picture = calls
     .iter()
-    .find(|call| call["namespace"] == "explorer" && call["name"] == "fetch_raster")
+    .find(|call| call["slot"] == "web/raster")
     .expect("the picture is read through explorer");
   assert_eq!(picture["input"]["address"], "https://example.org/screen.png");
   assert_eq!(picture["input"]["pacing"], "research:1");
@@ -153,7 +153,7 @@ async fn a_picture_with_no_source_entry_is_left_out_and_nothing_is_fetched() {
   );
   let calls = ground.asked_path("tool-host", "POST", "/tool-calls");
   assert!(
-    calls.iter().all(|ask| ask.body["name"] != "fetch_raster"),
+    calls.iter().all(|ask| ask.body["slot"] != "web/raster"),
     "nobody fetches a picture the report does not source"
   );
 }

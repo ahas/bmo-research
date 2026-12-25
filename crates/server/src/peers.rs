@@ -1,13 +1,16 @@
-//! The calls this unit makes into other units (`docs/api.md`, 「Calls this unit makes」), each at the address
-//! that unit's own files under the data root's `env/` name, under this unit's key first and then the token
-//! those files hold, read afresh at every call.
+//! The calls this unit makes into other services (`docs/api.md`, 「Calls this unit makes」). A unit of the core
+//! is called at the address its own files under the data root's `env/` name, under this unit's key first and
+//! then the token those files hold, read afresh at every call. A service filling a slot is called at the
+//! address the account service's attachments name, under this unit's key alone; a slot nothing fills is not
+//! called.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use bmo_app_attach::{Account, Slots};
 use bmo_research_client::Owner;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -15,9 +18,18 @@ use tokio::sync::{Semaphore, watch};
 
 use crate::config::{Paces, Settings};
 
+/// Where results are filed as documents.
+pub const DOCUMENTS: &str = "common/documents";
+/// Where a topic's dated findings are written.
+pub const AGENDA: &str = "common/agenda";
+/// Where the card a local model needs is asked.
+pub const CARDS: &str = "agency/cards";
+/// Where a narration is spoken.
+pub const SPEECH: &str = "receiver/speech";
+
 /// The code agency answers a call with while the session it names is in a turn.
 const SESSION_BUSY: &str = "session-busy";
-/// The voice unit's code for a voice it has retired, and for a name it does not know.
+/// The speaking service's code for a voice it has retired, and for a name it does not know.
 const RETIRED_VOICE: &str = "retired-voice";
 const NOT_FOUND: &str = "not-found";
 
@@ -50,6 +62,8 @@ pub enum KeyRides {
   Bearer,
   /// In `Caller-Key` beside the peer's token, which stays the bearer: the account service.
   Beside,
+  /// As the call's bearer and nothing else: a service filling a slot.
+  Alone,
 }
 
 /// A unit's address, the bearer it takes and how this unit's key goes to it.
@@ -81,7 +95,7 @@ fn token_file(path: &Path) -> Result<String, String> {
     .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// A document of the artifact service, the fields the daemon reads.
+/// A filed document, the fields the daemon reads.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Document {
@@ -164,15 +178,16 @@ impl From<Fault> for String {
   }
 }
 
-/// How a synthesis of the voice unit stands as a reading finds it: waiting for its card or being spoken, with
-/// the voice unit's sentence on what it waits on where it says one; spoken; failed; or gone, the voice unit
-/// holding none under its id.
+/// How a synthesis stands as a reading finds it: waiting for its card or being spoken, with the speaking
+/// service's sentence on what it waits on where it says one; spoken; failed; gone, the service holding none
+/// under its id; or absent, nothing filling the slot it would be read from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Synthesis {
   Going(Option<String>),
   Done,
   Failed,
   Gone,
+  Absent,
 }
 
 /// The job service's own settings file, the part the daemon reads: where it listens and the file its token
@@ -189,8 +204,8 @@ struct JobServer {
   token_file: Option<String>,
 }
 
-/// A unit's own settings file whose `[server]` table names where it listens and its token, as the calendar's
-/// and the account service's do: the parts the daemon reads.
+/// A unit's own settings file whose `[server]` table names where it listens and its token, as the account
+/// service's does: the parts the daemon reads.
 #[derive(Deserialize)]
 struct ServerFile {
   server: ServerTable,
@@ -200,15 +215,6 @@ struct ServerFile {
 struct ServerTable {
   listen: String,
   token: String,
-}
-
-/// The voice unit's own settings file, the parts the daemon reads: where it answers and the file under `env/`
-/// its token stands in.
-#[derive(Deserialize)]
-struct VoiceFile {
-  address: String,
-  #[serde(default)]
-  token_file: Option<String>,
 }
 
 /// The gate's own settings file, the parts the daemon reads: where it answers and the file under `env/` its token
@@ -246,7 +252,7 @@ struct Share {
   url: String,
 }
 
-/// A demand as the arbiter's master answers it, the parts the daemon reads: its id, its state (`waiting`,
+/// A demand as the card master answers it, the parts the daemon reads: its id, its state (`waiting`,
 /// `granted`, `partly` or `lent`), who took its card where one did, and why a card waits.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -300,6 +306,7 @@ pub struct Peers {
   translating: Arc<Semaphore>,
   /// The peers whose refusal of this unit's key has been said.
   refused: Arc<Mutex<BTreeSet<&'static str>>>,
+  slots: Arc<OnceLock<Slots>>,
 }
 
 impl Peers {
@@ -308,6 +315,7 @@ impl Peers {
       stopping,
       translating: Arc::new(Semaphore::new(settings.translation.parts_out_total.max(1))),
       refused: Arc::default(),
+      slots: Arc::default(),
       settings,
     }
   }
@@ -342,38 +350,6 @@ impl Peers {
       name: "the receiver",
       address,
       token: vars.get("RECEIVER_TOKEN").cloned(),
-      rides: KeyRides::Bearer,
-    })
-  }
-
-  /// The arbiter's master at the engine watch's address, with the token its file holds where one is named.
-  pub fn arbiter(&self) -> Result<Peer, String> {
-    let watch = &self.settings.engine;
-    let token = match watch.token.trim() {
-      "" => None,
-      name => Some(token_file(&self.settings.env_file(name))?),
-    };
-    Ok(Peer {
-      name: "the arbiter",
-      address: watch.address.clone(),
-      token,
-      rides: KeyRides::Bearer,
-    })
-  }
-
-  /// The voice unit at the address its own settings file names, with the token of the file it names.
-  pub fn voice(&self) -> Result<Peer, String> {
-    let path = self.settings.env_file(&self.settings.voice.settings);
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let file: VoiceFile = toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-    let token = match file.token_file.as_deref().map(str::trim).filter(|name| !name.is_empty()) {
-      Some(name) => Some(token_file(&self.settings.env_file(name))?),
-      None => None,
-    };
-    Ok(Peer {
-      name: "the voice unit",
-      address: file.address,
-      token,
       rides: KeyRides::Bearer,
     })
   }
@@ -432,10 +408,6 @@ impl Peers {
     })
   }
 
-  pub fn calendar(&self) -> Result<Peer, String> {
-    self.served("the calendar", &self.settings.calendar.settings)
-  }
-
   /// A unit read off its own settings file under `env/`, whose `[server]` table names where it listens and
   /// its token; a unit listening on every address is reached on this machine's loopback.
   fn served(&self, name: &'static str, settings: &str) -> Result<Peer, String> {
@@ -455,13 +427,40 @@ impl Peers {
     })
   }
 
-  pub fn artifact(&self) -> Result<Peer, String> {
-    Ok(Peer {
-      name: "the artifact service",
-      address: self.settings.artifact.address.clone(),
-      token: Some(token_file(&self.settings.env_file(&self.settings.artifact.token))?),
-      rides: KeyRides::Bearer,
-    })
+  fn slots(&self) -> Result<&Slots, String> {
+    if let Some(slots) = self.slots.get() {
+      return Ok(slots);
+    }
+    let web = self.accounts()?;
+    let key = crate::declared::own_key(&self.settings)?;
+    let account = Account::new(&web.address, &web.token.unwrap_or_default(), &key);
+    Ok(self.slots.get_or_init(|| Slots::new(account).reusing(self.settings.paces.slots)))
+  }
+
+  /// The first by name of the services filling `slot`, none where nothing does; an error is a list that was
+  /// never read.
+  async fn filler(&self, slot: &'static str) -> Result<Option<Peer>, String> {
+    let filled = self
+      .slots()?
+      .first(slot)
+      .await
+      .map_err(|why| format!("who fills {slot} could not be read: {why}"))?;
+    Ok(filled.map(|one| Peer {
+      name: slot,
+      address: one.address,
+      token: None,
+      rides: KeyRides::Alone,
+    }))
+  }
+
+  /// Whether nothing fills `slot`, so its feature is not there. A list that could not be read says nothing of
+  /// the kind: the call made on it fails as any call does.
+  pub async fn lacks(&self, slot: &'static str) -> bool {
+    matches!(self.filler(slot).await, Ok(None))
+  }
+
+  async fn filled(&self, slot: &'static str) -> Result<Peer, String> {
+    self.filler(slot).await?.ok_or_else(|| format!("nothing fills {slot}"))
   }
 
   /// The account service, whose relation store decides who reaches what this unit keeps, at the address and
@@ -528,16 +527,16 @@ impl Peers {
     self.call(&accounts, request, "DELETE /relations").await.map(|_| ())
   }
 
-  /// A call of the artifact service acting for `owner`, named in its header.
+  /// A call on the documents acting for `owner`, named in its header.
   fn archive(
     &self,
-    artifact: &Peer,
+    documents: &Peer,
     owner: Owner,
     method: reqwest::Method,
     path: &str,
   ) -> reqwest::RequestBuilder {
     let (name, value) = owner.header();
-    self.request(artifact, method, path).header(name, value)
+    self.request(documents, method, path).header(name, value)
   }
 
   /// A request with no clock of this unit's, waited on until its unit answers or its connection breaks.
@@ -550,21 +549,22 @@ impl Peers {
     road.request(method, format!("{}{path}", peer.address.trim_end_matches('/')))
   }
 
-  /// A request sent under this unit's own key first and, where the peer refuses that (401 or 403), once more
-  /// with the token the peer's own files hold and no key; a peer with no token is then asked with no credential.
-  async fn sent(
-    &self,
-    peer: &Peer,
-    request: reqwest::RequestBuilder,
-  ) -> Result<reqwest::Response, reqwest::Error> {
+  /// A request sent under this unit's own key alone to a slot's filler. To a unit of the core it goes under the
+  /// key first and, where that is refused (401 or 403), once more with the token the unit's own files hold and
+  /// no key; a unit with no token is then asked with no credential.
+  async fn sent(&self, peer: &Peer, request: reqwest::RequestBuilder) -> Result<reqwest::Response, String> {
+    if peer.rides == KeyRides::Alone {
+      let key = crate::declared::own_key(&self.settings)?;
+      return request.bearer_auth(key).send().await.map_err(|e| e.to_string());
+    }
     if let Ok(key) = crate::declared::own_key(&self.settings)
       && let Some(again) = request.try_clone()
     {
       let keyed = match peer.rides {
-        KeyRides::Bearer => again.bearer_auth(&key),
+        KeyRides::Bearer | KeyRides::Alone => again.bearer_auth(&key),
         KeyRides::Beside => under_token(peer, again).header(CALLER_KEY, &key),
       };
-      let answer = keyed.send().await?;
+      let answer = keyed.send().await.map_err(|e| e.to_string())?;
       if !matches!(answer.status().as_u16(), 401 | 403) {
         return Ok(answer);
       }
@@ -575,7 +575,7 @@ impl Peers {
         );
       }
     }
-    under_token(peer, request).send().await
+    under_token(peer, request).send().await.map_err(|e| e.to_string())
   }
 
   /// One call answered with a success, its body read as JSON; any other answer is the failure's sentence.
@@ -660,49 +660,49 @@ impl Peers {
     }
   }
 
-  /// A demand asked of the arbiter's master, answered as it stands: granted, or waiting.
+  /// A demand asked of the card master, answered as it stands: granted, or waiting.
   pub async fn ask_demand(&self, body: &Value) -> Result<Demand, String> {
-    let arbiter = self.arbiter()?;
+    let cards = self.filled(CARDS).await?;
     let answer = self
       .call(
-        &arbiter,
-        self.request(&arbiter, reqwest::Method::POST, "/demands").json(body),
+        &cards,
+        self.request(&cards, reqwest::Method::POST, "/demands").json(body),
         "POST /demands",
       )
       .await?;
-    serde_json::from_value(answer).map_err(|e| format!("the arbiter's demand did not read: {e}"))
+    serde_json::from_value(answer).map_err(|e| format!("the card master's demand did not read: {e}"))
   }
 
   /// A demand read, its answer held open at the master up to `wait_ms` for a change and waited on until it
   /// comes; none where the master no longer holds it.
   pub async fn read_demand(&self, id: i64, wait_ms: u64) -> Result<Option<Demand>, String> {
-    let arbiter = self.arbiter()?;
+    let cards = self.filled(CARDS).await?;
     let path = format!("/demands/{id}");
-    let request = self.request(&arbiter, reqwest::Method::GET, &path).query(&[("waitMs", wait_ms)]);
-    let answer = self.sent(&arbiter, request).await.map_err(|e| format!("the arbiter GET {path}: {e}"))?;
+    let request = self.request(&cards, reqwest::Method::GET, &path).query(&[("waitMs", wait_ms)]);
+    let answer = self.sent(&cards, request).await.map_err(|e| format!("the card master GET {path}: {e}"))?;
     let status = answer.status().as_u16();
     let body = answer.text().await.unwrap_or_default();
     match status {
       404 => Ok(None),
       200..300 => serde_json::from_str(&body)
         .map(Some)
-        .map_err(|e| format!("the arbiter GET {path}: the answer did not read: {e}")),
-      _ => Err(format!("the arbiter GET {path} answered {status}: {body}")),
+        .map_err(|e| format!("the card master GET {path}: the answer did not read: {e}")),
+      _ => Err(format!("the card master GET {path} answered {status}: {body}")),
     }
   }
 
   /// A demand given back; one the master no longer holds is given back already.
   pub async fn give_back_demand(&self, id: i64) -> Result<(), String> {
-    let arbiter = self.arbiter()?;
+    let cards = self.filled(CARDS).await?;
     let path = format!("/demands/{id}");
     let answer = self
-      .sent(&arbiter, self.request(&arbiter, reqwest::Method::DELETE, &path))
+      .sent(&cards, self.request(&cards, reqwest::Method::DELETE, &path))
       .await
-      .map_err(|e| format!("the arbiter DELETE {path}: {e}"))?;
+      .map_err(|e| format!("the card master DELETE {path}: {e}"))?;
     match answer.status().as_u16() {
       200..300 | 404 => Ok(()),
       status => Err(format!(
-        "the arbiter DELETE {path} answered {status}: {}",
+        "the card master DELETE {path} answered {status}: {}",
         answer.text().await.unwrap_or_default()
       )),
     }
@@ -749,10 +749,10 @@ impl Peers {
       .ok_or_else(|| Untranslated::Failed("agency's translation answered no text".into()))
   }
 
-  /// One text asked of the voice unit to speak in the settings' voice, else the first voice it serves now, as
+  /// One text asked to be spoken in the settings' voice, else the first voice it serves now, as
   /// a line of `language`: the synthesis's id, answered at once while it waits for its card, and the voice
-  /// spoken in where that is not the one the settings name. A named voice the voice unit has retired or does
-  /// not know is replaced by the first it serves, asked once more under the same `key`. `asked_by`, where a
+  /// spoken in where that is not the one the settings name. A named voice that is retired or not
+  /// known is replaced by the first it serves, asked once more under the same `key`. `asked_by`, where a
   /// supervisor's turn asked the run, is sent as `askedBy`.
   pub async fn ask_synthesis(
     &self,
@@ -761,7 +761,7 @@ impl Peers {
     key: &str,
     asked_by: Option<&str>,
   ) -> Result<(i64, Option<String>), String> {
-    let voice = self.voice()?;
+    let voice = self.filled(SPEECH).await?;
     let named = self.settings.voice.name.trim();
     let first = if named.is_empty() { self.served_voice(&voice).await? } else { named.to_owned() };
     let mut body = json!({ "voiceName": first, "text": text, "language": language, "key": key });
@@ -785,11 +785,11 @@ impl Peers {
     };
     let id = made["id"]
       .as_i64()
-      .ok_or_else(|| "the voice unit answered the synthesis with no id".to_string())?;
+      .ok_or_else(|| "the speaking service answered the synthesis with no id".to_string())?;
     Ok((id, instead))
   }
 
-  /// The first voice the voice unit lists that it serves now, its pages read through.
+  /// The first voice listed that it serves now, its pages read through.
   async fn served_voice(&self, voice: &Peer) -> Result<String, String> {
     let mut after: Option<String> = None;
     loop {
@@ -816,7 +816,7 @@ impl Peers {
       let last = items.last().and_then(|item| item["name"].as_str()).map(str::to_owned);
       match (listed["more"].as_bool() == Some(true), last) {
         (true, Some(last)) => after = Some(last),
-        _ => return Err("the voice unit lists no voice it serves".to_string()),
+        _ => return Err("the speaking service lists no voice it serves".to_string()),
       }
     }
   }
@@ -847,10 +847,12 @@ impl Peers {
       .map_err(|e| format!("{} POST /syntheses: the answer did not read: {e}", voice.name))
   }
 
-  /// One reading of a synthesis: how it stands, or the failure, lost where the voice unit was not reached or
-  /// answered 5xx.
+  /// One reading of a synthesis: how it stands, or the failure, lost where the speaking service was not reached
+  /// or answered 5xx.
   pub async fn read_synthesis(&self, id: i64) -> Result<Synthesis, Fault> {
-    let voice = self.voice().map_err(Fault::kept)?;
+    let Some(voice) = self.filler(SPEECH).await.map_err(Fault::lost)? else {
+      return Ok(Synthesis::Absent);
+    };
     let path = format!("/syntheses/{id}");
     let lost = Fault::lost;
     let answer = self
@@ -882,7 +884,7 @@ impl Peers {
 
   /// A synthesis followed until it is spoken, has failed or is gone, however long that takes: read every
   /// second, a reading that did not come through read again a second later. `waiting` is handed what it waits
-  /// on each time the voice unit's sentence for it changes. Answers how it ended; a refusal other than a lost
+  /// on each time the speaking service's sentence for it changes. Answers how it ended; a refusal other than a lost
   /// one is the failure.
   pub async fn follow_synthesis(
     &self,
@@ -910,7 +912,7 @@ impl Peers {
 
   /// A spoken synthesis's sound and its media type.
   pub async fn synthesis_sound(&self, id: i64) -> Result<(Vec<u8>, String), String> {
-    let voice = self.voice()?;
+    let voice = self.filled(SPEECH).await?;
     let sound = format!("/syntheses/{id}/sound");
     self
       .bytes(&voice, self.request(&voice, reqwest::Method::GET, &sound), &format!("GET {sound}"))
@@ -960,30 +962,30 @@ impl Peers {
       body["role"] = json!(role);
     }
     self
-      .artifact_send(owner, reqwest::Method::POST, &format!("/documents/{document_id}/attachments"), &body)
+      .document_send(owner, reqwest::Method::POST, &format!("/documents/{document_id}/attachments"), &body)
       .await
       .map(|_| ())
   }
 
   /// A page document's HTML as the archive keeps it.
   pub async fn kept_page(&self, owner: Owner, document_id: i64) -> Result<String, String> {
-    let artifact = self.artifact()?;
+    let documents = self.filled(DOCUMENTS).await?;
     let path = format!("/documents/{document_id}/content");
     let request = self
-      .archive(&artifact, owner, reqwest::Method::GET, &path)
+      .archive(&documents, owner, reqwest::Method::GET, &path)
       .query(&[("download", "true")]);
-    let (bytes, _) = self.bytes(&artifact, request, &format!("GET {path}")).await?;
-    String::from_utf8(bytes).map_err(|e| format!("the artifact service's page did not read as text: {e}"))
+    let (bytes, _) = self.bytes(&documents, request, &format!("GET {path}")).await?;
+    String::from_utf8(bytes).map_err(|e| format!("the filed page did not read as text: {e}"))
   }
 
   /// A document's labels as the archive keeps them.
   pub async fn kept_labels(&self, owner: Owner, document_id: i64) -> Result<Value, String> {
-    let artifact = self.artifact()?;
+    let documents = self.filled(DOCUMENTS).await?;
     let path = format!("/documents/{document_id}");
     let answer = self
       .call(
-        &artifact,
-        self.archive(&artifact, owner, reqwest::Method::GET, &path),
+        &documents,
+        self.archive(&documents, owner, reqwest::Method::GET, &path),
         &format!("GET {path}"),
       )
       .await?;
@@ -993,18 +995,18 @@ impl Peers {
   /// Whether the archive no longer holds a document: true where `GET /documents/{id}` answers 404, false where
   /// it answers it; any other answer is the failure's sentence.
   pub async fn document_gone(&self, owner: Owner, document_id: i64) -> Result<bool, String> {
-    let artifact = self.artifact()?;
+    let documents = self.filled(DOCUMENTS).await?;
     let path = format!("/documents/{document_id}");
     let answer = self
-      .sent(&artifact, self.archive(&artifact, owner, reqwest::Method::GET, &path))
+      .sent(&documents, self.archive(&documents, owner, reqwest::Method::GET, &path))
       .await
-      .map_err(|e| format!("{} GET {path}: {e}", artifact.name))?;
+      .map_err(|e| format!("{} GET {path}: {e}", documents.name))?;
     match answer.status().as_u16() {
       404 => Ok(true),
       200..300 => Ok(false),
       status => Err(format!(
         "{} GET {path} answered {status}: {}",
-        artifact.name,
+        documents.name,
         answer.text().await.unwrap_or_default()
       )),
     }
@@ -1012,17 +1014,17 @@ impl Peers {
 
   /// A document's files, in the order the archive keeps them.
   pub async fn attachments(&self, owner: Owner, document_id: i64) -> Result<Vec<Attachment>, String> {
-    let artifact = self.artifact()?;
+    let documents = self.filled(DOCUMENTS).await?;
     let path = format!("/documents/{document_id}/attachments");
     let answer = self
       .call(
-        &artifact,
-        self.archive(&artifact, owner, reqwest::Method::GET, &path).query(&[("limit", "1000")]),
+        &documents,
+        self.archive(&documents, owner, reqwest::Method::GET, &path).query(&[("limit", "1000")]),
         &format!("GET {path}"),
       )
       .await?;
     let listed: Listed<Attachment> = serde_json::from_value(answer)
-      .map_err(|e| format!("the artifact service's attachments did not read: {e}"))?;
+      .map_err(|e| format!("the document's attachments did not read: {e}"))?;
     Ok(listed.items)
   }
 
@@ -1033,12 +1035,12 @@ impl Peers {
     document_id: i64,
     attachment: i64,
   ) -> Result<(Vec<u8>, String), String> {
-    let artifact = self.artifact()?;
+    let documents = self.filled(DOCUMENTS).await?;
     let path = format!("/documents/{document_id}/attachments/{attachment}");
     self
       .bytes(
-        &artifact,
-        self.archive(&artifact, owner, reqwest::Method::GET, &path),
+        &documents,
+        self.archive(&documents, owner, reqwest::Method::GET, &path),
         &format!("GET {path}"),
       )
       .await
@@ -1050,54 +1052,57 @@ impl Peers {
   }
 
   async fn documents(&self, owner: Owner, query: &[(&str, &str)]) -> Result<Vec<Document>, String> {
-    let artifact = self.artifact()?;
+    let documents = self.filled(DOCUMENTS).await?;
     let answer = self
       .call(
-        &artifact,
-        self.archive(&artifact, owner, reqwest::Method::GET, "/documents").query(query),
+        &documents,
+        self.archive(&documents, owner, reqwest::Method::GET, "/documents").query(query),
         "GET /documents",
       )
       .await?;
     let listed: Listed<Document> = serde_json::from_value(answer)
-      .map_err(|e| format!("the artifact service's documents did not read: {e}"))?;
+      .map_err(|e| format!("the filed documents did not read: {e}"))?;
     Ok(listed.items)
   }
 
   /// Whether the archive holds a document saying the name, among those `owner` reaches.
   pub async fn archive_holds(&self, owner: Owner, name: &str) -> Result<bool, String> {
+    if self.lacks(DOCUMENTS).await {
+      return Ok(false);
+    }
     let phrase: String = name.chars().take(200).collect();
     Ok(!self.documents(owner, &[("q", phrase.as_str()), ("limit", "1")]).await?.is_empty())
   }
 
   /// The document's live share link, made where none stands.
   pub async fn share(&self, owner: Owner, document_id: i64) -> Result<String, String> {
-    let artifact = self.artifact()?;
+    let documents = self.filled(DOCUMENTS).await?;
     let id = document_id.to_string();
     let standing = self
       .call(
-        &artifact,
+        &documents,
         self
-          .archive(&artifact, owner, reqwest::Method::GET, "/shares")
+          .archive(&documents, owner, reqwest::Method::GET, "/shares")
           .query(&[("documentId", id.as_str())]),
         "GET /shares",
       )
       .await?;
     let listed: Listed<Share> = serde_json::from_value(standing)
-      .map_err(|e| format!("the artifact service's shares did not read: {e}"))?;
+      .map_err(|e| format!("the document's shares did not read: {e}"))?;
     if let Some(share) = listed.items.into_iter().next() {
       return Ok(share.url);
     }
     let made = self
       .call(
-        &artifact,
+        &documents,
         self
-          .archive(&artifact, owner, reqwest::Method::POST, "/shares")
+          .archive(&documents, owner, reqwest::Method::POST, "/shares")
           .json(&json!({ "documentId": document_id })),
         "POST /shares",
       )
       .await?;
     let share: Share = serde_json::from_value(made)
-      .map_err(|e| format!("the artifact service's share did not read: {e}"))?;
+      .map_err(|e| format!("the document's share did not read: {e}"))?;
     Ok(share.url)
   }
 
@@ -1399,11 +1404,11 @@ impl Peers {
     self.call(&receiver, request, "POST /instructions").await.map(|_| ())
   }
 
-  /// One event written to a calendar of the calendar unit, in the realm named, acting for `owner`: an account
+  /// One event written to a calendar, in the realm named, acting for `owner`: an account
   /// by `account`, a unit by `company` in the organization realm, a unit having no `mine` realm of its own; the
   /// same `id` written again is answered as the event stands (`docs/api.md`, 「Calls this unit makes」).
   pub async fn write_event(&self, realm: &str, owner: Owner, event: &Value) -> Result<Value, String> {
-    let calendar = self.calendar()?;
+    let calendar = self.filled(AGENDA).await?;
     let acting = match (owner, realm) {
       (Owner::Account(account), _) => format!("account={account}"),
       (Owner::Unit(unit), "organization") => format!("company={unit}"),
@@ -1416,18 +1421,18 @@ impl Peers {
     self.call(&calendar, request, &format!("POST {path}")).await
   }
 
-  /// One call of the artifact service's routes with a JSON body, acting for `owner`: its answer.
-  pub async fn artifact_send(
+  /// One call of the document routes with a JSON body, acting for `owner`: its answer.
+  pub async fn document_send(
     &self,
     owner: Owner,
     method: reqwest::Method,
     path: &str,
     body: &Value,
   ) -> Result<Value, String> {
-    let artifact = self.artifact()?;
+    let documents = self.filled(DOCUMENTS).await?;
     let what = format!("{method} {path}");
     self
-      .call(&artifact, self.archive(&artifact, owner, method, path).json(body), &what)
+      .call(&documents, self.archive(&documents, owner, method, path).json(body), &what)
       .await
   }
 }

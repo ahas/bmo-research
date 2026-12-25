@@ -59,7 +59,7 @@ pub async fn run() -> Result<(), String> {
   }
   let given = crate::engine::give_back_all(&app).await;
   if given > 0 {
-    eprintln!("bmo-research: {given} arbiter demands left held were given back");
+    eprintln!("bmo-research: {given} card demands left held were given back");
   }
   let listener = tokio::net::TcpListener::bind(&listen).await.map_err(|e| format!("{listen}: {e}"))?;
   eprintln!("bmo-research: serving on http://{listen}");

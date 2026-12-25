@@ -102,7 +102,6 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
     ("strategy", json!("direct-then-browser")),
     ("provider", json!("registered")),
     ("model", json!("slot-model")),
-    ("branchesToken", json!("test-token")),
   ] {
     assert_eq!(record[key], value, "{key}");
   }
@@ -121,7 +120,6 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
   let rounds_session = &started[2];
   assert_eq!(rounds_session["labels"]["research"]["branches"], 0);
   assert!(rounds_session["labels"]["research"].get("branchesAt").is_none());
-  assert!(rounds_session["labels"]["research"].get("branchesToken").is_none());
   let allowed: Vec<&str> = rounds_session["toolsAllowed"]
     .as_array()
     .unwrap()
@@ -610,11 +608,7 @@ async fn a_branch_is_let_in_run_and_counted_against_its_run_s_allowance() {
     (record["branchOf"].as_i64(), record["pages"].as_i64(), record["branches"].as_i64()),
     (Some(1), Some(4), Some(0))
   );
-  assert!(
-    record.get("branchPages").is_none()
-      && record.get("branchesAt").is_none()
-      && record.get("branchesToken").is_none()
-  );
+  assert!(record.get("branchPages").is_none() && record.get("branchesAt").is_none());
   assert!(started["systemPrompt"].as_str().unwrap().contains("Research branch."));
   assert!(started.get("boundMs").is_none(), "no turn of a branch is cut");
   let turn = &ground.turns_named("research-1-branch-1")[0];

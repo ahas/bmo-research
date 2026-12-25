@@ -1,7 +1,6 @@
 # What this unit's own design allows, declared to the account service under the unit's key every time it starts
 # (docs/api.md, 「Who calls」). Each line's object stands in this unit's own namespace. The classes of route a key
-# is judged on are `research/screen:*` (every route made for an owner), `research/owned:*` (the presets kept for
-# an owner's label), `research/branch:*`, `research/health:root` and `research/console:root` (the screens'
+# is judged on are `research/screen:*` (every route made for an owner), `research/branch:*`, `research/health:root` and `research/console:root` (the screens'
 # bundle); what an owner reaches of one thing is judged by this unit on that thing.
 
 # The console acts for every signed-in person and for an organisation unit.
@@ -48,45 +47,6 @@ relation = "editor"
 object = "research/screen:*"
 why = "The research tool asks, reads and changes research for its owner."
 
-# Paint sends research runs out for its people.
-[[relation]]
-subject = "service:paint"
-relation = "act_for"
-object = "research/user:*"
-why = "Paint sends research runs out for the person drawing and reads them back."
-
-[[relation]]
-subject = "service:paint"
-relation = "editor"
-object = "research/screen:*"
-why = "Paint writes and reads research runs."
-
-# The project service keeps its projects' presets and asks researches with them for a member.
-[[relation]]
-subject = "service:project"
-relation = "editor"
-object = "research/owned:*"
-why = "The project service reads and writes the presets its projects own."
-
-[[relation]]
-subject = "service:project"
-relation = "act_for"
-object = "research/user:*"
-why = "The project service asks a research for the signed-in person."
-
-[[relation]]
-subject = "service:project"
-relation = "editor"
-object = "research/screen:*"
-why = "The project service asks a research with a project's presets."
-
-# A run's branches, opened by explorer's tool.
-[[relation]]
-subject = "service:explorer"
-relation = "editor"
-object = "research/branch:*"
-why = "Explorer's tool opens the branches of a research run."
-
 # Every signed-in person uses the screens.
 [[relation]]
 subject = "user:*"
@@ -105,11 +65,8 @@ why = "The testbed probes the unit's health."
 #   `health` use the daemon's own token.
 # no relation: a repair item's agent reads the queue item and the run's log with the daemon's own token
 #   (`env/research.token`, `prompts/repair.toml`), until the tokens are removed.
-# no relation: a run's record hands explorer's tool the daemon's own token for `POST /branches` (`branchesToken`),
-#   which explorer asks with only where its own key is refused, until the tokens are removed.
-# no relation: the calls of agency, the receiver, the artifact service, the voice unit, the gate, the arbiter, the
-#   job service, the calendar, the tool host and the account service are calls on those units' objects, which they
-#   declare and judge.
+# no relation: the calls of agency, the receiver, the gate, the job service, the tool host, the account service and
+#   the services filling slots are calls on those services' objects, which they declare and judge.
 
 # What the core gives this service today, asked for by itself (bmo-app-sdk's docs/attach.md).
 

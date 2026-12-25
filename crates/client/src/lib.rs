@@ -118,7 +118,7 @@ pub struct CategoryState {
   pub stuck_count: i64,
 }
 
-/// Why a place asked is not let in now: it waits for the arbiter to grant its engine's card.
+/// Why a place asked is not let in now: it waits for the card master to grant its engine's card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum HoldReason {
@@ -144,9 +144,9 @@ pub struct Hold {
   pub category_names: Vec<String>,
   /// the registration the place's road goes out on
   pub registration: String,
-  /// the arbiter service whose card it waits for
+  /// the card service whose card it waits for
   pub service_name: String,
-  /// the arbiter demand it waits on; null until the master has answered the ask
+  /// the card demand it waits on; null until the master has answered the ask
   pub demand_id: Option<i64>,
   /// the master's reason the card waits (`starting`, `in-use`, `held` or `start-failed`); null where it gave
   /// none

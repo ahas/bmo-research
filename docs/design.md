@@ -22,7 +22,7 @@ launch room, and the lock of a worker's checkout, and nothing more.
 - **Semi-automatic.** A deep dive that finds a thing the maker's own documents show usable in the lab is
   reported to the owner first, as a notice the chat agent delivers. On his word the chat agent raises the
   verification — the maker's figures re-measured on our cards under a bench lock, by a job that follows the
-  researching-and-benching skill — and what passes is registered with the arbiter as a service. The daemon
+  researching-and-benching skill — and what passes is registered with the card master as a service. The daemon
   is the researcher and the notifier in that exchange, never the one that files or launches.
 
 ## Principles
@@ -34,21 +34,21 @@ launch room, and the lock of a worker's checkout, and nothing more.
     (「Where the runner lives」, 「A node pulls」, 「The notifier」);
   - the tool host, for the web namespace's listing a search's instructions carry and for the web tools'
     search engines' state;
-  - explorer, for the web, through the tool host's `web` namespace in the runs it asks for; the daemon's
+  - the web, through the tool host's `web` namespace in the runs it asks for; the daemon's
     own scan reads a feed or an API with its own HTTP client, since a feed is not a page an agent reads, and
-    a `page` source's listing through the tool host's `web/web_fetch`, so explorer's pacing and Chrome
+    a `page` source's listing through the web read slot, so its filler's pacing and Chrome
     stand round it;
-  - artifact, to file a run's document, draw a deep dive's page again and keep a document's narration beside it
+  - the documents (`common/documents`), to file a run's document, draw a deep dive's page again and keep a document's narration beside it
     (`POST /documents`, `PATCH /documents/{id}`, `POST /documents/{id}/attachments`, `POST /shares`), and to
     read a filed page as it keeps it, so a page drawn otherwise now is set again
     (`GET /documents/{id}/content`), each call naming the account or the organisation unit the work was asked
     for (`docs/api.md`, 「Calls this unit makes」);
   - the account service, whose relation store decides who reaches what (「Who reaches what」);
-  - the voice unit, to speak a document's narration, a deep dive's page's and a room's research's alike
+  - the speaking service, to speak a document's narration, a deep dive's page's and a room's research's alike
     (`POST /syntheses`);
   - the receiver, to tell a room (`POST /instructions`) and to learn an account's private room
     (`GET /accounts/{id}/private-room`);
-  - the arbiter's master, to ask for the engine each run needs and to read why it waits (「The engine a run
+  - the card master, to ask for the engine each run needs and to read why it waits (「The engine a run
     needs」).
   - the job service, for one item alone: the repair of an item stuck past its retries, filed for the repair worker
     (「Nothing is given up」).
@@ -56,12 +56,12 @@ launch room, and the lock of a worker's checkout, and nothing more.
 - **Every per-deployment choice is a setting or a registration,** never code: the sources, the cadence,
   the model's road, the report rooms, the token files (`docs/settings.md`).
 - **The daemon decides nothing a person should and files nothing an agent should.** It never approves a
-  verification, never raises a queue item for what a report calls for, never registers a service with the arbiter, and never spends a
+  verification, never raises a queue item for what a report calls for, never registers a service with the card master, and never spends a
   paid road unless a setting names one. It notifies: every report, every `fit` item and every item stuck is
   an instruction the receiver hands to the room's agent, which says it in its own voice and acts on the
   owner's word.
 - **A base never knows its consumers** and this unit is a consumer of every unit it calls; nothing here is
-  branched on by agency, explorer or the arbiter.
+  branched on by agency or by any service filling a slot.
 
 ## The loop
 
@@ -88,7 +88,7 @@ sources ──scan──▶ candidates ──new?──▶ queue ──room to l
 4. **The deep dive.** A node pulls (「A node pulls」): the daemon reads the machine's launch room from agency
    and, while launches are not held, takes the next item of each road that has a try due and starts its run,
    which settles its own seat and asks its own card, so as many deep dives run as the machine carries and the
-   arbiter grants cards for. The item
+   card master grants cards for. The item
    becomes a research run on Kakia's road, asked as a manual where the thing is a model, an engine, a
    dataset or a tool, and as an investigation where it is a claim or an event. The run's question is the
    item's name, its maker's address and where it came from — the source that found it, the owner's ask, or
@@ -114,7 +114,7 @@ sources ──scan──▶ candidates ──new?──▶ queue ──room to l
    answers stays `fit` and is listed, never nagged about.
 7. **The verification** is a job of the worker's, under the researching-and-benching skill and the bench
    lock (「The bench lock」), reported by the job itself as every job reports. Registering a service with
-   the arbiter is the job's last step, on the owner's word in the item. The daemon takes no part in it
+   the card master is the job's last step, on the owner's word in the item. The daemon takes no part in it
    beyond its own runs waiting while the bench holds the engine they need (「The engine a run needs」).
 
 ## A node pulls
@@ -165,7 +165,7 @@ adds, changes and takes away categories freely; three stand at the start:
 
 | Category | Purpose | What a deep dive produces | What follows |
 |---|---|---|---|
-| `it` | new AI technology, as Bongbos's lab researches it | the manual or the investigation (the rulebook `bmo-research-routine`): the maker's own material, the lab's fit, the reproduction plan | a `fit` item is reported for the owner's word; approved, a verification job under the bench lock, and a service registered with the arbiter |
+| `it` | new AI technology, as Bongbos's lab researches it | the manual or the investigation (the rulebook `bmo-research-routine`): the maker's own material, the lab's fit, the reproduction plan | a `fit` item is reported for the owner's word; approved, a verification job under the bench lock, and a service registered with the card master |
 | `security` | vulnerability news that bears on the platform's own stack | an advisory investigation: what the flaw is, the affected versions, whether and where the platform runs them (the stack inventory below), the vendor's fix and the patch steps | each repository's worker is notified of its own part; the patch is the worker's work |
 | `economy` | the economic news and indicators the owner's later portfolio and trading system will read | a brief, not a deep dive: the items of the day in one document with the figures they carry, the sources, and the facts kept for the economy store | the brief is notified to the owner's room now and to the trading agent later; the facts stand in the store for it to read |
 
@@ -181,7 +181,7 @@ adds, changes and takes away categories freely; three stand at the start:
   and told to its recipients like any other.
 - **A topic may write what it finds to the calendar.** A topic that names a calendar asks its run to close
   its result with a table of the dated things it found — an event's title, its start and end, its place and
-  the page it was read on — and each row is written to that calendar as an event (the calendar unit's
+  the page it was read on — and each row is written to that calendar as an event (the calendar's
   events route), the same row never twice: an event is keyed by its topic, its title and its start, so a
   later run that finds it again changes nothing. A row whose dates do not read is left out and said in the
   log.
@@ -225,7 +225,7 @@ A source is a registration: a category, a kind, an address and, where the kind t
 | `arxiv` | the arXiv API with a query, newest first | papers: id, title, authors, submitted, abstract |
 | `github-releases` | a repository's releases API | releases: tag, name, published |
 | `rss` | a feed | entries: title, link, published |
-| `page` | a listing page read through explorer's `web_fetch` where a maker's blog has no feed, directly or in Chrome | the links the page lists that match the source's pattern: text, address |
+| `page` | a listing page read through the web read where a maker's blog has no feed, directly or in Chrome | the links the page lists that match the source's pattern: text, address |
 
 - A source carries `every_minutes` where it is read more or less often than the daemon's cadence, and a
   `filter`: words an item must carry and words that rule it out, so a trending page's chat fine-tunes do
@@ -253,10 +253,10 @@ A source is a registration: a category, a kind, an address and, where the kind t
 ## The bench lock
 
 - **A bench owns the lab while it measures.** The verification job takes the card it measures on through
-  the arbiter, as the occupant `bench`, at tier 1: trainer stands at 0 and takes the card outright, every
+  the card master, as the occupant `bench`, at tier 1: trainer stands at 0 and takes the card outright, every
   service stands at 2 and gives way to the bench, and the bench gives way to trainer. The tiers are the
   owner's rules on each node (`occupants`), which stand over a service's own declaration.
-- **A bench runs on as many cards as the arbiter grants, at most four.** The job asks the arbiter's master
+- **A bench runs on as many cards as the card master grants, at most four.** The job asks the card master
   for the cards its measurement can use as `bench`, never naming a machine, and measures once on each card
   it is granted, one measurement per card.
 - **The lock is a ticket under `bench`** on each granted card, asked with `POST /tickets` naming the card
@@ -264,24 +264,24 @@ A source is a registration: a category, a kind, an address and, where the kind t
   `BMO_CARD_SERVICE=bench` so every process it starts on the node is the bench's. A ticket told to give
   way — trainer claimed the card — ends the measurement at its next boundary and the job waits for its turn
   again; a measurement cut in the middle is thrown away and run again whole.
-- **What the bench stops comes back by the arbiter's own road:** an occupant that yielded is restored when
-  the ticket is given back, its units loaded back or its process started again, as the arbiter's placement
+- **What the bench stops comes back by the card master's own road:** an occupant that yielded is restored when
+  the ticket is given back, its units loaded back or its process started again, as the card master's placement
   rules say. The job never stops a service by hand and never starts one by hand.
 - **The release is proved before the report,** as the researching-and-benching skill says: the ticket
-  given back, each yielded service answering its own health, and the arbiter's card showing no bench.
+  given back, each yielded service answering its own health, and the card master's card showing no bench.
 
 ## The engine a run needs
 
 - **Routing is automatic.** A run goes out on a model, a registration of agency's — the one its ask named,
-  else the one its seat stands on; where that model runs and on which card is decided by the arbiter's master
+  else the one its seat stands on; where that model runs and on which card is decided by the card master
   and agency's registry at that moment. No setting of this unit names a node, lists the nodes of a model or
   pins a model to one.
 - **Two registered models may be two engines sharing the same language-model cards,** as the settings'
-  example has it: `flash-next` on the arbiter service `local-llm`, `flash-next-coder` on `local-llm-coder`. Every such card can hold either, and
-  which one stands on it is the arbiter's grant. The daemon's runs go out
+  example has it: `flash-next` on the card service `local-llm`, `flash-next-coder` on `local-llm-coder`. Every such card can hold either, and
+  which one stands on it is the card master's grant. The daemon's runs go out
   on `flash-next`; their branches, and the verification job's co-workers, on `flash-next-coder`.
 - **A run asks for its engine before its first session.** On a road that is one of the engine watch's
-  registrations (`docs/settings.md`, `[engine]`), where the watch names a master, the run asks the arbiter's
+  registrations (`docs/settings.md`, `[engine]`), where the watch names a master, the run asks the card master's
   master for one card of that registration's service, under a demand standing in its own name, and starts no
   session until it is granted. The wait has no clock of this unit's, and neither has the seat it waits
   behind (`docs/runner.md`, 「Nothing of a run is clocked」). The card is the run's for its whole run: every
@@ -289,29 +289,29 @@ A source is a registration: a category, a kind, an address and, where the kind t
   granted card, and the run gives the demand back as it ends — or first, where the walk moves it to a seat of
   another road. The demand is read once more before it is given back, for the master is asked for it no
   more afterwards: where it no longer carried the run, that reason stands for the try's end, which decides
-  whether the try was the arbiter's and goes back uncounted (「The deep dive」). A pass of the loop gives
+  whether the try was the card master's and goes back uncounted (「The deep dive」). A pass of the loop gives
   back every demand whose run has closed, and the daemon gives back, at its start, every demand its store
   holds.
 - **This unit uses at most one card of each engine,** the engine watch's `cards` (`docs/settings.md`), whoever
   in it asks: a room's research, a deep dive's run, a page check, a branch. Every demand it asks stands in the
   watch's `pool` — the master is asked with the pool and the rank, and agency is handed both with a session's
-  start that names no demand of this unit's — and the arbiter's master holds that pool to its limit
-  (the arbiter's `docs/placement.md`, 「A pool」). A demand beyond it waits in the master's line with the limit as
+  start that names no demand of this unit's — and the card master holds that pool to its limit
+  (the card master's placement document, 「A pool」). A demand beyond it waits in the master's line with the limit as
   its reason, holding nothing.
 - **What the daemon starts at once on a watched road is the watch's `cards`,** and what runs from among them is
-  what the arbiter grants and what the machine has room to launch (「A node pulls」). A road the watch does not
+  what the card master grants and what the machine has room to launch (「A node pulls」). A road the watch does not
   name is bounded by that room alone: no count of this unit's caps how many of its runs go out.
-- **A run's engine can be taken from it.** A bench or a claim stops the engine as the arbiter's lower tiers do; the
+- **A run's engine can be taken from it.** A bench or a claim stops the engine as the card master's lower tiers do; the
   run's turn in hand is cut, and its next turn waits for its card to be granted again. A demand of a better rank
   takes the card, stopping the engine only where it wants the other one: agency stops the turn in hand, its round is
   asked again as soon as its card is granted again, and the run goes on with nothing else of it lost
   (`docs/runner.md`, 「A turn's send」).
-- **A run's branch is asked within the run's demand.** A branch goes to any other card the arbiter can
+- **A run's branch is asked within the run's demand.** A branch goes to any other card the card master can
   open for the Coder engine; only where every other card is in use is the run's own card lent to it, the
   run's engine standing down until the branch is finished, however long it takes, and coming back after
   two engine loads. The search task prompt states this
   as a rule (`prompts/search/task.md`).
-- **A try the arbiter cut is retried, not counted against its tries.** A try of a watched road that
+- **A try the card master cut is retried, not counted against its tries.** A try of a watched road that
   fails after its demand's card was taken, whether or not the demand has been granted again by the time the try
   ends, or after the master stopped holding it, is the eviction's: its item waits again at once with the try
   uncounted. The words of the refusal are not read; the evidence is the demand's answer and a turn that ended
@@ -324,15 +324,15 @@ A source is a registration: a category, a kind, an address and, where the kind t
   before any try is taken, is said in the log once while it stays the same.
 - **The verification is Kakia's worker with its co-workers.** The notice for a `fit` item names that
   worker, and the chat agent files the item for it; its co-workers run on `flash-next-coder`, and its
-  bench runs on the cards the arbiter grants it (「The bench lock」).
+  bench runs on the cards the card master grants it (「The bench lock」).
 - **Kakia's own turns (the chat companion and its worker) are agency's to hold** while their engine is
-  away, as agency's rules for an engine the arbiter stands say; the daemon adds nothing to that.
+  away, as agency's rules for an engine the card master stands say; the daemon adds nothing to that.
 
 ## Nothing is given up
 
 - **Nothing is parked on a clock while what it waits for is away.** A try that ends because something it
   needs could not be reached or was taken away — agency down or restarted under the run, the run's session no
-  longer held, the arbiter's card taken or the master restarted, this unit's own stop or restart — is
+  longer held, the card master's card taken or the master restarted, this unit's own stop or restart — is
   interrupted: uncounted, its items back in the queue `waiting` as they stood, where the next pull takes them
   up, however long that takes. The evidence is the source of the failure — a call that did not reach its unit,
   a status a unit answered, a demand's answer — never the words of an error (`docs/api.md`, 「The
@@ -405,7 +405,7 @@ take; so its own area stays the research and the measurement, however many categ
   instruction. A switch at the page's top shows Korean first and English beside it, each named in its own
   words; the page opens on the reader's language side, Korean where that language is not held. A notice's
   own line is Korean from the start (`prompts/report.toml`).
-- **The page is heard as well as read.** The run's narration script is spoken by the platform's voice unit:
+- **The page is heard as well as read.** The run's narration script is spoken through the speech slot:
   in Korean, translated through the same route with a note that it is a spoken narration, as the sound the
   archive plays at the document's head, and in English as it was written, kept beside it; the page's listen
   band plays the sound of the language shown, which is the language the page opened on until the reader
@@ -415,8 +415,8 @@ take; so its own area stays the research and the measurement, however many categ
   Korean; its narration script is spoken as written in that language, as the sound the archive plays at the
   document's head, and the room is told of the document only once that sound is attached (`docs/runner.md`,
   「The narration's sound」).
-- **A narration handed to the voice is its written words.** Each is the transcript the voice unit keeps, with
-  names, acronyms and figures as written; the voice unit derives the spoken words from it, the same words as a
+- **A narration handed to the voice is its written words.** Each is the transcript the speaking service keeps, with
+  names, acronyms and figures as written; the speaking service derives the spoken words from it, the same words as a
   Korean reader says them aloud, and checks them before it speaks. Spoken words it refuses, or a synthesis that
   fails, leave that narration pending like any other part the page lacks.
 - **A research always goes through the runner, and the runner always reviews.** A research is one tool, not a
@@ -433,9 +433,9 @@ take; so its own area stays the research and the measurement, however many categ
   the daemon asks it again on every retry wait until it has it; no count of tries gives it up. Until then
   the recipients hear nothing of the item, and its state in the queue says what it waits on.
 - **A narration has one synthesis living at a time.** The synthesis asked for it is kept in the store until
-  its sound is attached, through a restart of the daemon or of the voice unit; while it stands waiting or
+  its sound is attached, through a restart of the daemon or of the speaking service; while it stands waiting or
   speaking it is followed, however long its card takes, and nothing is asked beside it. Only a synthesis
-  that failed, or one the voice unit no longer holds, is asked again: a narration is made anew after its
+  that failed, or one the speaking service no longer holds, is asked again: a narration is made anew after its
   synthesis ended without a sound, never while one is still on its way.
 
 ## Reports and rooms
@@ -453,7 +453,7 @@ take; so its own area stays the research and the measurement, however many categ
   archive shows it whole on a 360-pixel phone: the title row over a page is one line of 20-pixel type across
   328 pixels, cut where it runs over, which holds about 15 Hangul syllables with the spaces between them or
   30 Latin characters; the list row's two lines of 14-pixel type beside a cover picture hold more
-  (bmo-artifact's `docs/artifact.md`, 「Where a person reads it」). The search task sets it on the `TITLE:`
+  (the documents' reader). The search task sets it on the `TITLE:`
   line (`prompts/search/task.md`).
 - **A research asked for a room is told to it once its document carries its narration:** the answer in a
   line or two and the document's one share link, as ever, and nothing about the sound, which the archive
@@ -471,13 +471,13 @@ take; so its own area stays the research and the measurement, however many categ
 
 - **Settings** (`docs/settings.md`): the listen address, the data folder, the cadence, the model road, the retry and restore waits, the engine watch, the role the runner's runs
   go out as and a run's capabilities, the research settings' defaults, and the addresses and token files of agency,
-  the tool host's control socket, the artifact service, the receiver and the arbiter's master, whose picture shows
+  the tool host's control socket, the documents service, the receiver and the card master, whose picture shows
   every node's card. Every address and token file is read from the files the other units already keep,
   named in the settings, never copied.
 - **The store** (`docs/store.md`): SQLite under the data root's `research/` folder: `categories`,
   `sources`, `seen`, `queue`, `runs`, `reports`, `rooms`, `pages` (what each filed page and room's document
   holds and still lacks), `facts` (the economy category's figures),
-  `stack` (the security category's inventory), `presets` (the node sets a mind map starts from), `demands` (the arbiter demands held), and the runner's `research_runs`, `research_log`,
+  `stack` (the security category's inventory), `presets` (the node sets a mind map starts from), `demands` (the card demands held), and the runner's `research_runs`, `research_log`,
   `research_holds` and `research_settings`. The schema starts at the 1.0.0 baseline, laid at start where none is.
 
 ## Who reaches what
@@ -516,10 +516,10 @@ they keep one (`docs/api.md`, 「The tools」).
 1. **The daemon with the loop:** sources, scan, queue, the deep dive on Kakia's road, the notices to the
    owner's room, the tools, the deploy. The verification is the chat
    agent's to file on the owner's word; the bench lock is the worker skill's by hand, as today.
-2. **The bench lock and the tiers:** the `bench` occupant in the arbiter's rules at tier 1, every service
+2. **The bench lock and the tiers:** the `bench` occupant in the card master's rules at tier 1, every service
    at 2, the skill's bench steps on tickets, the n3–n6 rule in the daemon, the restore wait.
 3. **The runner is this unit's** (`docs/runner.md`): agency supplies the role's configuration and its sessions
    alone.
-4. **The engine a run needs:** each run asks the arbiter's master for its engine and holds it for the run,
-   the engine watch in place of the bench watch, as many runs as the arbiter grants and the machine carries,
+4. **The engine a run needs:** each run asks the card master for its engine and holds it for the run,
+   the engine watch in place of the bench watch, as many runs as the card master grants and the machine carries,
    and a bench on as many cards as it is granted.

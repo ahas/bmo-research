@@ -129,13 +129,13 @@ fn a_listing_with_no_link_the_pattern_matches_is_a_failure() {
 }
 
 #[test]
-fn a_pattern_is_a_prefix_or_an_expression_and_a_strategy_is_explorer_s() {
+fn a_pattern_is_a_prefix_or_an_expression_and_a_strategy_names_its_reading() {
   assert!(matches!(LinkPattern::parse(" /news/ ").unwrap(), LinkPattern::Prefix(p) if p == "/news/"));
   assert!(matches!(LinkPattern::parse("news/[0-9]+").unwrap(), LinkPattern::Expression(_)));
   assert!(LinkPattern::parse("").is_err());
   assert!(LinkPattern::parse("news/(").is_err());
-  assert_eq!(Strategy::parse("direct").map(Strategy::explorer), Some("direct-then-browser"));
-  assert_eq!(Strategy::parse("browser").map(Strategy::explorer), Some("browser-first"));
+  assert_eq!(Strategy::parse("direct").map(Strategy::label), Some("direct-then-browser"));
+  assert_eq!(Strategy::parse("browser").map(Strategy::label), Some("browser-first"));
   assert_eq!(Strategy::parse("direct-only"), None);
 }
 

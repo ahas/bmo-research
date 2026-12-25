@@ -2,7 +2,7 @@
 //! structure lines made into a document written for its reader — its title, description, kind and labels from
 //! the head, its body as headed sections in the question's language with the sources as links last, its
 //! pictures kept beside it — and nothing of the structure lines themselves; a deep dive's held to its shape
-//! and filed as a page; and the filing of it in the artifact service.
+//! and filed as a page; and the filing of it as a document.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -76,7 +76,7 @@ pub struct Picture {
   pub source: Option<PictureSource>,
 }
 
-/// A picture fetched and kept beside a document: the name it is kept under, the type explorer answered and
+/// A picture fetched and kept beside a document: the name it is kept under, the type the reading answered and
 /// its bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeptPicture {
@@ -331,7 +331,7 @@ fn base_name(name: &str) -> &str {
   name.rsplit_once('.').map_or(name, |(base, _)| base)
 }
 
-// The extension a kept picture's name carries, by the type explorer answered.
+// The extension a kept picture's name carries, by the type the reading answered.
 fn extension(media_type: &str) -> &'static str {
   match media_type.split(';').next().unwrap_or_default().trim().to_ascii_lowercase().as_str() {
     "image/jpeg" | "image/jpg" => "jpg",
@@ -658,9 +658,9 @@ pub fn room_labels(
   labels
 }
 
-/// The document as the artifact service files it: its kind — `search`, or `learning` for study material —
-/// title, description (the topic), body, scope and labels, its narration's sound pending; refused where the
-/// result has no `TITLE:` line.
+/// The document as it is filed: its kind — `search`, or `learning` for study material —
+/// title, description (the topic), body, scope and labels, with what it still lacks as `pending`; refused where
+/// the result has no `TITLE:` line.
 pub fn filing(
   drawn: &Drawn,
   run: i64,
@@ -668,13 +668,14 @@ pub fn filing(
   query: &str,
   language: &str,
   room: Option<i64>,
+  pending: &[String],
 ) -> Result<Value, String> {
   let title = drawn
     .title
     .clone()
     .filter(|title| !title.trim().is_empty())
     .ok_or("it has no TITLE: line")?;
-  let labels = room_labels(drawn, run, key, query, language, &room_pending(language));
+  let labels = room_labels(drawn, run, key, query, language, pending);
   Ok(json!({
     "kind": if drawn.learning { "learning" } else { "search" },
     "title": title,
@@ -689,9 +690,9 @@ pub fn filing(
 // How many pictures one document keeps.
 const MOST_PICTURES: usize = 32;
 
-/// The pictures a result names, fetched through the tool host's `explorer/fetch_raster` under the run's
-/// pacing name, at most the bound: the name each is kept under beside its document, the type explorer
-/// answered and its bytes. A picture explorer answers none for is not kept.
+/// The pictures a result names, fetched through the tool host's raster slot under the run's pacing name, at
+/// most the bound: the name each is kept under beside its document, the type the reading answered and its
+/// bytes. A picture it answers none for is not kept.
 pub async fn fetch_pictures(app: &App, drawn: &Drawn, run: i64) -> Vec<KeptPicture> {
   let pacing = format!("research:{run}");
   let mut kept = Vec::new();
@@ -787,7 +788,7 @@ fn pictured_body(drawn: &Drawn, kept: &[KeptPicture]) -> String {
   body
 }
 
-/// A result's document filed in the artifact service and given its share link, which ends a day after it is
+/// A result's document filed and given its share link, which ends a day after it is
 /// made; the document stays in the archive. Its pictures are fetched and kept beside it before it is filed,
 /// and one the archive refuses is drawn from its address instead. Every call acts for `owner`, the run's.
 pub async fn file(
@@ -801,8 +802,8 @@ pub async fn file(
   let mut filing = filing.clone();
   let mut body = pictured_body(drawn, &kept);
   filing["body"] = body.clone().into();
-  let filed = app.peers.artifact_send(owner, reqwest::Method::POST, "/documents", &filing).await?;
-  let id = filed["id"].as_i64().ok_or("the artifact service named no document for the result")?;
+  let filed = app.peers.document_send(owner, reqwest::Method::POST, "/documents", &filing).await?;
+  let id = filed["id"].as_i64().ok_or("no document was named for the result")?;
   let mut patched = false;
   for picture in &drawn.pictures {
     let Some(one) = kept.iter().find(|one| base_name(&one.name) == picture.name) else {
@@ -816,7 +817,7 @@ pub async fn file(
   if patched {
     app
       .peers
-      .artifact_send(
+      .document_send(
         owner,
         reqwest::Method::PATCH,
         &format!("/documents/{id}"),
@@ -883,7 +884,7 @@ pub fn page_body(drawn: &Drawn, title: &str, opening: &[String]) -> String {
   reading::lifted(rest, opening)
 }
 
-/// A deep dive's page as the artifact service files it: kind `page`, the page drawn in English alone with the
+/// A deep dive's page as it is filed: kind `page`, the page drawn in English alone with the
 /// line saying where the research came from and its opening first, the pictures `figures` names drawn where
 /// the text names them, its head and its labels as a room's document's, with the languages it holds, its
 /// item's shape as its category, and its Korean side pending.
@@ -927,12 +928,12 @@ async fn share_for_a_day(app: &App, owner: Owner, id: i64) -> Result<String, Str
   let ends = now_ms() + SHARE_LIFE.as_millis() as i64;
   let shared = app
     .peers
-    .artifact_send(owner, reqwest::Method::POST, "/shares", &json!({ "documentId": id, "expiresAt": ends }))
+    .document_send(owner, reqwest::Method::POST, "/shares", &json!({ "documentId": id, "expiresAt": ends }))
     .await?;
-  Ok(shared["url"].as_str().ok_or("the artifact service named no link")?.to_owned())
+  Ok(shared["url"].as_str().ok_or("no link was named")?.to_owned())
 }
 
-/// A deep dive's page filed in the artifact service, its pictures kept beside it, and given its share link,
+/// A deep dive's page filed, its pictures kept beside it, and given its share link,
 /// which ends a day after it is made. Every call acts for `owner`, the run's.
 pub async fn file_page(
   app: &App,
@@ -940,8 +941,8 @@ pub async fn file_page(
   filing: &Value,
   kept: &[KeptPicture],
 ) -> Result<RunDocument, String> {
-  let filed = app.peers.artifact_send(owner, reqwest::Method::POST, "/documents", filing).await?;
-  let id = filed["id"].as_i64().ok_or("the artifact service named no document for the result")?;
+  let filed = app.peers.document_send(owner, reqwest::Method::POST, "/documents", filing).await?;
+  let id = filed["id"].as_i64().ok_or("no document was named for the result")?;
   for picture in kept {
     let _ = app
       .peers

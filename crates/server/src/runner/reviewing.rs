@@ -22,7 +22,7 @@ pub(super) async fn narrated(
   let run = going.run;
   let language = document::run_language(going.ask.language.as_deref(), &going.ask.query);
   let drawn = document::draw(&result, words::search_document(language));
-  if drawn.narration.is_some() {
+  if drawn.narration.is_some() || app.peers.lacks(SPEECH).await {
     return result;
   }
   // The narration is the document writer's own work, and the review's session stood on the seat before it.

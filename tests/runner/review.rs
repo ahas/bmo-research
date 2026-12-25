@@ -369,7 +369,7 @@ async fn the_review_goes_out_on_the_checking_road_reads_alone_and_is_told_no_web
     json!(words::runner().review.pages),
     "it reads the pages a document cites, on a ceiling of its own"
   );
-  assert!(record.get("branchesAt").is_none() && record.get("branchesToken").is_none(), "{record}");
+  assert!(record.get("branchesAt").is_none(), "{record}");
   assert_eq!(record["run"], 1, "it is the run's own record");
   let system = review["systemPrompt"].as_str().unwrap();
   assert!(system.contains("## The shape of the body"), "{system}");

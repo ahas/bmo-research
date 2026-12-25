@@ -28,6 +28,7 @@ pub mod pull;
 pub mod reading;
 pub mod references;
 pub mod relations;
+pub mod retired;
 pub mod review;
 pub mod routes;
 pub mod runner;

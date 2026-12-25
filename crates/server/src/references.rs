@@ -491,7 +491,7 @@ fn cell(text: &str) -> String {
   text.replace('|', "\\|").replace('\n', " ")
 }
 
-/// A dossier filed in the artifact service for the drawing service: kind `search`, the labels the design
+/// A dossier filed as a document for whoever asked for it: kind `search`, the labels the design
 /// names and the research labels, the body the design's sections, and its last fenced block the candidate
 /// JSON, filed for `owner`, the run's. No room is told, no picture is attached, and the share link is opened
 /// but not required.
@@ -524,8 +524,8 @@ pub async fn file(
       "paint.schema": SCHEMA,
     },
   });
-  let filed = app.peers.artifact_send(owner, reqwest::Method::POST, "/documents", &filing).await?;
-  let id = filed["id"].as_i64().ok_or("the artifact service named no document for the dossier")?;
+  let filed = app.peers.document_send(owner, reqwest::Method::POST, "/documents", &filing).await?;
+  let id = filed["id"].as_i64().ok_or("no document was named for the dossier")?;
   let link = app.peers.share(owner, id).await.unwrap_or_default();
   Ok(RunDocument {
     id,

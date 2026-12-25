@@ -56,7 +56,7 @@ the one to read.
   `POST /research-runs` write the caller's `owner` relation on what they make, and a call naming no owner is
   403 `forbidden`, since it owns nothing. A call naming no owner reads nothing either: every list answers
   empty and every member 404. The item or the run keeps its owner, and every call the work makes into the
-  artifact service names it (「Calls this unit makes」).
+  documents names it (「Calls this unit makes」).
 - A failure is a non-2xx status with `code` and `error`:
 
 | Status | `code` | When |
@@ -81,9 +81,8 @@ the one to read.
 - **Any other bearer is a unit's key,** judged by the account service's `POST /callers/check` before the route:
   `viewer` to read and `editor` otherwise, on `research/screen:*` for every route made for an owner, and on
   `research/branch:*` for `POST /branches`; `GET /health` asks `viewer` on `research/health:root`.
-- **A unit's own call on an owner's presets** (`/owned-presets/{owner}`, naming no person and no role) is asked
-  of the unit's line on `research/owned:*` alone; `POST /owned-presets/{owner}/research-runs` that names a
-  person, from a unit holding that line, asks it and, as any call made for an owner, `research/screen:*`.
+- **A unit's key makes no call of its own on an owner's presets** (`/owned-presets/{owner}`): one naming no
+  person is 403. The daemon's own token naming no person and no role passes, for the operator's commands.
 - **Every other call on an owner's presets that names a person (`Owner-Key`) or a role (`Owner-Role`) is a
   person's,** under a key or under the daemon's own token alike. A key is asked `research/screen:*` for the
   person, and the owner's record says what the person may do (「Owner records」): reading takes `read`, any
@@ -129,7 +128,7 @@ the one to read.
   items whose page is finished before they are told) and `stuckCount` (its items stuck, 「The repair」), and
   `holds`, the runs that wait for their engine's card now (「The engine」), each `reason`
   (`waiting-card`), `place` (the waiting run, `run:<runId>`), `categoryNames` (the running categories on the
-  run's road), `registration`, `serviceName` (the arbiter service whose card it waits for), `demandId`
+  run's road), `registration`, `serviceName` (the card service whose card it waits for), `demandId`
   (null until the master has answered the ask), `cause` and `causeText` (the master's reason the card
   waits — `starting`, `in-use`, `held` or `start-failed` — and its sentence, null where it gave none),
   `since` (when the demand was asked) and `reported` (whether the owner's room was told the engine has not
@@ -323,7 +322,7 @@ the one to read.
   (`running`, `closed`, `refused`, `cut` or `failed`), `outcome` (the research run's, as it closed),
   `error`, `startedAt` and `endedAt`. A try is opened as the pull takes its item (「The deep
   dive」), so a `running` try is one whose item is taken: its run may still be waiting for a road of its role
-  to carry it or for the arbiter's card.
+  to carry it or for the card master's card.
 
 ### recipients
 
@@ -662,8 +661,8 @@ section's write grant, and `/owned-presets` is open to every reader. A bundle fo
 
 ### The engine
 
-- **What is watched** is the settings' `[engine]` (`docs/settings.md`): the arbiter master's address, the
-  provider, and each registration on it with the arbiter service its engine is. A master address left
+- **What is watched** is the settings' `[engine]` (`docs/settings.md`): the card master's address, the
+  provider, and each registration on it with the card service its engine is. A master address left
   empty watches nothing: no demand is asked, and every run starts its first session as its seats answer.
 - **Every demand this unit's work asks stands in the engine watch's pool, at its rank:** `pool` and `rank` on the
   master's `POST /demands`, and `cardPool` and `cardRank` on a session's start that names no demand of this
@@ -756,13 +755,13 @@ search runner applies it, and the run writes its document in English, the questi
 ### The page
 
 - **One document holds both languages:** the page the runner filed in English (`docs/runner.md`, 「The page」)
-  is drawn again with the Korean side first once that side is had, and set with the artifact service's
+  is drawn again with the Korean side first once that side is had, and set with the documents service's
   `PATCH /documents/{id}`: `title` the Korean title where the Korean side is had, `html` the page opening on
   the reader's language side, Korean where that language is not held, and
   `labels` the run's document's labels with `languages` naming the languages the page holds, comma-separated,
   `category` the lead item's shape (`manual`, `investigation`, `advisory` or `brief`), and `pending` what the
   page still lacks, the item's `pending` comma-separated, left out once it lacks nothing — the archive's
-  category and in-progress marks (bmo-artifact's `docs/artifact.md`, 「Where a person reads it」).
+  category and in-progress marks (the documents' reader).
 - **What a page holds and lacks is kept by its document** (`docs/store.md`, `pages`): the languages it holds,
   the narrations it plays, what it still lacks and when that is asked again, and how many Korean sides and
   narrations were asked for it. Every item the document was filed for answers them as its `languages`,
@@ -854,24 +853,24 @@ search runner applies it, and the run writes its document in English, the questi
   speaks it translated as one text with the `narration_note`, the item's name set in: that it is a spoken
   narration kept as its transcript, to be translated in short sentences, its names, acronyms, figures and
   units kept as written. Each text handed to the voice is the narration's written words, and only those: the
-  voice unit says it as its mechanical conversion reads it. Each is spoken by the voice
-  unit (「Calls this unit makes」) in the settings' voice, a
-  text of at most the 4,000 characters the voice unit speaks: a longer one is spoken up to the last sentence
+  speaking service says it as its mechanical conversion reads it. Each is spoken by that
+  service (「Calls this unit makes」) in the settings' voice, a
+  text of at most the 4,000 characters the speaking service speaks: a longer one is spoken up to the last sentence
   that ends within them, and the run's log says so. Each synthesis is followed until it is spoken or has
-  failed, however long its card takes to be granted: nothing ends that wait, a read the voice unit does not
-  answer, or answers with a 5xx, is read again a second later, and while it waits, each time the voice
-  unit's `waitingOn` sentence for it changes, the run's log says so once under `narration`, naming the
+  failed, however long its card takes to be granted: nothing ends that wait, a read the speaking service does not
+  answer, or answers with a 5xx, is read again a second later, and while it waits, each time the speaking
+  service's `waitingOn` sentence for it changes, the run's log says so once under `narration`, naming the
   language and that sentence.
 - **A narration's synthesis is kept until its sound is attached** (`docs/store.md`, `syntheses`), so a
   narration has one synthesis living at a time, through a restart of either unit. A try that finds one kept
   follows it and asks none, its text neither translated nor handed to the voice again; one kept that has
-  failed, or that the voice unit answers 404 for, is set aside as the try reads it first, and a new one is
+  failed, or that the speaking service answers 404 for, is set aside as the try reads it first, and a new one is
   asked in its place. A synthesis the try itself followed to its failure is set aside too, and the narration
   stays pending until the next retry wait. A read refused otherwise leaves the narration pending with its
   synthesis kept, to be read again on the next try.
 - **Each synthesis is asked under a key,** `research:<documentId>:<language>`, and `:<n>` after it once the
   narration was asked anew `n` times (`docs/store.md`, `narration_asks`): the count goes up when a synthesis
-  ends without its sound, failed or gone, and when the page check rewrites the narration, so the voice unit
+  ends without its sound, failed or gone, and when the page check rewrites the narration, so the speaking service
   answers a repeat of the same ask with the synthesis it holds for it, and a narration asked anew on purpose
   is never answered with the sound made before.
 - **Each sound is attached** to the document with `POST /documents/{id}/attachments`: the Korean sound as `narration-ko.ogg`
@@ -986,7 +985,7 @@ search runner applies it, and the run writes its document in English, the questi
   (`name`), and the plan's place (`plan`, the heading set in). The notice asks nothing of its reader: the
   chat agent's own rules have it put the question to the owner, file what his word calls for, and mark
   the item `taken` or `dismissed`.
-- **The share link** is the document's live link from the artifact service's `GET /shares`, or one made
+- **The share link** is the document's live link from the documents service's `GET /shares`, or one made
   with `POST /shares` where none stands.
 - **An advisory's touched repositories are told their own part.** For each repository the exposure table
   touches, every worker the stack names for that repository is told, by a turn as an agent recipient is,
@@ -1159,25 +1158,25 @@ token stands below: a record is issued, read and taken back under the key, else 
   the store holds under it, never by an owner's release. No call into agency carries a clock of this
   unit's, a turn's send among them: each is waited on until agency answers, however long a card it waits on
   takes and however long the turn writes, and each is asked again, unchanged, while agency does not answer or
-  answers 503 `stopping` (`docs/runner.md`, 「Agency away」). The calendar unit, for a topic that names a calendar
-  (`docs/design.md`, 「Categories」): `POST /{realm}/events?account=<accountId>` for the account owning the
+  answers 503 `stopping` (`docs/runner.md`, 「Agency away」). `POST /translation-runs` with `purpose`,
+  `language`, `text`, `note` and `terms` (each a `source` alone, kept as written), one part of a page's Korean
+  side or its narration; answered 200 with `text`, 413 `too-large` or 503 `no-login-open`. A translation's call
+  carries no clock of this unit's either: it is waited on until agency answers, however long the card the
+  translations share takes to be granted and the part to be translated.
+- **the calendar** (`common/agenda`), for a topic that names a calendar (`docs/design.md`, 「Categories」), and
+  not called where nothing fills the slot: `POST /{realm}/events?account=<accountId>` for the account owning the
   topic, or `?company=<unitId>` for a unit owning it in the `organization` realm alone, with `id`, `calendarId`,
   `title`, `description`, `start`, `end` and `allDay`, one call an event, the `id` a digest of the topic, the
-  title and the start, so the same event written again is answered as it stands. `POST /translation-runs` with `purpose`, `language`, `text`, `note`
-  and `terms` (each a `source` alone, kept as written), one part of a page's Korean side or its narration;
-  answered 200 with `text`, 413 `too-large` or 503 `no-login-open`. A translation's call carries no clock of
-  this unit's either: it is waited on until agency answers, however long the card the translations share takes
-  to be granted and the part to be translated.
-- **the artifact service:** every call, under this unit's key or the service's token, names the owner of the work
-  it serves, `Owner-Key` the account or `Owner-Unit` the organisation unit, never both: a run's own, the item's
-  whose try asked it, an item the scan took in its category's owner's, and for a document the run's that filed it.
-  No call goes naming no owner: work naming none is not done, and fails as a failed call does, its sentence saying
-  it names no owner. Its routes:
-  `GET /documents?q=<name>&limit=1`, the archive check a candidate passes, asked as the category's owner and
-  finding what that owner reaches (`docs/sources.md`); `POST /documents`, a run's document, `html` for a deep dive's page;
-  `POST /documents/{documentId}/attachments` with `name`, `mediaType`, `content` (base64) and, for a deep
-  dive's Korean narration and a room's document's narration, `role` `head`, a picture of a run's document as
-  `picture-<n>.<ext>` or a narration's sound;
+  title and the start, so the same event written again is answered as it stands.
+- **the documents** (`common/documents`): every call names the owner of the work it serves, `Owner-Key` the
+  account or `Owner-Unit` the organisation unit, never both: a run's own, the item's whose try asked it, an item
+  the scan took in its category's owner's, and for a document the run's that filed it. No call goes naming no
+  owner: work naming none is not done, and fails as a failed call does, its sentence saying it names no owner.
+  Its routes: `GET /documents?q=<name>&limit=1`, the archive check a candidate passes, asked as the category's
+  owner and finding what that owner reaches (`docs/sources.md`); `POST /documents`, a run's document, `html`
+  for a deep dive's page; `POST /documents/{documentId}/attachments` with `name`, `mediaType`, `content`
+  (base64) and, for a deep dive's Korean narration and a room's document's narration, `role` `head`, a picture
+  of a run's document as `picture-<n>.<ext>` or a narration's sound;
   `GET /documents/{documentId}/attachments`, the files a document keeps — whether a narration's sound is
   already attached, and the pictures a page draws again — and
   `GET /documents/{documentId}/attachments/{attachmentId}`, one file's bytes;
@@ -1188,19 +1187,20 @@ token stands below: a record is issued, read and taken back under the key, else 
   as the archive keeps them, compared with the page drawn again (「The page」);
   `GET /shares?documentId=<documentId>` and `POST /shares` with `documentId` and, for a run's document as
   it is filed, `expiresAt` a day ahead, its live link, read again as a room's document is told, one made
-  with no `expiresAt` where none stands then.
-- **the voice unit:** at the address and with the token its own settings file under `env/` names
-  (`docs/settings.md`, 「Peers」): `GET /voices`, read page by page (`after`, until `more` is false) for the first voice with `served` true,
-  the voice spoken in where the settings name none or the voice unit refuses the one they name with a 422
-  `retired-voice` or a 404 `not-found`, the synthesis then asked once more under the same `key`;
-  `POST /syntheses` with `voiceName`, `text`, the narration's written words, `language`, the narration's own
-  (`ko` or `en`), `key`, the narration's (「The page」), so a repeat while that synthesis is waiting, speaking
-  or done is answered with it and one after it failed makes a new one, `askedBy`, the supervisor whose turn
-  asked the run where one did, which the voice unit only records, and no `spoken`, so the voice unit says the
-  text as its mechanical conversion reads it in that language, a narration spoken; `GET /syntheses/{synthesisId}` read every
-  second until its `state` is `done` or `failed`, however long that takes, its `waitingOn` read as it
-  stands, a 404 the synthesis gone, an unanswered read or a 5xx read again; and
-  `GET /syntheses/{synthesisId}/sound`, the sound, OGG/Opus.
+  with no `expiresAt` where none stands then. With nothing filling the slot no research is taken (503
+  `unavailable`), no try is pulled and no page is finished.
+- **the speech** (`receiver/speech`): `GET /voices`, read page by page (`after`, until `more` is false) for the
+  first voice with `served` true, the voice spoken in where the settings name none or the service refuses the
+  one they name with a 422 `retired-voice` or a 404 `not-found`, the synthesis then asked once more under the
+  same `key`; `POST /syntheses` with `voiceName`, `text`, the narration's written words, `language`, the
+  narration's own (`ko` or `en`), `key`, the narration's (「The page」), so a repeat while that synthesis is
+  waiting, speaking or done is answered with it and one after it failed makes a new one, `askedBy`, the
+  supervisor whose turn asked the run where one did, which the service only records, and no `spoken`, so the
+  service says the text as its mechanical conversion reads it in that language, a narration spoken;
+  `GET /syntheses/{synthesisId}` read every second until its `state` is `done` or `failed`, however long that
+  takes, its `waitingOn` read as it stands, a 404 the synthesis gone, an unanswered read or a 5xx read again;
+  and `GET /syntheses/{synthesisId}/sound`, the sound, OGG/Opus. With nothing filling the slot a document
+  stands without sound and lacks none.
 - **the gate:** at the address and with the token its own settings file under `env/` names
   (`docs/settings.md`, 「Peers」): `POST /translations` with `language` `en` and `originals` the one text, answered
   with `readings`, each `text` and `whole`, for every text a model is handed that holds a letter outside the Latin
@@ -1236,20 +1236,22 @@ token stands below: a record is issued, read and taken back under the key, else 
   keeps (`docs/settings.md`,
   「The tool host」): `GET /namespaces/web/tools` page by page, read for each tool's `listing`;
   `POST /tool-sessions` with a record naming the namespace `explorer` and `BMO_DATA_DIR`,
-  `POST /tool-calls` under that session's token calling `explorer/search_engines`, the search engines' state,
-  and calling `explorer/fetch_raster` with `address` and `pacing`, the picture a document keeps, answered as
-  one image block with its base64 `data` and `mimeType`, and `DELETE /tool-sessions/{token}`. A record names
-  no `ttlMs`: it stands until the call it was made for ends, and is then taken back. A `page` source's listing the same way under
-  a record naming the namespace `web`, the capability `web.read`, `BMO_DATA_DIR` and the label `research`
-  with its `strategy` (explorer's `direct-then-browser` for `direct`, `browser-first` for `browser`), whose
-  calls of `web/web_fetch` hand `url`, `raw` true, `max_chars` and `offset` and read the page's markup on
-  slice by slice, each slice waited on until the tool host answers it (`docs/sources.md`, 「A page」). No
-  call of the control socket carries a clock of this unit's.
-- **the arbiter:** at the engine watch's master address, with its token where one is named (「The engine」):
-  `POST /demands` with `serviceName`, `count` 1, `workKey`, `ref`, the watch's `pool` and `rank` and, for a branch, `within`, answered with
-  the demand (`id`, `state`, `taken`, `reason`); `GET /demands/{demandId}?waitMs=<ms>`, read until it is
-  `granted`, a 404 asked again; `DELETE /demands/{demandId}`, given back, a 404 counted as given back. The
-  bench lock of a verification is the job's; the daemon asks no ticket.
+  `POST /tool-calls` under that session's token calling `explorer/search_engines`, the search engines' state;
+  a record naming the slot `web/raster`, whose call hands `address` and `pacing`, the picture a document keeps,
+  answered as one image block with its base64 `data` and `mimeType`; a `page` source's listing under a record
+  naming the slot `common/web-read`, the capability `web.read` and the label `research` with its `strategy`
+  (`direct-then-browser` for `direct`, `browser-first` for `browser`), whose calls hand `url`, `raw` true,
+  `max_chars` and `offset` and read the page's markup on slice by slice (`docs/sources.md`, 「A page」); and
+  `DELETE /tool-sessions/{token}`. Each record holds `BMO_DATA_DIR` and no `ttlMs`: it stands until the call it
+  was made for ends, and is then taken back. A call of a slot nothing fills (`unfilled`) is no failure: the
+  picture is not kept, and the source is read again at its next turn. No call of the control socket carries a
+  clock of this unit's.
+- **the card master** (`agency/cards`), for a run on a watched road (「The engine」): `POST /demands` with
+  `serviceName`, `count` 1, `workKey`, `ref`, the watch's `pool` and `rank` and, for a branch, `within`,
+  answered with the demand (`id`, `state`, `taken`, `reason`); `GET /demands/{demandId}?waitMs=<ms>`, read until
+  it is `granted`, a 404 asked again; `DELETE /demands/{demandId}`, given back, a 404 counted as given back. The
+  bench lock of a verification is the job's; the daemon asks no ticket. With nothing filling the slot, a run
+  starts with no card, as one on a road the watch does not name.
 - **The job service is never called:** the work a report calls for is the chat agent's to file.
 - **the sources:** each source's own address, read with the daemon's HTTP client and waited on until it
   answers or its connection breaks, a `page` source's through the tool host as above (`docs/sources.md`).

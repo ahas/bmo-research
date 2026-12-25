@@ -339,7 +339,7 @@ impl Store {
       .map_err(|e| e.to_string())
   }
 
-  /// A demand asked of the arbiter's master, kept until it is given back: for a run, or for a branch of the
+  /// A demand asked of the card master, kept until it is given back: for a run, or for a branch of the
   /// run `run_id` names within the demand `within` names.
   pub fn keep_demand(
     &self,

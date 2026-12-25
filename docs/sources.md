@@ -4,7 +4,7 @@ A source is a registration (`docs/api.md`, 「sources」): the category it belon
 is read at, a query where the kind takes one, a link pattern and a strategy where the kind is `page`, a
 filter, its own cadence where it has one, and how many items one reading asks for. The daemon reads it at
 most once every `every_minutes` (its category's `cadenceMinutes` where it names none), and only while its
-category runs: a `page` source through explorer (「A page」), every other kind with its own HTTP client,
+category runs: a `page` source through the web read slot (「A page」), every other kind with its own HTTP client,
 under the `User-Agent` the settings name. Any kind serves any category: a security list's feed is an `rss`
 source of `security`, an economic release's feed one of `economy`.
 
@@ -17,7 +17,7 @@ source of `security`, an economic release's feed one of `economy`.
 | `arxiv` | `https://export.arxiv.org/api/query` | an arXiv `search_query` | the address with `search_query`, `sortBy=submittedDate`, `sortOrder=descending` and `max_results` | `paper` |
 | `github-releases` | `https://api.github.com` | the repository, `owner/name` | `<address>/repos/<query>/releases` with `per_page` | `release` |
 | `rss` | none, required | none | the address: an RSS or an Atom feed | `entry` |
-| `page` | none, required | none | the address through explorer: a listing page with no feed | `entry` |
+| `page` | none, required | none | the address through the web read slot: a listing page with no feed | `entry` |
 
 Each item becomes a candidate: a name, the maker, the address of the maker's own page, the date it
 appeared, and the words the filter reads.
@@ -45,17 +45,17 @@ A `page` source reads a maker's listing — a news or blog index with no feed �
 links to.
 
 - **Its fields:** `address`, the listing page; `pattern`, which links are posts; and `strategy`, how
-  explorer reads the page, `direct` where it names none.
+  the page is read, `direct` where it names none.
 - **The pattern** is a path prefix where it begins with `/`: a link matches where it stands on the
   listing's own host and its path begins with the prefix and goes on past it, so `/news/` takes
   `/news/a-post` and not `/news/` itself. Any other pattern is a regular expression, searched in the
   link's whole absolute address. A link to the listing itself never matches.
-- **The page is read through explorer,** never by the daemon's own client, so explorer's pacing, address
-  checks and Chrome stand round every reading: the tool host's `web/web_fetch` asked for the page's markup
+- **The page is read through the web read slot** (`common/web-read`), never by the daemon's own client, so
+  its filler's pacing, address checks and Chrome stand round every reading: the slot is asked for the page's markup
   as served, read on slice by slice to its end, at most 16 slices of 100,000 characters (`docs/api.md`,
   「Calls this unit makes」).
-- **The two strategies** are explorer's: `direct`, its direct client, and its real Chrome only after a
-  block or an empty shell; `browser`, its real Chrome from the start, for a listing whose links a script
+- **The two strategies** are the reading's: `direct`, a direct client, and a real Chrome only after a
+  block or an empty shell; `browser`, a real Chrome from the start, for a listing whose links a script
   draws.
 - **The links** are the page's anchors with an `href`, each resolved against the address the reading
   ended at, its fragment dropped; a link that is no `http` or `https` address is passed over. A post
@@ -75,7 +75,7 @@ links to.
 1. **Its key** is its address, its scheme and a trailing slash dropped and lower-cased, else its name
    lower-cased.
 2. **A candidate whose key a seen row holds** is passed over: it was judged once.
-3. **The archive is asked** with the artifact service's `GET /documents?q=<name>&limit=1`, as the category's
+3. **The archive is asked** with the documents service's `GET /documents?q=<name>&limit=1`, as the category's
    owner, whose item the candidate would become (`docs/api.md`, 「Calls this unit makes」): it finds what
    that owner reaches. A document there keeps the candidate as seen in the state `archived`. An archive
    that cannot be asked leaves the candidate unseen, so the next reading judges it again. A category nobody
@@ -99,7 +99,7 @@ Every reading, whether it succeeds or fails, sets the source's `readAt` to its t
 ## Failures
 
 - **A reading that fails** — the address does not answer, answers a status that is no success, or answers
-  a body its kind does not read; for a `page`, explorer fails the page, or the page holds no link the
+  a body its kind does not read; for a `page`, the reading fails the page, or the page holds no link the
   pattern matches, each said apart — is said once in the log, counted on the source's `failureCount`,
   kept as its `lastError`, and read again at its next turn. A reading that succeeds sets the count back
   to 0 and `lastError` to null.

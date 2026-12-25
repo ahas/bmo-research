@@ -45,7 +45,7 @@ link, because those are what the runner, and nothing else, gives a run.
   `source` (the line), `role` (the branch role), `branches`, `pages`, `branchPages`, `chat` (the room, 0 where
   none), `strategy`, `hostIntervalMs`, `engineIntervalMs`, `rulebooks` (the rulebooks the run is handed for the
   reader), `provider` and `model` (the run's road), and, on a run allowed branches, `branchesAt` (this unit's
-  base address) and `branchesToken` (its token), which the web tools' branch tool asks a branch at.
+  base address), which the web tools' branch tool asks a branch at.
 - **The capabilities a record keeps** are the settings' `runner.capabilities`, handed as `toolsAllowed`, less
   `web.branches` where the run may open no branch and less `web.rulebooks` where it is handed no rulebook.
 - **The search engines' state** is the web tools' own, read through the tool host's call of
@@ -135,7 +135,7 @@ link, because those are what the runner, and nothing else, gives a run.
    where it named one — empty where its role names no road. The road the run went out on stands in its row
    once its first session started, which may be another seat's.
 5. **The card:** where the seat's road is one the engine watch names and the run holds no demand, the
-   arbiter's master is asked for one card of that road's service, standing in the watch's pool at the watch's
+   card master is asked for one card of that road's service, standing in the watch's pool at the watch's
    rank, and waited on until it is granted however long that takes and with no clock of this unit's. The run
    holds that card across every session of it and gives it back as it ends, read once more first so the
    reason it no longer carried the run stands for the try's end. Where the walk moves to a seat of
@@ -169,7 +169,7 @@ link, because those are what the runner, and nothing else, gives a run.
    first turn: that result is its first answer (「A run that continues」).
  8. **The rounds:** the key's rounds, or those a continuing run has left (「A run that continues」), are
     asked of a session of their own, started the same way as the run's seat, with the round's record (the
-    run's with `branches` 0 and no `branchesAt` or `branchesToken`) and the capabilities less `web.branches`
+    run's with `branches` 0 and no `branchesAt`) and the capabilities less `web.branches`
     and `web.rulebooks`; its start ends the first answer's session (「What a run waits on」). One turn each,
     named `research-<run>-<round>`, each prompt the round's question, the task as the run was given it and the
     answer written last (「The rounds」). The last answer is the run's result. A rounds' session that does not
@@ -186,7 +186,7 @@ link, because those are what the runner, and nothing else, gives a run.
  11. **The narration:** a document that carries no `LISTEN:` script is asked for one, of a session of the run's
     standing that opens no branch (「The narration」). A references run carries no narration.
  12. **The end:** the session the run last stood in is ended (`DELETE /sessions/{id}`), every session before it
-    ended already (「What a run waits on」), and the card its road needed is given back to the arbiter; the
+    ended already (「What a run waits on」), and the card its road needed is given back to the card master; the
     result is drawn into its document and filed (「The document」; a deep dive's held to its shape first,
     「The deep dive's page」), and the run is closed in the ledger with its outcome, the document and its link.
     A run closed `skipped` files no document and closes with the floor it was judged against as its one line.
@@ -200,7 +200,7 @@ link, because those are what the runner, and nothing else, gives a run.
   the web tools stay open to the run for as long as it works, held to its page budget alone; the rounds are
   asked in turn to the last; no session this unit starts names `boundMs`, so agency cuts none of its turns;
   no turn's send carries a clock of this unit's; and a road that cannot carry the run, its own card and a
-  branch's card are waited for however long the roads and the arbiter take. Agency being away is waited out
+  branch's card are waited for however long the roads and the card master take. Agency being away is waited out
   the same way (「Agency away」).
 - **A turn whose agent never ends is stopped, never timed out:** the owner interrupts it through agency, by
   the run name it goes out under (「One run, step by step」), and the turn answers with what it wrote by then,
@@ -214,7 +214,7 @@ link, because those are what the runner, and nothing else, gives a run.
 - **A research run asks no slot and stands in no role's line.** Nothing of one counts how many agents the role
   has switched on, and none makes an agent busy while it goes (agency's `docs/role-slots.md`, 「Who takes a
   slot」), so runs are never queued behind a role's cap. What a run waits on is what is not free in truth: the
-  arbiter's grant of a card where its road is an engine the watch stands, a road of its role that can answer
+  card master's grant of a card where its road is an engine the watch stands, a road of its role that can answer
   now, and, for the daemon's deep dives, the machine's room for one more launch (`docs/design.md`, 「A node
   pulls」).
 - **The run's sessions stand one after another:** the first answer's, then the node passes' where the run is
@@ -376,20 +376,19 @@ link, because those are what the runner, and nothing else, gives a run.
 ## Branches
 
 - **A run allowed branches opens them with the web tools' branch tool,** which asks this unit's
-  `POST /branches` under explorer's own key and, where that is refused, with the token the record names
-  (`docs/api.md`, 「research runs」). The allowance is counted
+  `POST /branches` under the tool's own key (`docs/api.md`, 「research runs」). The allowance is counted
   here, per run: an ask past the checks of the run's state and its allowance counts against it, whatever then
   becomes of it.
 - **A branch** is a session of the settings' branch role, going out as one of that role's seats that stands on
   the run's road — the seats walked in the order the role gives them, on the search line and the branch
   instructions, with the record the run's and `branchOf` the run's id, `pages` the run's `branchPages`,
-  `branches` 0 and no `branchPages`, `branchesAt` or `branchesToken`. A road that cannot carry the branch now
+  `branches` 0 and no `branchPages` or `branchesAt`. A road that cannot carry the branch now
   sends it to the next seat of it, and once every road is closed the branch waits, while its run is running and
   however long the roads take. Its one turn carries the angle, framed as data; the turn is waited on until it
   ends (「A turn's send」), and the session is then ended.
 - **A branch delegates its reading** to subagents where its session holds the Agent tool, as the search does
   (「The line's instructions」).
-- **A branch of a run holding a demand** asks the arbiter's master its own first, for the service the engine
+- **A branch of a run holding a demand** asks the card master its own first, for the service the engine
   watch maps the branch's model to, `within` the run's demand, and waits for the grant however long it takes,
   while its run is running; its session stands on that demand, naming it as `demandId`, and it is given back
   as the branch ends (`docs/api.md`, 「The engine」).
@@ -398,7 +397,7 @@ link, because those are what the runner, and nothing else, gives a run.
 
 ## The document
 
-- **Every result that may be filed leaves a document,** filed with the artifact service's `POST /documents`
+- **Every result that may be filed leaves a document,** filed with the documents service's `POST /documents`
   and given a share link with `POST /shares` that ends a day after it is made; the document stays in the
   archive. The result is the voyager's structure lines (`prompts/search/task.md`); the document is made of
   them and carries none of them:
@@ -407,7 +406,7 @@ link, because those are what the runner, and nothing else, gives a run.
     rooms」) — the description the `TOPIC:` line, the kind `learning` where
     `KIND: learning` says so and `search` otherwise, `actorName` `research`, `scope` the room, and the labels
     `research` (the run's id), `key`, `query`, `category` (the key, the archive's category for the document;
-    bmo-artifact's `docs/artifact.md`, 「Where a person reads it」), and `keywords`, `rule` and `topic` where the
+    the documents' reader), and `keywords`, `rule` and `topic` where the
     result writes them.
     The `ANSWERED:` line is the run's own and stands nowhere.
   - **its body:** each block a section under a heading in the run's language: the ask's `language` where it
@@ -419,11 +418,11 @@ link, because those are what the runner, and nothing else, gives a run.
     as its own list.
   - **its pictures:** a picture the result names with an `IMAGE:` line, only where the block the line stands
     in closes with a `SOURCE` line — the source entry it belongs to — and left out entirely where no source
-    entry names it. Each is fetched through the tool host's `explorer/fetch_raster` under the run's pacing
+    entry names it. Each is fetched through the tool host's raster slot under the run's pacing
     name, which checks the address and every redirect and answers the picture in its own type; at most
-    thirty-two, each fetch waited on until explorer answers or its connection breaks. A picture answered is
+    thirty-two, each fetch waited on until the reading answers or its connection breaks. A picture answered is
     attached beside the document as `picture-<n>.<ext>` (`POST /documents/{id}/attachments`, its type
-    explorer's), and a room's document's body names it as it is filed; a picture the archive refuses is
+    the reading's), and a room's document's body names it as it is filed; a picture the archive refuses is
     drawn from its address and the body set again with `PATCH /documents/{id}`. A picture not answered is
     drawn from its address. Its caption is the result's caption and the source entry's title,
     so a reader sees what the picture shows and where it came from.
@@ -448,7 +447,7 @@ link, because those are what the runner, and nothing else, gives a run.
 
 - **A document is its run's owner's.** The run keeps the account or the organisation unit its ask named
   (`docs/api.md`, 「The wire format」), a deep dive's run the one its item was asked for; every call the run
-  and its document's later finishing make into the artifact service (the filing, its pictures, its share
+  and its document's later finishing make into the documents service (the filing, its pictures, its share
   link, its narration's sound, its page drawn again, the read of whether it is gone) names that owner, so the
   document is filed as theirs and read as they reach it. A run that names none owns nothing: its calls are not
   made and fail as any failed call of the archive does (`docs/api.md`, 「Calls this unit makes」).
@@ -526,7 +525,7 @@ type before it uses one.
   is asked once the document has passed its review (「The review」), of a session of the run's standing that
   opens no branch, so the words a room hears are the words of the document that is filed.
 - **The script is written words.** It keeps names, acronyms and figures as written, since it is the
-  narration's transcript as well as what is heard: the voice unit derives the spoken words from it
+  narration's transcript as well as what is heard: the speaking service derives the spoken words from it
   (`docs/api.md`, 「The page」).
 - **A result still without a script is asked for it again** until it has one: a document's finishing, a
   room's or a deep dive's, asks the narration alone in a session of its own (`research-<run>-narration-<try>`,
@@ -541,25 +540,24 @@ of it once the sound is attached, or without it where the sound does not come so
 
 - **The script is spoken as it is written,** in the run's language: the ask's `language` where it named one,
   else Korean where the question holds Hangul and English otherwise, the language the result is written in, so
-  the owner asking in Korean hears Korean. It is not translated. The voice unit speaks it in the settings' voice (`docs/settings.md`,
+  the owner asking in Korean hears Korean. It is not translated. The speaking service speaks it in the settings' voice (`docs/settings.md`,
   `[voice]`), the voice a deep dive's narration is spoken in, a script longer than the voice speaks cut at
   its last sentence within it, the run's log saying so.
 - **The sound is made the way a page's is** (`docs/api.md`, 「The page」): its synthesis asked under the key
   `research:<documentId>:<language>`, counted anew after one that ended without its sound, kept until its
   sound is attached so the narration has one synthesis living at a time, and followed until it is spoken or
-  has failed, however long its card takes. A synthesis that failed, or that the voice unit no longer holds,
+  has failed, however long its card takes. A synthesis that failed, or that the speaking service no longer holds,
   is set aside and the narration asked again on the next retry wait, `retry_minutes` after its try; no count
   of tries ends it.
 - **It is attached at the document's head:** `narration-<code>.ogg`, `code` the run's language, with
-  `role` `head`, which the archive's listen band plays at the head of the document (bmo-artifact's
-  `docs/artifact.md`, 「How a document is drawn」).
+  `role` `head`, which the archive's listen band plays at the head of the document (the documents' reader).
 - **The document's page is kept as a deep dive's is** (`docs/store.md`, `pages`): the language it holds, the
   narration it plays, what it still lacks — `narration-<code>` — and when that is asked again. The document is
   filed with the labels `languages`, its language, and, where its result has a script, `pending`,
   `narration-<code>`, so the archive marks it in progress; the labels are set again without `pending` once
   the sound is attached.
 - **The room is told once the sound is attached,** once: the answer in brief and the document's one live
-  link (「The room」), its link the artifact service's `GET /shares` answers, else one made with
+  link (「The room」), its link the documents service's `GET /shares` answers, else one made with
   `POST /shares`, else the link the document was filed with. A result with no script yet
   is asked for it first, within `tell_after_minutes`, and lacks its narration until it has one.
 - **A sound that does not come soon does not hold the room back:** where its first try fails, or is not
@@ -668,7 +666,7 @@ daemon finishes, held first to the shape the deep dive asked for.
   checking road that fails or writes nothing is asked once more on the run's own seat, as
   `research-<run>-review-<n>-own`, the log saying why, and the run's later reviews go out on that seat too.
 - **The review's session** is started with the run's record opening no branch (`branches` 0
-  and no `branchesAt` or `branchesToken`) and with the capabilities the settings name that are `web.read` and
+  and no `branchesAt`) and with the capabilities the settings name that are `web.read` and
   `web.rulebooks` and no other: it opens the pages a document cites and reads the rulebooks it judges against,
   and holds nothing that fetches at large, opens a branch, files or tells. Its record carries `[review]` `pages`
   in place of the run's own budget, so a reviewer reads what a document rests on rather than researching the
@@ -782,7 +780,7 @@ daemon finishes, held first to the shape the deep dive asked for.
     translated again from the rewrite;
   - **the Korean narration** replaces the Korean words, and the Korean sound alone is made again.
   A sound made again goes through the narration's own path (`docs/api.md`, 「The page」): its synthesis kept
-  until it is attached, under a key counted anew, so the voice unit makes a new one rather than answering
+  until it is attached, under a key counted anew, so the speaking service makes a new one rather than answering
   with the first. It is attached under a name of its own, `narration-reviewed-<code>.ogg`, since the archive
   keeps one file under a name, and the listen band refers to it in place of the first.
 - **A fix that cannot be placed** — no section under its heading — is left out, the run's log saying so; one
@@ -795,7 +793,7 @@ daemon finishes, held first to the shape the deep dive asked for.
 - **One HTML page holds every language the document has,** Korean first where it has it, then English, each
   side its title, its description and its body, the body's markdown written as HTML by a maintained library
   with any raw HTML the result wrote shown as text. **The page opens on the side matching the reader's
-  language:** the language the artifact reader names in its `language`, where that is not Korean, or the
+  language:** the language the documents' reader names in its `language`, where that is not Korean, or the
   first of the browser's own languages the page holds; Korean where neither names a language the page holds,
   and the only side where the page holds no Korean. Korean stays first in the markup and on the switch
   whichever side the page opened on.
@@ -869,8 +867,8 @@ daemon finishes, held first to the shape the deep dive asked for.
   on a page whose text cites an entry. The page runs no script for them.
 - **A page with one language** has no switch and no hidden side.
 - **A page whose document is gone is closed as failed.** Before a page is drawn again or asked for what it
-  lacks — a deep dive's or the document of a run told to its room — its document is read with the artifact
-  service's `GET /documents/{id}`. Where the archive answers 404, the document no longer stands: the page is
+  lacks — a deep dive's or the document of a run told to its room — its document is read with the documents'
+  `GET /documents/{id}`. Where the archive answers 404, the document no longer stands: the page is
   closed (`docs/store.md`, `pages`), lacking nothing, and is never drawn, asked for a part or checked again;
   its run's log says so under `filed`. Every item the document was filed for keeps the document's being gone
   as its `error`, and one still `finishing`, whose report nobody was told, waits for a try of its own after
@@ -907,7 +905,7 @@ daemon finishes, held first to the shape the deep dive asked for.
   - a call into agency for its session or a turn is answered with a failure of agency's own (5xx other than
     its drain's), or is answered 404 for the session the call names, which agency no longer holds, and the
     session started again is answered the same;
-  - the arbiter no longer holds the demand the run stands on and grants no card again for it, so the run has
+  - the card master no longer holds the demand the run stands on and grants no card again for it, so the run has
     nothing left to go on;
   - the deep dive whose try took the run stands its category down while the run still waits for a road, so
     nothing will start it and its try goes back uncounted (`docs/api.md`, 「The state」);
@@ -981,7 +979,7 @@ daemon finishes, held first to the shape the deep dive asked for.
 - **What has not ended by then is handed back before the process ends,** as a start would hand it back
   (「A restart」): each open run is closed `cut`, its error saying the unit stopped while the run was under
   way, and its room told what it had written; then each session every open run and every closed run's page
-  check held is ended, and every arbiter demand the store holds is given back; a notice's slot the store still
+  check held is ended, and every card demand the store holds is given back; a notice's slot the store still
   holds is left held, and the next start gives it back (「A restart」). A run is closed before what it held is
   given back, so its own work, which goes on until the process ends, finds it closed and tells no room a second
   time. The ends of the sessions are asked together and waited on for ten seconds: the drain already gave a turn
@@ -999,7 +997,7 @@ daemon finishes, held first to the shape the deep dive asked for.
 - **A run is this unit's process's own.** A daemon that starts closes every run its store holds open as `cut`
   before its routes stand (`docs/design.md`, 「Nothing is given up」): each session the store still holds under
   the run — the rounds' beside the first, a branch's, or one a page check left standing — is ended once its
-  turn is over, and every card the run asked is given back to the arbiter. Its room is told what it had
+  turn is over, and every card the run asked is given back to the card master. Its room is told what it had
   written, as a cut run's is. A closed run whose page check held a session at the restart is taken up the
   same way, and the check stays pending, asked again on its page's retry wait. A notice to an agent under
   way at the restart is given back too: its session is ended once its turn is over, and then everything its

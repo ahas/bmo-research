@@ -8,7 +8,7 @@
 # fails to file, {name} and {tries} are the item's name and the tries it took; {touches} is what an advisory names
 # as touched; {plan} is the heading of the document's plan section; {repository} and {rows} a touched
 # repository and its rows of the exposure table. In `restore`, {model} is a watched registration,
-# {service} the arbiter service its engine is and {minutes} how long a run has waited for its card. Under [sources] stand the columns `bmo-research research sources` lists a source's
+# {service} the card service its engine is and {minutes} how long a run has waited for its card. Under [sources] stand the columns `bmo-research research sources` lists a source's
 # readings with: {minutes} is how long ago it was last read, {taken} how many candidates its last reading
 # that succeeded kept as new and {candidates} how many it turned up past the filter.
 

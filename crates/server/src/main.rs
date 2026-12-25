@@ -36,6 +36,12 @@ enum Step {
   Migrate,
   /// Draws every filed page again where it differs from what this binary draws, and prints how many it set.
   Redraw,
+  /// Takes keys this release no longer reads out of the settings file, before it is read.
+  DropSettings {
+    /// Each a table's name or a `table.key`.
+    #[arg(required = true)]
+    keys: Vec<String>,
+  },
   /// Prints the skills the runner composes a run of, one name a line: what a deployment places.
   Skills,
   /// Names the owner of what names none: the categories named and their items, or, where none is named,
@@ -166,6 +172,7 @@ async fn main() -> ExitCode {
     }
     Step::Migrate => migrate(),
     Step::Redraw => redraw().await,
+    Step::DropSettings { keys } => drop_settings(&keys),
     Step::Skills => {
       research_server::words::skills().iter().for_each(|name| println!("{name}"));
       Ok(())
@@ -507,5 +514,14 @@ async fn change_state(
     })
     .await?;
   println!("{}", answered.state.as_str());
+  Ok(())
+}
+
+fn drop_settings(keys: &[String]) -> Result<(), String> {
+  let file = Settings::path(&research_server::config::data_root()?);
+  let dropped = research_server::retired::drop_settings(&file, keys)?;
+  if !dropped.is_empty() {
+    println!("dropped {} from {}", dropped.join(", "), file.display());
+  }
   Ok(())
 }

@@ -7,13 +7,11 @@ use serde_json::{Value, json};
 
 use crate::support::{self, ACCOUNT, Ground, Owned};
 
-const KEYS: [(&str, &str); 9] = [
-  ("key-project", "service:project"),
-  ("key-half", "service:half"),
+const KEYS: [(&str, &str); 7] = [
   ("key-web", "service:web"),
   ("key-agency", "service:agency"),
-  ("key-paint", "service:paint"),
-  ("key-explorer", "service:explorer"),
+  ("key-drawing", "service:drawing"),
+  ("key-reading", "service:reading"),
   ("key-testbed", "service:testbed"),
   ("key-other", "service:other"),
   ("key-acting", "service:acting"),
@@ -25,6 +23,10 @@ async fn served() -> (Ground, String) {
     let mut world = ground.world.lock().unwrap();
     world.keys = KEYS.iter().map(|(key, unit)| ((*key).to_owned(), (*unit).to_owned())).collect();
     world.relate("service:acting", "act_for", "research/user:*");
+    // What the account service writes for a unit whose requests meet the lines opened on the slots.
+    world.relate("service:drawing", "act_for", "research/user:*");
+    world.relate("service:drawing", "editor", "research/screen:*");
+    world.relate("service:reading", "editor", "research/branch:*");
   }
   let base = support::serve(research_server::routes::router(ground.app.clone())).await;
   (ground, base)
@@ -59,7 +61,7 @@ async fn a_unit_with_its_line_reads_for_the_person_and_the_unit_it_acts_for() {
   let (_ground, base) = served().await;
   let person = Some(("Owner-Key", ACCOUNT));
 
-  for key in ["key-web", "key-agency", "key-paint"] {
+  for key in ["key-web", "key-agency", "key-drawing"] {
     let (status, page) = read(&base, "/categories", key, person).await;
     assert_eq!(status, StatusCode::OK, "{key}: {page}");
     assert_eq!(page["items"].as_array().map(Vec::len), Some(3), "{key}: {page}");
@@ -82,16 +84,16 @@ async fn a_key_with_no_line_naming_no_owner_or_unknown_is_refused() {
   let person = Some(("Owner-Key", ACCOUNT));
 
   // A unit that may act for people and holds no line of its own is refused as one that holds nothing.
-  for key in ["key-acting", "key-other", "key-testbed", "key-explorer", "key-unknown"] {
+  for key in ["key-acting", "key-other", "key-testbed", "key-reading", "key-unknown"] {
     let (status, refusal) = read(&base, "/categories", key, person).await;
     assert_eq!((status, refusal["code"].as_str()), (StatusCode::FORBIDDEN, Some("forbidden")), "{key}");
   }
   for key in ["key-web", "key-agency"] {
     assert_eq!(read(&base, "/categories", key, None).await.0, StatusCode::FORBIDDEN, "{key}");
   }
-  // Paint may act for people and for no organisation unit.
+  // A unit that may act for people alone acts for no organisation unit.
   assert_eq!(
-    read(&base, "/categories", "key-paint", Some(("Owner-Unit", 5))).await.0,
+    read(&base, "/categories", "key-drawing", Some(("Owner-Unit", 5))).await.0,
     StatusCode::FORBIDDEN
   );
 }
@@ -108,7 +110,7 @@ async fn health_and_a_branch_open_to_the_unit_holding_their_line() {
     assert_eq!(read(&base, "/health", key, None).await.0, expected, "{key}");
   }
   let branch = json!({ "token": "none", "run": 1, "angle": "a side" });
-  let opened = asked(&base, Method::POST, "/branches", "key-explorer", None, Some(branch.clone())).await;
+  let opened = asked(&base, Method::POST, "/branches", "key-reading", None, Some(branch.clone())).await;
   assert_eq!(opened.0, StatusCode::NOT_FOUND, "the door lets it in and no run stands: {}", opened.1);
   let refused = asked(&base, Method::POST, "/branches", "key-web", None, Some(branch)).await;
   assert_eq!(refused.0, StatusCode::FORBIDDEN, "{}", refused.1);
@@ -125,54 +127,39 @@ async fn a_key_is_refused_where_the_account_service_answers_no_check() {
 }
 
 #[tokio::test]
-async fn an_owner_s_presets_open_to_the_unit_holding_their_line_and_a_run_with_them_asks_both() {
+async fn a_unit_s_key_naming_no_person_reaches_no_owner_s_presets() {
   let (ground, base) = served().await;
   let person = Some(("Owner-Key", ACCOUNT));
   let put =
     json!({ "map": { "nodes": [{ "key": "power", "ko": "name", "en": "Name", "holds": "Held." }] } });
-
-  // No person is named: the line alone opens an owner's presets.
-  let made = asked(
-    &base,
-    Method::PUT,
-    "/owned-presets/group%3A1/gpu",
-    "key-project",
-    None,
-    Some(put.clone()),
-  )
-  .await;
-  assert_eq!(made.0, StatusCode::OK, "{}", made.1);
-  assert_eq!(read(&base, "/owned-presets/group%3A1", "key-project", None).await.0, StatusCode::OK);
-  // A screens' line opens to a person only what an owner record gives them, and none stands here.
-  support::keep_key(&ground.root);
-  for (key, listing) in [
-    ("key-web", StatusCode::NOT_FOUND),
-    ("key-agency", StatusCode::NOT_FOUND),
-    ("key-paint", StatusCode::NOT_FOUND),
-    ("key-other", StatusCode::FORBIDDEN),
-  ] {
-    let listed = read(&base, "/owned-presets/group%3A1", key, person).await;
-    assert_eq!(listed.0, listing, "{key}");
-    let kept = asked(&base, Method::DELETE, "/owned-presets/group%3A1", key, person, None).await;
-    assert_eq!(kept.0, StatusCode::FORBIDDEN, "{key}");
-  }
-
+  let path = "/owned-presets/group%3A1";
+  let preset = format!("{path}/gpu");
+  let runs = format!("{path}/research-runs");
   let run = json!({ "key": "search", "query": " " });
-  let path = "/owned-presets/group%3A1/research-runs";
-  let post = |key: &'static str, owner| asked(&base, Method::POST, path, key, owner, Some(run.clone()));
-  assert_eq!(post("key-project", None).await.0, StatusCode::FORBIDDEN);
-  assert_eq!(post("key-project", person).await.0, StatusCode::BAD_REQUEST, "the door lets it in");
-  assert_eq!(post("key-web", person).await.0, StatusCode::NOT_FOUND, "judged by the record alone");
-  {
-    let mut world = ground.world.lock().unwrap();
-    world.relate("service:half", "editor", "research/owned:*");
+
+  // No line opens them to a unit by itself, one held on the screens or an older one on the presets.
+  ground.world.lock().unwrap().relate("service:drawing", "editor", "research/owned:*");
+  for key in ["key-web", "key-agency", "key-drawing"] {
+    let made = asked(&base, Method::PUT, &preset, key, None, Some(put.clone())).await;
+    assert_eq!(made.0, StatusCode::FORBIDDEN, "{key}: {}", made.1);
+    let asked = asked(&base, Method::POST, &runs, key, None, Some(run.clone())).await;
+    assert_eq!(asked.0, StatusCode::FORBIDDEN, "{key}: {}", asked.1);
   }
-  assert_eq!(post("key-half", person).await.0, StatusCode::FORBIDDEN, "no line on the screens");
+  assert!(ground.app.store.owned_presets("group:1").unwrap().is_empty());
+
+  // The operator's commands go under the daemon's own token, naming no one.
+  let made = asked(&base, Method::PUT, &preset, "test-token", None, Some(put)).await;
+  assert_eq!(made.0, StatusCode::OK, "{}", made.1);
+  // A person's call is judged by the owner record, and none stands here.
+  for key in ["key-web", "key-agency", "key-drawing"] {
+    assert_eq!(read(&base, path, key, person).await.0, StatusCode::NOT_FOUND, "{key}");
+    let dropped = asked(&base, Method::DELETE, path, key, person, None).await;
+    assert_eq!(dropped.0, StatusCode::FORBIDDEN, "{key}");
+  }
 }
 
 /// Owner records giving the ground's account each access, an archived one and a deleted one beside them.
 fn owners(ground: &Ground) {
-  support::keep_key(&ground.root);
   let mut world = ground.world.lock().unwrap();
   for (label, access, archived, deleted) in [
     ("group:read", Some("read"), false, false),
@@ -287,7 +274,7 @@ async fn the_bundle_and_its_manifest_open_to_the_console_alone() {
       .status()
   };
   assert_eq!(fetched(&module, "key-web").await, StatusCode::OK);
-  for key in ["key-agency", "key-project", "key-unknown"] {
+  for key in ["key-agency", "key-drawing", "key-unknown"] {
     assert_eq!(fetched("/console-manifest", key).await, StatusCode::UNAUTHORIZED, "{key}");
     assert_eq!(fetched(&module, key).await, StatusCode::UNAUTHORIZED, "{key}");
   }

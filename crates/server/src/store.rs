@@ -1,5 +1,5 @@
 //! The daemon's store: the categories and their recipients, the sources, the candidates seen, the queue, the
-//! tries, the reports, the facts and the stack, the arbiter demands held, the node presets, and the runner's
+//! tries, the reports, the facts and the stack, the card demands held, the node presets, and the runner's
 //! research runs, their log, what they hold of agency and the research settings, in SQLite under the data root
 //! (`docs/store.md`).
 

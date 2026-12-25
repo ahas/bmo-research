@@ -73,10 +73,17 @@ async fn host_call(State(w): State<Shared>, method: Method, uri: Uri, body: Byte
   use base64::Engine;
   keep(&w, "tool-host", &method, &uri, &body);
   let asked: Value = serde_json::from_slice(&body).unwrap_or_default();
-  if asked["namespace"] == "web" && asked["name"] == "web_fetch" {
+  let slot = asked["slot"].as_str();
+  if let Some(slot) = slot
+    && w.lock().unwrap().unfilled_tools.iter().any(|unfilled| unfilled == slot)
+  {
+    let refused = json!({"code": "unfilled", "error": format!("nothing fills the slot `{slot}`")});
+    return (StatusCode::NOT_FOUND, axum::Json(refused)).into_response();
+  }
+  if slot == Some("common/web-read") {
     return axum::Json(web_fetch(&w, &asked["input"])).into_response();
   }
-  if asked["namespace"] == "explorer" && asked["name"] == "fetch_raster" {
+  if slot == Some("web/raster") {
     let address = asked["input"]["address"].as_str().unwrap_or_default();
     let answer = match w.lock().unwrap().pictures.get(address) {
       Some((media_type, bytes)) => json!({

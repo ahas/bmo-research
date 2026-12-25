@@ -20,10 +20,9 @@ what = "Builds the console bundle at every release; the Bun runtime from https:/
 name = "research.server"
 number = 3238
 
-# The daemon's settings file, which each release links to. The store stands under the data root. Each peer is
-# read from a file under env/ the settings name: agency, the receiver and bmo-job from files of this unit's own
-# below, the artifact service from env/artifact.token and the calendar from env/calendar.toml, each written by
-# its own unit's install. No arbiter master is named, so no engine demand is asked.
+# The daemon's settings file, which each release links to. The store stands under the data root. Each unit of
+# the core is read from a file under env/ the settings name: agency, the receiver and bmo-job from files of this
+# unit's own below. The services filling a slot are found by the account service's attachments.
 [[settings]]
 file = "research/settings.toml"
 text = """
@@ -35,13 +34,6 @@ env = "research-agency.env"
 
 [receiver]
 env = "research-receiver.env"
-
-[artifact]
-address = "http://127.0.0.1:{{port.artifact.server}}"
-token = "artifact.token"
-
-[calendar]
-settings = "calendar.toml"
 
 [job]
 settings = "research-job.toml"
