@@ -169,15 +169,15 @@ import { researchCalls } from "../domain/calls";
 import { tableHeaders } from "bmo-ui/app/domain/column-widths";
 import { failureText } from "bmo-ui/app/domain/errors";
 import { countText } from "bmo-ui/app/domain/numbers";
+import { CELL_TEXT } from "bmo-ui/app/domain/settings-cells";
 import { formatStamp, remainingText, toUnixSeconds, useNowSeconds } from "bmo-ui/app/domain/time";
 import { useReadFailure } from "../domain/read-failure";
 import { usePolling } from "../domain/polling";
 import { engineLook, gapOf, gapText, profileLabel, STRATEGY_LABELS, strategyLabel } from "../domain/research";
-import { CELL_TEXT } from "../domain/settings-cells";
 
 import type { ResearchKeySettings, ResearchSettingsChange, ResearchSettingsView, SearchEngineState } from "../domain/shapes";
-import type { CellChoice } from "../domain/settings-cells";
 import type { TableColumn } from "@nuxt/ui";
+import type { CellChoice } from "bmo-ui/app/domain/settings-cells";
 
 const props = withDefaults(defineProps<{ query?: string }>(), { query: "" });
 const { t } = useI18n();

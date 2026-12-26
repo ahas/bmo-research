@@ -342,11 +342,9 @@
       },
       "aria": {
         "dialog_tabs": "대화상자 탭",
-        "opens_new_tab": "(새 탭에서 열림)",
-        "refused_tab": "저장하지 못한 항목 있음"
+        "opens_new_tab": "(새 탭에서 열림)"
       },
       "error": {
-        "not_saved_named": "{name} 저장 안 됨",
         "save_failed": "저장하지 못했습니다."
       },
       "label": {

@@ -66,8 +66,8 @@ import { researchCalls } from "../domain/calls";
 import { tableHeaders } from "bmo-ui/app/domain/column-widths";
 import { useIsland } from "bmo-ui/app/domain/island";
 import { countText } from "bmo-ui/app/domain/numbers";
-import { CELL_TEXT } from "../domain/settings-cells";
 import { askQuestion } from "bmo-ui/app/domain/question";
+import { CELL_TEXT } from "bmo-ui/app/domain/settings-cells";
 import { TOPIC_SHAPE, calendarText, periodText } from "../domain/research";
 
 import type { ResearchCategoryView, ResearchStateView } from "../domain/shapes";

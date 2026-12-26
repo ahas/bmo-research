@@ -342,11 +342,9 @@
       },
       "aria": {
         "dialog_tabs": "对话框标签页",
-        "opens_new_tab": "（在新标签页中打开）",
-        "refused_tab": "有未能保存的项目"
+        "opens_new_tab": "（在新标签页中打开）"
       },
       "error": {
-        "not_saved_named": "{name}未保存",
         "save_failed": "保存失败。"
       },
       "label": {

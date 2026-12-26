@@ -104,7 +104,7 @@ import { useIsland } from "bmo-ui/app/domain/island";
 import { askQuestion } from "bmo-ui/app/domain/question";
 import { countText } from "bmo-ui/app/domain/numbers";
 import { formatDayClock, toUnixSeconds } from "bmo-ui/app/domain/time";
-import { CELL_TEXT } from "../domain/settings-cells";
+import { CELL_TEXT } from "bmo-ui/app/domain/settings-cells";
 import { useReadFailure } from "../domain/read-failure";
 import { usePolling } from "../domain/polling";
 import { everyText, sourceKindLabel, wordsText } from "../domain/research";

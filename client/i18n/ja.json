@@ -342,11 +342,9 @@
       },
       "aria": {
         "dialog_tabs": "ダイアログのタブ",
-        "opens_new_tab": "（新しいタブで開きます）",
-        "refused_tab": "保存できなかった項目があります"
+        "opens_new_tab": "（新しいタブで開きます）"
       },
       "error": {
-        "not_saved_named": "{name}は保存されていません",
         "save_failed": "保存できませんでした。"
       },
       "label": {

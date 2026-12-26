@@ -49,7 +49,7 @@
 </template>
 
 <script setup lang="ts">
-import { CELL_FIELD_UI } from "../domain/settings-cells";
+import { CELL_FIELD_UI } from "bmo-ui/app/domain/settings-cells";
 
 interface Props {
   value: string | number | null;

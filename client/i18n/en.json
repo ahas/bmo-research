@@ -342,11 +342,9 @@
       },
       "aria": {
         "dialog_tabs": "Dialog tabs",
-        "opens_new_tab": "(opens in a new tab)",
-        "refused_tab": "Has a field that was not saved"
+        "opens_new_tab": "(opens in a new tab)"
       },
       "error": {
-        "not_saved_named": "{name} not saved",
         "save_failed": "Couldn't save."
       },
       "label": {
