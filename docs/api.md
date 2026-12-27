@@ -1057,7 +1057,8 @@ keeps one tool for a name, so its registration is refused while another tool hol
 - **Each entry is one short line of what it does; its manual, `tools/research/manual.md`, says how it is
   called:** its arguments and their defaults, what it answers, and each refusal with the next step. Every entry
   names it, so the host's describe answers it and a session is handed it with its first call of one; the
-  deployment places it beside the manifest. When to reach for the unit is its brain holder line's.
+  deployment places it beside the manifest. The brain holder's lines say when to reach for the unit and when a
+  question is run as a chain; the manual says how a chain is run.
 - **No entry is held to a clock:** the manifest names no `timeout`, and a call ends with the daemon's answer,
   its connection breaking, or its caller going away.
 - **`research/run` sends a research out** and is answered at once with the run's id, its state and its road,

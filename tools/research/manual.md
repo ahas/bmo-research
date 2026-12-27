@@ -64,6 +64,59 @@ that needs digging into goes through this entry alone.
   research follows it where the role's agents follow their asker; no argument names it.
 - Answer: `Research run <id> on search is <state> on <provider> · <model>.` That is all this call answers: the
   reviewed document, its briefing and its link arrive in the room on their own, minutes later.
+- A question too large for one run is asked part by part: see 「A question too large for one run」.
+
+## A question too large for one run
+
+**When.** A question one research can answer stays one run. Chain only where a later part cannot be asked until an
+earlier one is answered, or the parts are too much for one document. Parts that do not depend on each other and fit
+one document stay one run, since a run's map and branches already cover them.
+
+**Plan.** Write the few questions the conclusion needs, putting first those that later ones rest on. Give the chain
+a short English name. Tell the person the list in a line or two, and write the chain memory before the first run.
+
+**The memory.** One `bmo/brain_learn` row of type `state`, with the room and the person as subjects. It holds the
+large question and what the conclusion is for; each part with its state (`waiting`, `running` with its run id,
+`done`, `unanswered`); the facts, one line each with date and source address; and the next step.
+
+    bmo use bmo/brain_learn --json '{"type": "state", "source": "inferred", "subjects": [{"type": "room", "key": "<room id>"}, {"type": "person", "key": "<their id>"}], "text": "Research chain: <name>. Question: <the large question>. For: <what the conclusion is for>. Parts: 1 <question> (waiting); 2 <question> (waiting). Facts: none yet. Next: send part 1.", "probe": "Part 1 of 2 of the research chain <name>"}'
+
+Rewrite it, with `strengthens` set to its id, as soon as `research/run` answers a run id, and again when that run's
+facts are taken. Go on with the id each rewrite answers. Give `probe` the words of the part under way; where the
+answer's `probe.found` is false, rewrite the row as the brain's manual says.
+
+**The query.** Write it in English. The first line names the part and the chain, then comes the question, whole,
+then the facts this part rests on and no others, each with its date and source address. A second part:
+
+    bmo use research/run --json '{"query": "Part 2 of 2 of the research chain \"<name>\". Answer this part alone.\n<the question, whole>\nEstablished by earlier parts, take as given:\n- <fact> (<date>, <source address>)", "language": "ko", "roomId": <this room id>, "asker": "<their name>"}'
+
+**When a run ends.** The notice quotes the query and not the run id. Find the memory and take the id from it:
+
+    bmo use bmo/brain_list --json '{"type": "state", "status": "active", "subject": {"type": "room", "key": "<room id>"}, "words": "Research chain"}'
+
+Find the run's document by its label, then read it whole; its `content` is base64.
+
+    bmo use artifact/artifact_documents --json '{"label": "research:<run id>"}'
+    bmo use artifact/artifact_content --json '{"documentId": <document id>}'
+
+The same lookup shows whether a run ended when no notice came.
+
+**What is a fact.** A statement the document ties to a source, kept with its date and address. The verdict, a
+recommendation, a guess and anything under the unconfirmed part are not facts. Where two parts disagree, keep both
+with their sources and mark the point open.
+
+**The room.** Tell each part's result as its notice asks, one or two lines and the link, saying which part of how
+many it was. Then send the next part in the same turn.
+
+**Changing course.** Drop a part the facts made needless, reword one they changed, and add one only where the
+conclusion cannot stand without it.
+
+**A failed or cut run.** Send that part once more. If it fails again, mark it `unanswered` and go on. Where later
+parts cannot be asked without it, conclude with what stands. From a cut run's text, keep only sourced facts.
+
+**The end.** Conclude from the gathered facts alone, naming the fact each point rests on and what stayed open. File
+the conclusion with `artifact/artifact_publish` and hand over the link, or do the work the facts were gathered for.
+Then move the memory to `done` with `bmo/brain_move`; where the person calls the chain off, to `invalidated`.
 
 ## research/skill
 
