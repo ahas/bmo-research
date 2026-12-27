@@ -1,7 +1,7 @@
 # The store
 
 One SQLite file, `research.db`, in the folder the settings' `store` names under the data root. Its schema
-starts at the 1.0.0 baseline, version 20 in the file's own `user_version`, and is at version 30 now: the
+starts at the 1.0.0 baseline, version 20 in the file's own `user_version`, and is at version 33 now: the
 daemon, and `bmo-research migrate`, make the baseline's tables as they start where the file has none, with
 the three first categories (`docs/api.md`, 「categories」), and then take each step after the baseline, each in
 a transaction of its own that records its version. Version 21 keeps the owner an item and a research run are
@@ -17,9 +17,13 @@ service (`docs/design.md`, 「Who reaches what」). A row standing before it own
 `bmo-research own` settles it. Version 27 adds `presets`, `preset` on `categories`, and `preset` and `nodes`
 on `research_runs`. Version 28 keeps `language` on `research_runs`, the language a room's research was asked
 in (`ko` or `en`), or null where none was named. Version 29 seeds `presets` from `prompts/presets.toml` in
-that step, with `default`, `simple` and `troubleshoot`; version 30 seeds `survey` the same way, each inserted
+that step, with `simple` and `troubleshoot`; version 30 seeds `survey` the same way, each inserted
 only where the store holds none of that name, so a change of one of them is kept. Version 31 adds
 `owned_presets`, `owned_preset_defaults` and `owned_preset_rooms`; version 32 keeps `followed_owners`.
+Version 33 renames a `default` preset the store holds to `product`, or to the first of `product-2`,
+`product-3` and so on that no shared or owned preset is named, moves the categories and the owners' shared
+defaults naming it to that name, and seeds the general `default`; a store holding no `default` is seeded
+with `default` and `product`.
 An install from the last release before 1.0.0 holds version 20 and the baseline's schema,
 and takes the steps after it. A store of an older version is refused, with its version named: the last
 release before 1.0.0 brings it up first. One newer than the binary is refused too. A write that finds
@@ -48,8 +52,8 @@ read, refuse the read, naming the column and what it holds.
 ## `presets`
 
 The node sets a research's mind map starts from (`docs/api.md`, 「presets」). A store is seeded with `default`,
-for a thing somebody made, `simple`, for a question after one value or fact, `survey`, for a question after
-the values several official sources state, and `troubleshoot`, for a fault to be fixed.
+for any question no other preset fits, `product`, for one thing somebody made, `simple`, for a question after
+one value or fact, `survey`, for a question after the values several official sources state, and `troubleshoot`, for a fault to be fixed.
 
 | Column | Holds |
 |---|---|
@@ -57,6 +61,9 @@ the values several official sources state, and `troubleshoot`, for a fault to be
 | `purpose` | What it is for, a line |
 | `map` | Its nodes and links, a JSON object |
 | `updated_at` | When it was last put |
+
+`default` is the preset a run takes where its choice turn names none, and is never removed. `product` maps a
+research of one thing somebody made.
 
 ## `owned_presets`, `owned_preset_defaults`, `owned_preset_rooms`
 
@@ -307,7 +314,7 @@ The runner's ledger (`docs/runner.md`): one row per research run.
 | `answered` | The rounds that answered, each node pass that did as `node:<key>` and each node a pass added as `added:<key>`, in the order they were asked, a JSON list |
 | `check_asks` | How many times its page's check has been asked, which numbers that ask's turn (`docs/runner.md`, 「The page check」) |
 | `document_id`, `title`, `description`, `link` | The document it filed, its head, and its share link |
-| `preset`, `nodes` | The preset its mind map is made from and that preset's nodes and links as it was asked or chosen, a JSON object; both null for a run with no map |
+| `preset`, `nodes` | The preset its mind map is made from and that preset's nodes and links as it was asked or chosen, a JSON object; both null for a run with no map. The name is the one the preset had then: `default` on a run asked before version 33 is the map `product` holds now |
 
 ## `research_log`
 

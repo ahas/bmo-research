@@ -240,6 +240,9 @@ The request's options may give any of these; one not given is decided from the q
   `UNCONFIRMED:` is not written. What stands between is the question's,
   and no part is required: no introduction and no conclusion, since what was asked is the head's `TOPIC:` and
   the answer is the verdict.
+- **A node the request names is the exception:** it stands as a part under that name and holds what the
+  node is to hold, which goes against neither the rule above nor the one of 「The middle」 against a
+  generic name.
 
 ### The verdict (core answer)
 

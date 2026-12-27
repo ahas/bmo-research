@@ -254,6 +254,7 @@ link, because those are what the runner, and nothing else, gives a run.
 
 - **A mapped run's result is a map around its subject:** each section a node, held to the nodes of a preset
   (`docs/api.md`, 「presets」).
+- **`default` is for any question, `product` for one thing somebody made.**
 - **Which runs carry a map:** a room's `search` that of the preset it names; a room's `search` naming no
   preset and continuing no earlier run takes its owner's default preset, and where there is none picks a shared
   one in its choice turn before its first turn; a deep dive that of its category's preset, none where the
