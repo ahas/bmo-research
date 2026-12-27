@@ -73,7 +73,8 @@ earlier one is answered, or the parts are too much for one document. Parts that 
 one document stay one run, since a run's map and branches already cover them.
 
 **Plan.** Write the few questions the conclusion needs, putting first those that later ones rest on. Give the chain
-a short English name. Tell the person the list in a line or two, and write the chain memory before the first run.
+a short English name, written the same way in the memory and in every query. Tell the person the list in a line or
+two, and write the chain memory before the first run.
 
 **The memory.** One `bmo/brain_learn` row of type `state`, with the room and the person as subjects. It holds the
 large question and what the conclusion is for; each part with its state (`waiting`, `running` with its run id,
@@ -81,8 +82,9 @@ large question and what the conclusion is for; each part with its state (`waitin
 
     bmo use bmo/brain_learn --json '{"type": "state", "source": "inferred", "subjects": [{"type": "room", "key": "<room id>"}, {"type": "person", "key": "<their id>"}], "text": "Research chain: <name>. Question: <the large question>. For: <what the conclusion is for>. Parts: 1 <question> (waiting); 2 <question> (waiting). Facts: none yet. Next: send part 1.", "probe": "Part 1 of 2 of the research chain <name>"}'
 
-Rewrite it, with `strengthens` set to its id, as soon as `research/run` answers a run id, and again when that run's
-facts are taken. Go on with the id each rewrite answers. Give `probe` the words of the part under way; where the
+Rewrite it whole, with `strengthens` set to its id, the same type and subjects, and every part and fact kept in
+the text, as soon as `research/run` answers a run id, and again when that run's facts are taken. Go on with the id
+each rewrite answers. Give `probe` the words of the part under way; where the
 answer's `probe.found` is false, rewrite the row as the brain's manual says.
 
 **The query.** Write it in English. The first line names the part and the chain, then comes the question, whole,
