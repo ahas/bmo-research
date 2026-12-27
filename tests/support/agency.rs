@@ -415,7 +415,10 @@ async fn agency_owner_release(
 /// An interrupt ends the turn a hold keeps going, as agency's does.
 async fn agency_interrupt(State(w): State<Shared>, method: Method, uri: Uri, body: Bytes) -> Response {
   keep(&w, "agency", &method, &uri, &body);
-  w.lock().unwrap().holding = false;
+  let mut world = w.lock().unwrap();
+  world.holding = false;
+  world.branch_holding = false;
+  drop(world);
   axum::Json(json!({})).into_response()
 }
 

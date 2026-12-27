@@ -11,7 +11,9 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use bmo_research_client::*;
+use research_server::App;
 use research_server::stop;
+use research_server::store::Store;
 use research_server::words;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::process::{Child, Command};
@@ -111,31 +113,67 @@ async fn a_run_filing_its_end_within_the_bound_closes_as_it_would_while_no_conne
 }
 
 #[tokio::test]
-async fn a_branch_s_ask_under_way_at_the_stop_is_answered_on_its_open_connection() {
+async fn a_branch_under_way_at_the_stop_is_answered_stopping_and_gone_on_with_when_asked_again() {
   let ground = support::ground(|s| s.stop_seconds = 600).await;
   let (address, serving) = served(&ground).await;
   let run = support::running(&ground, 1);
+  ground.app.store.keep_demand(3000, Some(run), None, "local-llm").unwrap();
   ground.world.lock().unwrap().branch_holding = true;
-  let asking = tokio::spawn(async move {
-    client(address)
-      .branch(&BranchAsk {
-        run,
-        angle: "the prices".into(),
-      })
-      .await
+  let ask = BranchAsk {
+    run,
+    angle: "the prices".into(),
+  };
+  let asking = tokio::spawn({
+    let ask = ask.clone();
+    async move { client(address).branch(&ask).await }
   });
   until("the branch's turn", 5, async || !ground.turns_named("research-1-branch-1").is_empty()).await;
 
   ground.app.stop.ask();
-  refusing(address).await;
-  assert!(!asking.is_finished(), "the branch's turn still holds");
-  ground.world.lock().unwrap().branch_holding = false;
-  let end = tokio::time::timeout(Duration::from_secs(10), asking).await.unwrap().unwrap().unwrap();
-  assert_eq!(
-    (end.state, end.notes.as_str()),
-    (BranchState::Completed, "notes of research-1-branch-1")
-  );
+  let refused = tokio::time::timeout(Duration::from_secs(10), asking)
+    .await
+    .unwrap()
+    .unwrap()
+    .unwrap_err();
+  assert!(refused.contains("stopping"), "{refused}");
   tokio::time::timeout(Duration::from_secs(10), serving).await.unwrap().unwrap().unwrap();
+  assert!(
+    ground.asked_path("agency", "DELETE", "/sessions/").is_empty(),
+    "its session is left standing"
+  );
+  assert!(ground.asked_path("cards", "DELETE", "/demands/").is_empty(), "and its card");
+
+  let settings = (*ground.app.settings).clone();
+  let store = Store::open(&settings.store_dir()).unwrap();
+  let next = App::new(settings, store, "test-token".into()).unwrap();
+  assert_eq!(research_server::engine::give_back_unclaimed(&next).await, 0);
+  let base = support::serve(research_server::routes::router(next.clone())).await;
+  let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(support::account()));
+  let again = tokio::spawn(async move { client.branch(&ask).await });
+  until("the turn attached to", 10, async || {
+    ground.turns_named("research-1-branch-1").len() == 2
+  })
+  .await;
+  ground.world.lock().unwrap().branch_holding = false;
+  let end = tokio::time::timeout(Duration::from_secs(10), again).await.unwrap().unwrap().unwrap();
+
+  assert_eq!(
+    (end.index, end.state, end.notes.as_str()),
+    (1, BranchState::Completed, "notes of research-1-branch-1")
+  );
+  assert_eq!(next.store.research_run(run).unwrap().branches, 1, "not counted again");
+  let sends: Vec<(String, serde_json::Value)> = ground
+    .asked_path("agency", "POST", "/sessions/")
+    .into_iter()
+    .map(|a| (a.path, a.body["key"].clone()))
+    .collect();
+  assert_eq!(sends[0], sends[1], "into the same session under the same key");
+  let posted = |unit: &str, path: &str| {
+    ground.asked_path(unit, "POST", path).into_iter().filter(|a| a.path == path).count()
+  };
+  assert_eq!(posted("agency", "/sessions"), 1, "one branch session");
+  assert_eq!(posted("cards", "/demands"), 1, "on the card it held");
+  assert_eq!(ground.asked_path("cards", "DELETE", "/demands/").len(), 1);
 }
 
 #[tokio::test]

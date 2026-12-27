@@ -324,7 +324,8 @@ The runner's ledger (`docs/runner.md`): one row per research run.
 
 The journal of an open run's turns, one row per turn name, from which a restart takes the run up; a closed run
 keeps none. A row is written before its send leaves and ended on agency's own answer or failure; a send this
-unit's stop ended leaves it in flight.
+unit's stop ended leaves it in flight. A branch's row is written when it is counted, before any session, and
+ended with what its ask was answered; one whose caller let go, or that nobody will ask for again, is deleted.
 
 | Column | Holds |
 |---|---|
@@ -362,7 +363,7 @@ is being read in beside its own session.
 
 Every demand of this unit's work the daemon holds of the card master, kept until it is given back: a stop
 keeps them, a run taken up stands on its own again, a start gives back one whose run is not open and a branch's
-no journaled turn names, and a pass gives back one whose run has closed (`docs/api.md`, 「The engine」).
+no turn in flight on a session names, and a pass gives back one whose run has closed (`docs/api.md`, 「The engine」).
 
 | Column | Holds |
 |---|---|

@@ -81,6 +81,16 @@
         },
         "description": "run-ended"
       },
+      "Stopping": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Failure"
+            }
+          }
+        },
+        "description": "stopping"
+      },
       "Unauthorized": {
         "content": {
           "application/json": {
@@ -2676,6 +2686,9 @@
           },
           "502": {
             "$ref": "#/components/responses/UpstreamFailed"
+          },
+          "503": {
+            "$ref": "#/components/responses/Stopping"
           }
         },
         "summary": "Open a branch of a research run, answered once it ends.",
@@ -2689,7 +2702,8 @@
           "bad-request",
           "not-found",
           "branch-refused",
-          "failed"
+          "failed",
+          "stopping"
         ]
       }
     },

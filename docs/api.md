@@ -69,6 +69,7 @@ the one to read.
 | 404 | `not-found` | nothing stands at the key the path names |
 | 409 | `conflict` | the member's state does not allow the change, or the key is taken |
 | 409 | `branch-refused` | a branch is not opened; the sentence says why (「research runs」) |
+| 503 | `stopping` | a waiting branch's ask met this unit's stop; the same ask goes on with the branch after the start |
 | 409 | `run-ended` | a research run is stopped after it has closed |
 | 409 | `daemon-run` | a research run the daemon asked for is stopped one by one; its category is stopped instead |
 | 500 | `failed` | the daemon failed; the sentence is the failure |
@@ -476,7 +477,9 @@ the one to read.
   null otherwise). A run that does not stand is 404 `not-found`, an empty angle 400 `bad-request`. It is 409
   `branch-refused`, the sentence saying why, where the run is no longer running, the run is allowed no branches, or
   it has opened every branch it is allowed (the sentence names how many); every ask past the first two checks
-  counts against the allowance. Its session is started as one of the seats of the settings' branch role that stand
+  counts against the allowance. A branch is known by its run and `angle`: the same ask made again is not counted
+  again and answers the branch's kept end, or goes on with it. A stop of this unit answers a waiting ask 503
+  `stopping`, the branch kept for that ask (`docs/runner.md`, 「Branches」). Its session is started as one of the seats of the settings' branch role that stand
   on the run's road, and where no road of that role can carry it now the seats are walked again, however long the
   roads take and while the run runs; a run that stops running meanwhile has the branch refused the same way, with
   nothing left standing. A caller that lets go ends its branch: its session ended once its turn is over and its
@@ -684,7 +687,7 @@ section's write grant, and `/owned-presets` is open to every reader. A bundle fo
   unit makes」). It is given back with `DELETE /demands/{demandId}` as the run's last session ends, before its
   document is filed, however the run ends; a pass of the loop gives back any demand whose run has closed or no
   longer stands. A stop gives none back: a run taken up at the start stands on its own demand again, and the
-  start gives back only one whose run is not open and a branch's that no journaled turn names. A branch's own demand, asked within its run's, is given back as the branch ends.
+  start gives back only one whose run is not open and a branch's that no turn in flight on a session names. A branch's own demand, asked within its run's, is given back as the branch ends.
 - **A run that no longer stands gives its demand back:** where it closes while its card is still waiting — a
   stop, or its own end — the demand is given back and no session is started on it.
 - **A failed try of a watched road is interrupted** where its demand, read as the try fails, names a

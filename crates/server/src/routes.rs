@@ -1261,6 +1261,9 @@ async fn create_branch(State(app): Shared, bytes: Bytes) -> Response {
     Err(Branching::NotFound(why)) => failure(StatusCode::NOT_FOUND, "not-found", why),
     Err(Branching::Bad(why)) => bad(why),
     Err(Branching::Refused(why)) => failure(StatusCode::CONFLICT, "branch-refused", why),
+    Err(Branching::Stopping) => {
+      failure(StatusCode::SERVICE_UNAVAILABLE, "stopping", "the research unit is stopping")
+    }
   }
 }
 

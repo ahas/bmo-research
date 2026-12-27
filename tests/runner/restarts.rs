@@ -207,6 +207,64 @@ async fn a_run_taken_up_asks_nothing_answered_again_and_tells_its_room_once() {
   }
 }
 
+/// A branch nobody asks for again is ended once the turn sent before the restart has answered: its session
+/// ended and its card given back.
+#[tokio::test]
+async fn a_branch_not_asked_again_is_ended_once_the_attached_turn_answers() {
+  let (ground, _base, client) = served().await;
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.held_turns = ["research-1".to_owned()].into();
+    world.branch_holding = true;
+    world.agents = Some(json!([
+      {"name": "seat-01", "provider": "registered", "model": "flash-next", "enabled": true}
+    ]));
+  }
+  client.ask_research(&basic_ask()).await.unwrap();
+  until("the run's first turn", || !ground.turns_named("research-1").is_empty()).await;
+  let branching = tokio::spawn(async move {
+    client
+      .branch(&BranchAsk {
+        run: 1,
+        angle: "the prices".into(),
+      })
+      .await
+  });
+  until("the branch's turn", || !ground.turns_named("research-1-branch-1").is_empty()).await;
+  ground.app.stop.ask();
+  left(&ground).await;
+  assert!(branching.await.unwrap().is_err());
+
+  let _next = restarted(&ground).await;
+  until("the turn attached to", || ground.turns_named("research-1").len() == 2).await;
+  let interrupted = || {
+    ground
+      .asked_path("agency", "POST", "/sessions/")
+      .iter()
+      .any(|a| a.path.ends_with("/interrupt"))
+  };
+  assert!(!interrupted());
+  assert!(
+    ground.asked_path("cards", "DELETE", "/demands/").is_empty(),
+    "the branch is still claimable"
+  );
+  ground.world.lock().unwrap().held_turns.clear();
+  let run = closed(&ground, 1).await;
+
+  assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
+  let session = ground
+    .asked_path("agency", "POST", "/sessions/")
+    .into_iter()
+    .find(|a| a.body["name"] == "research-1-branch-1")
+    .unwrap()
+    .path
+    .trim_end_matches("/messages")
+    .to_owned();
+  assert!(interrupted());
+  assert!(!ground.asked_path("agency", "DELETE", &session).is_empty(), "its session ended");
+  assert_eq!(ground.asked_path("cards", "DELETE", "/demands/").len(), 2, "its card and the run's");
+}
+
 /// A deep dive's run no try holds is cut at the start, not taken up: its item is asked again.
 #[tokio::test]
 async fn a_page_run_no_try_holds_is_cut_at_the_start() {

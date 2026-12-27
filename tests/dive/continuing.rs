@@ -55,6 +55,12 @@ async fn a_restarted_daemon_cuts_a_run_it_cannot_go_on_with_and_takes_up_its_tri
 
   let cut = store.research_run(research).unwrap();
   assert_eq!((cut.state, cut.outcome.as_deref()), (ResearchRunState::Closed, Some("cut")));
+  let told = ground.asked_path("receiver", "POST", "/instructions");
+  assert!(
+    told[0].body["said"]["order"]
+      .as_str()
+      .is_some_and(|order| order.contains("launched with is not kept"))
+  );
   assert!(
     cut.error.as_deref().is_some_and(|why| why.contains("launched with is not kept")),
     "{:?}",

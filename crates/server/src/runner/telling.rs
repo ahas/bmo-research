@@ -581,12 +581,12 @@ pub fn cut_instruction(row: &ResearchRunRow, why: &str) -> Value {
     .unwrap_or_default();
   let said = match row.written.as_deref().map(str::trim).filter(|w| !w.is_empty()) {
     Some(text) => format!(
-      "The research on {}{asked} was cut off before it finished. What it had written:\n\n{text}\n\nHand the \
+      "The research on {}{asked} was cut off before it finished: {why}. What it had written:\n\n{text}\n\nHand the \
        person who asked what it had written, in their language, saying it is unfinished.",
       row.key
     ),
     None => format!(
-      "The research on {}{asked} was cut off before it wrote anything.\n\nTell the person who asked in one line that the work \
+      "The research on {}{asked} was cut off before it wrote anything: {why}.\n\nTell the person who asked in one line that the work \
        was cut off.",
       row.key
     ),

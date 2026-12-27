@@ -285,22 +285,82 @@ impl Store {
       .map_err(|e| e.to_string())
   }
 
-  /// One branch counted against a running run's allowance: its index, or none where the allowance is spent.
-  pub fn count_branch(&self, id: i64) -> Result<Option<i64>, String> {
-    let conn = self.lock();
-    let changed = conn
+  /// The branch a run holds over `angle`, or else one counted against its allowance and written; none where
+  /// the allowance is spent.
+  pub fn take_branch(&self, id: i64, angle: &str) -> Result<Option<TurnRow>, String> {
+    let mut conn = self.lock();
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let held = |tx: &rusqlite::Transaction| {
+      tx.query_row(
+        "select name, angle, branch_index, session, key, demand, answer, failure, lost from research_turns
+         where run_id = ?1 and angle = ?2",
+        params![id, angle],
+        read_turn,
+      )
+      .optional()
+      .map_err(|e| e.to_string())
+    };
+    if let Some(row) = held(&tx)? {
+      return Ok(Some(row));
+    }
+    let counted = tx
       .execute(
         "update research_runs set branches = branches + 1 where id = ?1 and branches < branches_allowed",
         params![id],
       )
       .map_err(|e| e.to_string())?;
-    if changed == 0 {
+    if counted == 0 {
       return Ok(None);
     }
-    conn
-      .query_row("select branches from research_runs where id = ?1", params![id], |r| r.get(0))
-      .map(Some)
-      .map_err(|e| e.to_string())
+    tx.execute(
+      "insert into research_turns (run_id, name, angle, branch_index)
+       select id, 'research-' || id || '-branch-' || branches, ?2, branches from research_runs where id = ?1",
+      params![id, angle],
+    )
+    .map_err(|e| e.to_string())?;
+    let row = held(&tx)?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(row)
+  }
+
+  /// The card demand a branch stands on.
+  pub fn keep_branch_demand(&self, run_id: i64, name: &str, demand: i64) -> Result<(), String> {
+    self
+      .lock()
+      .execute(
+        "update research_turns set demand = ?3 where run_id = ?1 and name = ?2",
+        params![run_id, name, demand],
+      )
+      .map_err(|e| e.to_string())?;
+    Ok(())
+  }
+
+  /// The end a branch was answered with: its notes, or why it has none.
+  pub fn finish_branch(&self, run_id: i64, name: &str, end: &TurnEnd) -> Result<(), String> {
+    let (answer, failure) = match end {
+      TurnEnd::Answered(notes) => (Some(notes), None),
+      TurnEnd::Failed { why, .. } => (None, Some(why)),
+    };
+    self
+      .lock()
+      .execute(
+        "update research_turns set answer = ?3, failure = ?4 where run_id = ?1 and name = ?2",
+        params![run_id, name, answer, failure],
+      )
+      .map_err(|e| e.to_string())?;
+    Ok(())
+  }
+
+  /// A branch that never ended dropped from the journal; its count against the allowance stays.
+  pub fn drop_branch(&self, run_id: i64, name: &str) -> Result<(), String> {
+    self
+      .lock()
+      .execute(
+        "delete from research_turns where run_id = ?1 and name = ?2 and answer is null and failure is null",
+        params![run_id, name],
+      )
+      .map_err(|e| e.to_string())?;
+    Ok(())
   }
 
   /// A run closed with its outcome, why it failed, and the document it filed, what a restart would have taken
@@ -488,7 +548,7 @@ impl Store {
       .map_err(|e| e.to_string())
   }
 
-  /// The demands a start gives back: one whose run is not open, and a branch's no journaled turn with a
+  /// The demands a start gives back: one whose run is not open, and a branch's no turn still in flight on a
   /// session names, in the order they were asked.
   pub fn demands_unclaimed(&self) -> Result<Vec<i64>, String> {
     let conn = self.lock();
@@ -498,7 +558,8 @@ impl Store {
            left join research_runs rr on rr.id = d.run_id
          where rr.id is null or rr.state = 'closed'
            or (d.within is not null and not exists
-             (select 1 from research_turns t where t.demand = d.id and t.session is not null))
+             (select 1 from research_turns t
+             where t.demand = d.id and t.session is not null and t.answer is null and t.failure is null))
          order by d.asked_at, d.id",
       )
       .map_err(|e| e.to_string())?;

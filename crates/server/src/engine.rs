@@ -358,6 +358,7 @@ pub async fn branch_card(
   provider: &str,
   model: &str,
   index: i64,
+  mut held: Option<i64>,
 ) -> Result<Option<i64>, Uncarded> {
   let Some(model) = watched(app, provider, model).await else {
     return Ok(None);
@@ -376,7 +377,6 @@ pub async fn branch_card(
     .as_object_mut()
     .expect("a demand is an object")
     .extend(app.settings.engine.demand_terms());
-  let mut held: Option<i64> = None;
   loop {
     if !crate::runner::runs(app, run_id).map_err(Uncarded::Failed)? {
       if let Some(id) = held {

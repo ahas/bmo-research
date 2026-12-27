@@ -466,7 +466,7 @@ pub const OPERATIONS: &[Operation] = &[
     params: &[],
     body: Some("BranchAsk"),
     answer: (200, Some("BranchEnd")),
-    codes: &["bad-request", "not-found", "branch-refused", "failed"],
+    codes: &["bad-request", "not-found", "branch-refused", "failed", "stopping"],
   },
   Operation {
     method: "GET",
@@ -667,6 +667,7 @@ fn status_of(code: &str) -> u16 {
     "forbidden" => 403,
     "no-route" | "not-found" => 404,
     "conflict" | "branch-refused" | "run-ended" | "daemon-run" => 409,
+    "stopping" => 503,
     "failed" => 500,
     "upstream-failed" => 502,
     "unavailable" => 503,

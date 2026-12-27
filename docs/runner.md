@@ -385,6 +385,11 @@ link, because those are what the runner, and nothing else, gives a run.
   `POST /branches` under the tool's own key (`docs/api.md`, 「research runs」). The allowance is counted
   here, per run: an ask past the checks of the run's state and its allowance counts against it, whatever then
   becomes of it.
+- **A branch is known by its run and angle,** kept in the journal from the ask (`docs/store.md`,
+  `research_turns`). The same angle asked again of the same run is not counted again: one that ended answers
+  its kept end, one whose turn went out is attached to it under its key (on a session started again where agency
+  lost the first), and one that had sent nothing goes on under its index. Two asks of one angle are carried one
+  after the other.
 - **A branch** is a session of the settings' branch role, going out as one of that role's seats that stands on
   the run's road — the seats walked in the order the role gives them, on the search line and the branch
   instructions, with the record the run's and `branchOf` the run's id, `pages` the run's `branchPages`,
@@ -399,7 +404,10 @@ link, because those are what the runner, and nothing else, gives a run.
   while its run is running; its session stands on that demand, naming it as `demandId`, and it is given back
   as the branch ends (`docs/api.md`, 「The engine」).
 - **A branch ends** `completed` or `failed`, its session ended and its demand given back; a caller that lets go
-  of the ask ends it the same way.
+  of the ask ends it the same way, and one that had not ended leaves the journal. This unit's stop answers a
+  waiting ask 503 `stopping` and keeps the branch, its session and its card, for the same ask after the start.
+- **A branch nobody will ask for again is ended:** once a turn sent before a restart has answered, and as the
+  run's work ends, each unfinished branch is interrupted, its session ended and its card given back.
 
 ## The document
 
@@ -893,7 +901,8 @@ daemon finishes, held first to the shape the deep dive asked for.
   with the shape the chat agent answers in: one or two short lines in the owner's language and its own
   voice, then the link, and no grounds, sources or document text in the chat.
 - **A result that could not be filed** is told whole; **a run with no answer** is told what it could not do;
-  **a cut run** hands what it had written as unfinished, or one line saying the work was cut off.
+  **a cut run** hands what it had written as unfinished, or one line saying the work was cut off, each with the
+  reason it closed with.
 - **A run that failed or was cut says so at once:** its instruction carries the receiver's fixed line
   `research-failed` with the run and the reason it closed with, which the receiver says into the room as it
   takes the instruction; the instruction itself goes to the chat agent as before, to explain.
@@ -980,7 +989,8 @@ daemon finishes, held first to the shape the deep dive asked for.
   interrupt alike. The routes accept no connection from then on, the loop starts no scan, pass or pull
   again, and the deep dive's pull takes no try.
 - **What is in flight is given `stop_seconds` to end** (`docs/settings.md`): a call the routes are
-  answering is answered, a branch's ask among them, and a run filing its end is waited on.
+  answering is answered and a run filing its end is waited on. A waiting branch's ask is answered at once, 503
+  `stopping` (「Branches」).
 - **A run at its work leaves it at once, as it stands:** no session is ended, no card given back, the row is
   not closed and no room is told. The turn in flight goes on at agency, its row in the journal
   (`docs/store.md`, `research_turns`). A run already filing its end is not interrupted, so its document is
@@ -1001,7 +1011,8 @@ daemon finishes, held first to the shape the deep dive asked for.
   `resumed` once for each start. The runs go on apart from the start, so the routes do not wait on them.
 - **A session no turn in flight stands in is ended** once its turn is over, a closed run's page check's among
   them, and that check stays pending, asked again on its page's retry wait. A demand whose run is not open,
-  or a branch's that no journaled turn names, is given back.
+  or a branch's that no turn in flight on a session names, is given back. A branch's session stands until the
+  branch is asked again or ended (「Branches」).
 - **A run that cannot go on is cut at once:** one whose launch, or, for a running run, whose seat, was not
   kept or does not read, one that cannot be composed from them, or a deep dive's that no try holds, the stop
   having come before the try kept it. It closes `cut` with that reason, its sessions are ended, and its room,

@@ -799,7 +799,6 @@ pub async fn sent_turn(
         .keep_turn_sent(run, turn.name, session, &key)
         .map_err(|why| Fault::kept(format!("the turn {} was not journaled: {why}", turn.name)))?;
       body["key"] = json!(key);
-      app.replayed(run);
     }
     let answered = app.peers.send_turn(session, &body).await?;
     if answered["ending"].as_str() != Some(CARD_TAKEN) {
@@ -1126,6 +1125,7 @@ async fn go(app: Arc<App>, going: Going, signal: Arc<tokio::sync::Notify>, resum
     return;
   };
   app.replayed(run);
+  crate::branches::end_unclaimed(&app, run).await;
   // The session the run last stood in is ended once its work has come to its end; every session before it was
   // ended as the next took its place (`docs/runner.md`, 「Ending a session」).
   if let Some(session) = sitting.session.take() {
@@ -1571,6 +1571,7 @@ async fn turn(
     }
     _ => None,
   };
+  let attached = attach.is_some();
   let title = format!("{} research {}", going.line, going.run);
   let body = turn_body(
     prompt,
@@ -1589,6 +1590,7 @@ async fn turn(
   }
   let session = sitting.session.clone().ok_or_else(|| format!("{what}: the run holds no session"))?;
   let journaled = Journaled { name, attach };
+  app.replayed(going.run);
   let answered = match sent_turn(app, going.run, &session, &body, Some(journaled)).await {
     Ok(answered) => answered,
     Err(fault) if fault.away => left_to_the_stop().await,
@@ -1629,6 +1631,10 @@ async fn turn(
     }
     Err(fault) => return Err(turn_faulted(app, going, name, fault, &what).await),
   };
+  // The turn an earlier process sent has answered, so no branch it opened is asked for any more.
+  if attached {
+    crate::branches::end_unclaimed(app, going.run).await;
+  }
   let text = written(&answered);
   if text.trim().is_empty() {
     let why = wrote_nothing(name, &answered);
@@ -1671,7 +1677,7 @@ async fn turn_faulted(app: &App, going: &Going, name: &str, fault: Fault, what: 
 }
 
 // A call this unit's stop ended is no answer: the work waiting on it goes no further, and `go` drops it.
-async fn left_to_the_stop() -> ! {
+pub(crate) async fn left_to_the_stop() -> ! {
   std::future::pending().await
 }
 

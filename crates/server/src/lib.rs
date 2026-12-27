@@ -48,6 +48,8 @@ pub const VERSION: &str = match option_env!("BMO_VERSION") {
   None => env!("CARGO_PKG_VERSION"),
 };
 
+type BranchLock = Arc<tokio::sync::Mutex<()>>;
+
 /// Everything the routes and the loop share.
 pub struct App {
   pub settings: Arc<config::Settings>,
@@ -70,6 +72,8 @@ pub struct App {
   pub run_stops: Mutex<HashMap<i64, Arc<tokio::sync::Notify>>>,
   /// The runs walking their flow again off their journal, whose writes were made the first time through.
   pub replaying: Mutex<HashSet<i64>>,
+  /// One lock for each run's branch over an angle, so it has one carrier at a time.
+  branch_locks: Mutex<HashMap<(i64, String), BranchLock>>,
 }
 
 impl App {
@@ -98,6 +102,7 @@ impl App {
       stop,
       run_stops: Mutex::default(),
       replaying: Mutex::default(),
+      branch_locks: Mutex::default(),
     }))
   }
 }
@@ -115,6 +120,11 @@ impl App {
     if let Some(signal) = self.run_stops.lock().unwrap_or_else(|e| e.into_inner()).get(&run) {
       signal.notify_one();
     }
+  }
+
+  pub(crate) fn branch_lock(&self, run: i64, angle: &str) -> BranchLock {
+    let mut locks = self.branch_locks.lock().unwrap_or_else(|e| e.into_inner());
+    locks.entry((run, angle.to_owned())).or_default().clone()
   }
 
   /// A run entered as walking its flow again.
