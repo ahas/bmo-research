@@ -77,6 +77,11 @@ fn take_up_run(app: &Arc<App>, row: &ResearchRunRow) -> Result<(), String> {
   let launched = app.store.launched(row.id)?.ok_or("what it was launched with is not kept")?;
   let launched: Launched = serde_json::from_value(launched)
     .map_err(|e| format!("what it was launched with does not read: {e}"))?;
+  // A stop between a deep dive's launch and its try keeping the run leaves one no try waits on, and the try's
+  // item is asked again.
+  if matches!(launched.filing, Filing::Page(_)) && !app.store.research_run_tried(row.id)? {
+    return Err("no deep dive's try holds it".to_owned());
+  }
   let resumed = match row.state {
     ResearchRunState::Running => {
       let seat = app.store.seat(row.id)?.ok_or("the seat it went out on is not kept")?;

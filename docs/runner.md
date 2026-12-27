@@ -1003,8 +1003,9 @@ daemon finishes, held first to the shape the deep dive asked for.
   them, and that check stays pending, asked again on its page's retry wait. A demand whose run is not open,
   or a branch's that no journaled turn names, is given back.
 - **A run that cannot go on is cut at once:** one whose launch, or, for a running run, whose seat, was not
-  kept or does not read, or one that cannot be composed from them. It closes `cut` with that reason, its
-  sessions are ended, and its room is told.
+  kept or does not read, one that cannot be composed from them, or a deep dive's that no try holds, the stop
+  having come before the try kept it. It closes `cut` with that reason, its sessions are ended, and its room,
+  where it has one, is told.
 - **A notice to an agent under way** at the restart is given back: its session is ended once its turn is over,
   and then everything its owner `research:notice:<itemId>` holds is given back, so the checkout is never let go
   under a turn still going (`docs/api.md`, 「The notices」); it is not told again.

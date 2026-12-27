@@ -207,6 +207,32 @@ async fn a_run_taken_up_asks_nothing_answered_again_and_tells_its_room_once() {
   }
 }
 
+/// A deep dive's run no try holds is cut at the start, not taken up: its item is asked again.
+#[tokio::test]
+async fn a_page_run_no_try_holds_is_cut_at_the_start() {
+  let (ground, _base, _client) = served().await;
+  ground.world.lock().unwrap().holding = true;
+  let filing = Filing::Page(PageAsk::default());
+  launch(ground.app.clone(), basic_ask(), filing, Some(support::account()), None)
+    .await
+    .unwrap();
+  until("the run's first turn", || !ground.turns_named("research-1").is_empty()).await;
+  ground.app.stop.ask();
+  left(&ground).await;
+
+  let settings = (*ground.app.settings).clone();
+  let store = Store::open(&settings.store_dir()).unwrap();
+  let next = App::new(settings, store, "test-token".into()).unwrap();
+  assert_eq!(
+    research_server::runner::sweep(&next).await,
+    Swept {
+      taken_up: 0,
+      cut: 1
+    }
+  );
+  assert_eq!(next.store.research_run(1).unwrap().outcome.as_deref(), Some("cut"));
+}
+
 /// A session's end that agency never answers before this unit's stop keeps its hold in the store, for the
 /// next start to end it (`docs/runner.md`, 「Agency away」, 「A restart」).
 #[tokio::test]
