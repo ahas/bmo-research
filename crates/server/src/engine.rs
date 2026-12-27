@@ -83,7 +83,16 @@ pub async fn run_card(app: &App, run: i64, road: &Road, model: &Watched) -> Opti
     crate::unread(&format!("research run {run} was not read"), crate::runner::standing(app, run))
       .unwrap_or(true)
   };
-  asked(app, run, road, model, &wanted).await
+  let held = match crate::unread("the run's demand was not read", app.store.run_demand_held(run)).flatten()
+  {
+    Some((id, service)) if service == model.service => Some(id),
+    Some((id, _)) => {
+      give_back(app, id).await;
+      None
+    }
+    None => None,
+  };
+  asked(app, run, road, model, held, &wanted).await
 }
 
 /// What one asking of the master came to.
@@ -131,7 +140,8 @@ async fn ask_once(
   if demand.granted() { Card::Granted(demand.id) } else { Card::Waiting(demand) }
 }
 
-/// One card asked of the master and waited on until it is granted: the demand kept in the store the while, the
+/// One card asked of the master, or the demand `held` of an earlier process read, and waited on until it is
+/// granted: the demand kept in the store the while, the
 /// wait told to the run's owner once past `restore_wait_minutes`, and nothing left held where `wanted` answers that
 /// the work it was asked for no longer stands.
 async fn asked(
@@ -139,6 +149,7 @@ async fn asked(
   run: i64,
   road: &Road,
   model: &Watched,
+  mut held: Option<i64>,
   wanted: &(dyn Fn() -> bool + Sync),
 ) -> Option<i64> {
   let (key, words) = (format!("run:{run}"), format!("research run {run}"));
@@ -167,7 +178,6 @@ async fn asked(
     .as_object_mut()
     .expect("a demand is an object")
     .extend(app.settings.engine.demand_terms());
-  let mut held: Option<i64> = None;
   let granted = loop {
     if !wanted() {
       if let Some(id) = held {
@@ -263,14 +273,16 @@ pub async fn give_back(app: &App, id: i64) {
   }
 }
 
-/// Every demand the store holds given back, at the daemon's start and at its stop once every run it held open
-/// is closed, when no run it asked is still under way. Answers how many were.
-pub async fn give_back_all(app: &App) -> usize {
-  let held = crate::unread("the held demands were not read", app.store.demands()).unwrap_or_default();
-  for id in &held {
+/// At the daemon's start, every demand no run or branch will stand on again given back: one whose run is not
+/// open, and a branch's that no journaled turn names. A run taken up stands on its own again. Answers how many
+/// were.
+pub async fn give_back_unclaimed(app: &App) -> usize {
+  let left =
+    crate::unread("the demands unclaimed were not read", app.store.demands_unclaimed()).unwrap_or_default();
+  for id in &left {
     give_back(app, *id).await;
   }
-  held.len()
+  left.len()
 }
 
 /// Every demand left behind given back: one whose run has closed, or whose run no longer stands.

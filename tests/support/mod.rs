@@ -270,6 +270,8 @@ pub struct World {
   /// The translations out at once now, and the most that ever were.
   pub translating: u32,
   pub translating_most: u32,
+  /// While set, every document posted waits before it is filed.
+  pub filing_holding: bool,
   /// The documents filed with `POST /documents`, as the archive answers them.
   pub posted: Vec<Value>,
   pub next_document: i64,

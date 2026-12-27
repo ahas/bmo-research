@@ -1,6 +1,6 @@
 //! A stop (`docs/runner.md`, 「A stop」): the signals that ask it, the word every part of the daemon that starts
-//! work reads, and the routes served until it is asked, then drained for `stop_seconds` before what is still in
-//! flight is handed back.
+//! work reads, and the routes served until it is asked, then drained for `stop_seconds`. A run still open is
+//! left as it stands, for the next start to take up.
 
 use std::future::IntoFuture;
 use std::sync::Arc;
@@ -10,9 +10,7 @@ use tokio::net::TcpListener;
 use tokio::sync::watch;
 
 use crate::App;
-use crate::engine;
 use crate::routes;
-use crate::runner;
 
 /// Whether a stop was asked, and how many tells are in hand, which the stop waits for since each is told once.
 pub struct Stop {
@@ -117,8 +115,8 @@ impl Signals {
 }
 
 /// The routes answered on `listener` until the stop is asked; then no connection is accepted, the calls being
-/// answered and the runs under way are given `stop_seconds` to end, what has not ended is handed back, and
-/// every tell to a room still in hand is waited on to its answer.
+/// answered and the runs filing their end are given `stop_seconds` to end, and every tell to a room still in
+/// hand is waited on to its answer.
 pub async fn serve(app: Arc<App>, listener: TcpListener) -> Result<(), String> {
   let asked = {
     let app = app.clone();
@@ -146,36 +144,19 @@ pub async fn serve(app: Arc<App>, listener: TcpListener) -> Result<(), String> {
     if let Err(why) = served {
       eprintln!("bmo-research: the routes ended with a fault while stopping: {why}");
     }
-    runs_closed(&app).await;
+    runs_left(&app).await;
   };
   let bound = Duration::from_secs(app.settings.stop_seconds);
   if tokio::time::timeout(bound, drained).await.is_err() {
     eprintln!("bmo-research: what was in flight did not end within {}s of the stop", bound.as_secs());
   }
-  hand_back(&app).await;
   app.stop.told().await;
   Ok(())
 }
 
-/// Ends once the store holds no research run open.
-async fn runs_closed(app: &App) {
-  loop {
-    if app.store.open_research_runs().is_ok_and(|open| open.is_empty()) {
-      return;
-    }
+/// Ends once no run's task still goes: each leaves its work at the stop, save one filing its end.
+async fn runs_left(app: &App) {
+  while !app.run_stops.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
     tokio::time::sleep(app.settings.paces.look).await;
-  }
-}
-
-/// What is still in flight once the drain ends handed back: every open run cut and what it held given back,
-/// every place given back, then every card demand the store holds.
-async fn hand_back(app: &Arc<App>) {
-  let cut = runner::hand_back(app).await;
-  if cut > 0 {
-    eprintln!("bmo-research: {cut} research runs under way at the stop were closed as cut");
-  }
-  let given = engine::give_back_all(app).await;
-  if given > 0 {
-    eprintln!("bmo-research: {given} card demands held at the stop were given back");
   }
 }

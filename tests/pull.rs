@@ -7,9 +7,9 @@
 use crate::support;
 
 use bmo_research_client::{ItemState, Running, Shape};
-use research_server::dive::tick;
-use research_server::pull;
-use research_server::words;
+use research_server::dive::{take_up, tick};
+use research_server::store::Store;
+use research_server::{App, pull, words};
 use serde_json::Value;
 use support::{Filed, Ground, until};
 
@@ -78,6 +78,41 @@ async fn a_watched_road_starts_no_more_tries_than_its_pool_may_use() {
     handle.await.unwrap();
   }
   until("both items reported", || count(&ground, ItemState::Reported) == 2).await;
+}
+
+#[tokio::test]
+async fn a_try_taken_up_after_a_restart_fills_its_watched_road_until_its_run_ends() {
+  let ground = support::ground(|_| {}).await;
+  ground.world.lock().unwrap().held_runs.insert(1);
+  file_all(&ground, 1..=2);
+  for name in ["a", "b"] {
+    ask(&ground, "it", name, Shape::Investigation);
+  }
+  let started = tick(&ground.app).await;
+  until("the try's first turn", || !ground.turns_named("research-1").is_empty()).await;
+  for handle in &started {
+    handle.abort();
+  }
+  let settings = (*ground.app.settings).clone();
+  let store = Store::open(&settings.store_dir()).unwrap();
+  let next = App::new(settings, store, "test-token".into()).unwrap();
+  take_up(&next);
+
+  assert_eq!(tick(&next).await.len(), 0, "the try taken up stands on the one card");
+  ground.world.lock().unwrap().held_runs.clear();
+  until("the run's try ended", || count(&ground, ItemState::Reported) == 1).await;
+  let mut more = Vec::new();
+  for _ in 0..1_000 {
+    more = tick(&next).await;
+    if !more.is_empty() {
+      break;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+  }
+  assert_eq!(more.len(), 1, "the card is free once that run has ended");
+  for handle in more {
+    handle.await.unwrap();
+  }
 }
 
 #[tokio::test]

@@ -210,8 +210,23 @@ pub fn take_up(app: &Arc<App>) {
         let _ = app.store.requeue(run.id, "failed", None, why, app.settings.retries);
       }
       Some(run_id) => {
+        // A try taken up stands in its road's count as one the pull took, counted before any pull reads it.
+        let category = crate::unread(
+          &format!("try {}'s category was not read", run.id),
+          app.store.category(&run.category_name),
+        );
+        let road = category.map(|category| road(app, &category));
+        if let Some(road) = &road {
+          app.places.take_out(road);
+        }
         let app = app.clone();
-        tokio::spawn(async move { carry(app, run.id, Some(run_id)).await });
+        tokio::spawn(async move {
+          carry(app.clone(), run.id, Some(run_id)).await;
+          if let Some(road) = road {
+            app.places.gave_back(&road);
+            app.places.wake();
+          }
+        });
       }
     }
   }

@@ -2,11 +2,6 @@
 
 use super::*;
 
-/// How long a stop waits for the sessions its runs held to end once its drain has ended. The drain already gave
-/// what was in flight its time, so a turn still running past it is not waited on again: the end stays asked, the
-/// hold stays held, and the next start ends it once its turn is over (`docs/runner.md`, 「A stop」).
-const END_ON_STOP: Duration = Duration::from_secs(10);
-
 /// Everything an owner held of agency given back by the owner's release; the sessions agency ended with it, or
 /// none where the release did not go through.
 async fn release_owner(peers: &Peers, owner: &str) -> Option<Vec<String>> {
@@ -19,17 +14,35 @@ async fn release_owner(peers: &Peers, owner: &str) -> Option<Vec<String>> {
   }
 }
 
-/// A daemon's start (`docs/runner.md`, 「A restart」): every run its store holds open closed as cut and its room
-/// told, each session a run left standing ended once its turn is over, and each notice to an agent left under
-/// way given back the same way. Answers how many were cut.
-pub async fn sweep(app: &Arc<App>) -> usize {
-  let (cut, sessions) =
-    give_back_runs(app, "the research unit restarted while the run was under way").await;
-  // A session left standing — the rounds' beside the first, a page check's, or one still in a turn — is ended
-  // once its turn is over.
-  for (run, session) in sessions {
-    let app = app.clone();
-    tokio::spawn(async move { end_session(&app, run, &session).await });
+/// What a start made of the runs it found open.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Swept {
+  pub taken_up: usize,
+  pub cut: usize,
+}
+
+/// A daemon's start (`docs/runner.md`, 「A restart」): every run its store holds open taken up where it stood, or,
+/// where it cannot go on, closed as cut and its room told; each session no turn in flight stands in ended once
+/// its turn is over; and each notice to an agent left under way given back the same way.
+pub async fn sweep(app: &Arc<App>) -> Swept {
+  // A closed run's page check may have left its session standing.
+  for (run, _, session) in
+    crate::unread("the closed runs' holds were not read", app.store.closed_holds()).unwrap_or_default()
+  {
+    end_left(app, run, session);
+  }
+  let mut swept = Swept::default();
+  for row in crate::unread("the open research runs were not read", app.store.open_research_runs())
+    .unwrap_or_default()
+  {
+    match take_up_run(app, &row) {
+      Ok(()) => swept.taken_up += 1,
+      Err(why) => {
+        cut_left(app, &row, &format!("the research unit restarted and could not take the run up: {why}"))
+          .await;
+        swept.cut += 1;
+      }
+    }
   }
   // A notice to an agent under way holds a slot and a session under its item: the session is ended once its
   // turn is over, and only then is everything its owner holds given back, so the checkout is not let go under
@@ -55,29 +68,75 @@ pub async fn sweep(app: &Arc<App>) -> usize {
       }
     });
   }
-  cut
+  swept
 }
 
-/// A daemon's stop once its drain has ended (`docs/runner.md`, 「A stop」): every run its store still holds open
-/// closed as cut and its room told, and every session it held ended as a start would end it, those ends waited
-/// on together up to `END_ON_STOP`. A session still in a turn by then keeps its hold for the next start.
-/// Answers how many were cut.
-pub async fn hand_back(app: &Arc<App>) -> usize {
-  let (cut, sessions) = give_back_runs(app, "the research unit stopped while the run was under way").await;
-  let ends: Vec<_> = sessions
-    .into_iter()
-    .map(|(run, session)| {
-      let app = app.clone();
-      tokio::spawn(async move { end_session(&app, run, &session).await })
-    })
-    .collect();
-  let _ = tokio::time::timeout(END_ON_STOP, async move {
-    for end in ends {
-      let _ = end.await;
+/// A run left open set going again from what was kept of it, on a task of its own; why it cannot go on where it
+/// cannot.
+fn take_up_run(app: &Arc<App>, row: &ResearchRunRow) -> Result<(), String> {
+  let launched = app.store.launched(row.id)?.ok_or("what it was launched with is not kept")?;
+  let launched: Launched = serde_json::from_value(launched)
+    .map_err(|e| format!("what it was launched with does not read: {e}"))?;
+  let resumed = match row.state {
+    ResearchRunState::Running => {
+      let seat = app.store.seat(row.id)?.ok_or("the seat it went out on is not kept")?;
+      let seat: Seat =
+        serde_json::from_value(seat).map_err(|e| format!("the seat it went out on does not read: {e}"))?;
+      let road = Road {
+        provider: row.provider.clone(),
+        model: row.model.clone(),
+        record: row.record.clone(),
+      };
+      Some((road, seat))
     }
-  })
-  .await;
-  cut
+    _ => None,
+  };
+  let in_flight: Vec<String> = app
+    .store
+    .research_turns(row.id)?
+    .into_iter()
+    .filter(|turn| turn.end.is_none())
+    .filter_map(|turn| turn.session)
+    .collect();
+  let held = app.store.holds(row.id)?;
+  // Logged before the run is composed, which enters it as replaying, where nothing is logged.
+  note(
+    app,
+    row.id,
+    "resumed",
+    "The research unit restarted, and the run goes on from where it stood.",
+  );
+  let going = assemble(app, row, launched, Vec::new())?;
+  for (_, session) in held.into_iter().filter(|(_, session)| !in_flight.contains(session)) {
+    end_left(app, row.id, session);
+  }
+  let signal = app.run_stop_signal(row.id);
+  tokio::spawn(go(app.clone(), going, signal, resumed));
+  Ok(())
+}
+
+// A session left standing ended once its turn is over, on a task of its own.
+fn end_left(app: &Arc<App>, run: i64, session: String) {
+  let app = app.clone();
+  tokio::spawn(async move { end_session(&app, run, &session).await });
+}
+
+/// A run left open that cannot go on closed as cut for `why`, its sessions ended and its room told.
+async fn cut_left(app: &Arc<App>, row: &ResearchRunRow, why: &str) {
+  let held = crate::unread(&format!("run {}'s holds were not read", row.id), app.store.holds(row.id));
+  for (_, session) in held.unwrap_or_default() {
+    end_left(app, row.id, session);
+  }
+  let closed = crate::unread(
+    &format!("run {} was not closed", row.id),
+    app.store.close_research_run(row.id, "cut", Some(why), None),
+  );
+  if closed == Some(true) {
+    note(app, row.id, "ended", &format!("The research was cut: {why}."));
+    if row.tells {
+      tell(app, row.id, &cut_instruction(row, why)).await;
+    }
+  }
 }
 
 /// One run stopped by its owner: its row closed as cut, its task told to leave its work, and every session it
@@ -95,47 +154,4 @@ pub async fn stop_run(app: &Arc<App>, run: i64) -> Result<bool, String> {
     }
   }
   Ok(true)
-}
-
-/// Every run held open closed as cut for `why` and its room told, and every session it or a closed run's page
-/// check still held answered back, to be ended. A run is closed before what it held is let go, so its own task,
-/// where one still goes, finds it closed and tells no room again. Answers how many were cut, and the sessions
-/// still held, by run.
-async fn give_back_runs(app: &Arc<App>, why: &str) -> (usize, Vec<(i64, String)>) {
-  let open = match app.store.open_research_runs() {
-    Ok(open) => open,
-    Err(why) => {
-      eprintln!("bmo-research: the open research runs could not be read: {why}");
-      return (0, Vec::new());
-    }
-  };
-  // What each run held is read before any is closed, so a run closed here is counted once.
-  let mut held: Vec<(i64, String)> = Vec::new();
-  for (run, _, value) in
-    crate::unread("the closed runs' holds were not read", app.store.closed_holds()).unwrap_or_default()
-  {
-    held.push((run, value));
-  }
-  for row in &open {
-    held.extend(
-      crate::unread(&format!("run {}'s holds were not read", row.id), app.store.holds(row.id))
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|(kind, _)| kind == SESSION)
-        .map(|(_, value)| (row.id, value)),
-    );
-  }
-  for row in &open {
-    let closed = crate::unread(
-      &format!("run {} was not closed", row.id),
-      app.store.close_research_run(row.id, "cut", Some(why), None),
-    );
-    if closed == Some(true) {
-      note(app, row.id, "ended", &format!("The research was cut: {why}."));
-      if row.tells {
-        tell(app, row.id, &cut_instruction(row, why)).await;
-      }
-    }
-  }
-  (open.len(), held)
 }

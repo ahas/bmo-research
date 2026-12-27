@@ -165,7 +165,13 @@ pub(super) async fn seats_of(app: &App, going: &Going) -> Vec<Seat> {
 /// names, and else the master's grant for that engine, waited on however long it takes (`docs/design.md`, 「The engine a
 /// run needs」).
 pub(super) async fn card_for(app: &App, going: &Going, seat: &Seat) -> Option<i64> {
-  let model = crate::engine::watched(app, &seat.provider, &seat.model).await?;
+  let Some(model) = crate::engine::watched(app, &seat.provider, &seat.model).await else {
+    // A card a run held before a restart is no use on a road the watch no longer names.
+    if let Ok(Some(kept)) = app.store.run_demand(going.run) {
+      crate::engine::give_back(app, kept).await;
+    }
+    return None;
+  };
   crate::engine::run_card(app, going.run, &(seat.provider.clone(), seat.model.clone()), &model).await
 }
 
@@ -256,8 +262,8 @@ impl Seating {
   /// A review's standing: the settings' checking road, the review's instructions, the run's record opening no branch, and the reading
   /// capabilities the settings grant alone — the reviewer opens the pages a document cites and reads its
   /// rulebooks, and holds nothing that files or tells.
-  pub(super) fn review(app: &App, going: &Going, road: &Road) -> Seating {
-    let asked_by = going.seats.first().and_then(|seat| seat.asked_by.clone());
+  pub(super) fn review(app: &App, going: &Going, road: &Road, sitting: &Sitting) -> Seating {
+    let asked_by = sitting.seat.as_ref().and_then(|seat| seat.asked_by.clone());
     let mut reader = Seating {
       seat: review_seat(&going.held, asked_by),
       system: going.review.clone(),
@@ -419,7 +425,7 @@ pub(super) async fn started_on(
   demand: Option<i64>,
   seating: &Seating,
 ) -> Result<String, Fault> {
-  start_session(
+  let started = start_session(
     app,
     going.run,
     &Start {
@@ -432,5 +438,9 @@ pub(super) async fn started_on(
       demand,
     },
   )
-  .await
+  .await;
+  match started {
+    Err(fault) if fault.away => left_to_the_stop().await,
+    started => started,
+  }
 }

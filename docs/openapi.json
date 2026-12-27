@@ -1743,7 +1743,7 @@
             "type": "integer"
           },
           "kind": {
-            "description": "`asked`, `admitted`, `answer`, `round`, `branch`, `whole`, `narration`, `filed`, `told` or `ended`",
+            "description": "`asked`, `admitted`, `resumed`, `answer`, `round`, `branch`, `whole`, `narration`, `filed`, `told` or `ended`",
             "type": "string"
           },
           "runId": {

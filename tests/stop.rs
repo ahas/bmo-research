@@ -1,8 +1,8 @@
 //! A stop (`docs/runner.md`, 「A stop」) against stand-in agency, documents and receiver servers: the routes
 //! accept no connection once it is asked; a run, a branch's ask and a room's tell under way within
-//! `stop_seconds` end as they would; a run still under way at the bound is closed cut, its room told once and
-//! what it held given back by its owner before the stop ends; and the daemon as its own process, stopped by
-//! SIGTERM in the middle of a deep dive and started again, takes the cut try up again uncounted.
+//! `stop_seconds` end as they would, a run filing its end among them; a run still at its work is left open with
+//! what it holds; and the daemon as its own process, stopped by SIGTERM in the middle of a deep dive and started
+//! again, goes on with the same run.
 
 use crate::support;
 
@@ -64,44 +64,50 @@ async fn refusing(address: std::net::SocketAddr) {
 }
 
 #[tokio::test]
-async fn a_run_still_under_way_at_the_bound_is_cut_its_room_told_and_its_holds_given_back() {
-  let ground = support::ground(|s| s.stop_seconds = 0).await;
+async fn a_run_at_its_work_is_left_open_with_its_session_and_card_and_no_room_told() {
+  let ground = support::ground(|s| s.stop_seconds = 600).await;
   let (address, serving) = served(&ground).await;
-  ground.world.lock().unwrap().holding = true;
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.holding = true;
+    world.agents = Some(serde_json::json!([
+      {"name": "seat-01", "provider": "registered", "model": "flash-next", "enabled": true}
+    ]));
+  }
   asked(&ground, address, Some(5)).await;
 
   ground.app.stop.ask();
   tokio::time::timeout(Duration::from_secs(10), serving).await.unwrap().unwrap().unwrap();
 
-  let run = ground.app.store.research_run(1).unwrap();
-  assert_eq!((run.state, run.outcome.as_deref()), (ResearchRunState::Closed, Some("cut")));
-  assert_eq!(run.error.as_deref(), Some("the research unit stopped while the run was under way"));
-  assert!(
-    ground.world.lock().unwrap().owners_released.is_empty(),
-    "a stop releases no owner: a run holds no slot, only its sessions"
-  );
-  assert!(!ground.asked_path("agency", "DELETE", "/sessions/").is_empty(), "its session is ended");
-  let told = ground.asked_path("receiver", "POST", "/instructions");
-  assert_eq!(told.len(), 1, "the room is told once, by the stop");
-  assert_eq!(told[0].body["room"].as_i64(), Some(5));
+  assert_eq!(ground.app.store.research_run(1).unwrap().state, ResearchRunState::Running);
+  assert_eq!(ground.app.store.holds(1).unwrap().len(), 1, "its session stays held");
+  assert_eq!(ground.app.store.demands().unwrap().len(), 1, "its card stays asked");
+  assert!(ground.asked_path("agency", "DELETE", "/sessions/").is_empty());
+  assert!(ground.asked_path("cards", "DELETE", "/demands/").is_empty());
+  assert!(ground.asked_path("receiver", "POST", "/instructions").is_empty(), "no room is told");
   assert!(TcpStream::connect(address).await.is_err(), "the routes accept no connection");
 }
 
 #[tokio::test]
-async fn a_run_that_ends_within_the_bound_closes_as_it_would_while_no_connection_is_accepted() {
+async fn a_run_filing_its_end_within_the_bound_closes_as_it_would_while_no_connection_is_accepted() {
   let ground = support::ground(|s| s.stop_seconds = 600).await;
   let (address, serving) = served(&ground).await;
-  ground.world.lock().unwrap().holding = true;
+  ground.world.lock().unwrap().filing_holding = true;
   asked(&ground, address, None).await;
+  until("the run's filing", 30, async || {
+    !ground.asked_path("documents", "POST", "/documents").is_empty()
+  })
+  .await;
 
   ground.app.stop.ask();
   refusing(address).await;
-  assert!(!serving.is_finished(), "the stop waits for the run under way");
-  ground.world.lock().unwrap().holding = false;
+  assert!(!serving.is_finished(), "the stop waits for the run filing its end");
+  ground.world.lock().unwrap().filing_holding = false;
   tokio::time::timeout(Duration::from_secs(30), serving).await.unwrap().unwrap().unwrap();
 
   let run = ground.app.store.research_run(1).unwrap();
   assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
+  assert_eq!(ground.world.lock().unwrap().posted.len(), 1, "filed once");
 }
 
 #[tokio::test]
@@ -129,10 +135,7 @@ async fn a_branch_s_ask_under_way_at_the_stop_is_answered_on_its_open_connection
     (end.state, end.notes.as_str()),
     (BranchState::Completed, "notes of research-1-branch-1")
   );
-  assert!(!serving.is_finished(), "the stop still waits for the branch's run");
-  ground.app.store.close_research_run(run, "answered", None, None).unwrap();
   tokio::time::timeout(Duration::from_secs(10), serving).await.unwrap().unwrap().unwrap();
-  assert_eq!(ground.app.store.research_run(run).unwrap().outcome.as_deref(), Some("answered"));
 }
 
 #[tokio::test]
@@ -153,7 +156,7 @@ async fn a_room_s_tell_in_hand_at_the_stop_is_waited_on_to_its_answer() {
   assert_eq!(run.outcome.as_deref(), Some("cut"), "the run closed itself before its tell");
 
   ground.app.stop.ask();
-  until("the hand-back", 5, async || {
+  until("the cut run's session ended", 5, async || {
     !ground.asked_path("agency", "DELETE", "/sessions/").is_empty()
   })
   .await;
@@ -211,7 +214,7 @@ async fn terminate(mut daemon: Child) -> std::process::ExitStatus {
 }
 
 #[tokio::test]
-async fn a_daemon_stopped_by_sigterm_in_a_deep_dive_and_started_again_takes_its_try_up_again() {
+async fn a_daemon_stopped_by_sigterm_in_a_deep_dive_and_started_again_goes_on_with_the_same_run() {
   let ground = support::ground(|_| {}).await;
   let item = ground
     .app
@@ -224,7 +227,7 @@ async fn a_daemon_stopped_by_sigterm_in_a_deep_dive_and_started_again_takes_its_
     let mut world = ground.world.lock().unwrap();
     world.holding = true;
     world.filed.insert(
-      2,
+      1,
       support::Filed {
         id: 702,
         title: "Report A".into(),
@@ -253,34 +256,40 @@ async fn a_daemon_stopped_by_sigterm_in_a_deep_dive_and_started_again_takes_its_
   assert!(stopped.success(), "the first process drained and ended on SIGTERM: {stopped}");
 
   let store = &ground.app.store;
-  let cut = store.research_run(1).unwrap();
-  assert_eq!(
-    (cut.state, cut.outcome.as_deref(), cut.error.as_deref()),
-    (
-      ResearchRunState::Closed,
-      Some("cut"),
-      Some("the research unit stopped while the run was under way")
-    )
-  );
+  assert_eq!(store.research_run(1).unwrap().state, ResearchRunState::Running);
   assert!(
-    ground.world.lock().unwrap().owners_released.is_empty(),
-    "the run's holds are ended session by session, given back by no owner"
+    ground.asked_path("agency", "DELETE", "/sessions/").is_empty(),
+    "its session is left standing"
   );
-  assert!(!ground.asked_path("agency", "DELETE", "/sessions/").is_empty(), "its session is ended");
 
-  ground.world.lock().unwrap().holding = false;
   let second = start(&ground.root, 2);
-  until("the cut try taken up again", 30, async || {
-    store.research_run(2).is_ok_and(|run| run.state == ResearchRunState::Closed)
+  until("the turn in flight sent again", 30, async || {
+    ground.turns_named("research-1").len() == 2
+  })
+  .await;
+  let sends: Vec<(String, serde_json::Value)> = ground
+    .asked_path("agency", "POST", "/sessions/")
+    .into_iter()
+    .filter(|a| a.body["name"] == "research-1")
+    .map(|a| (a.path, a.body["key"].clone()))
+    .collect();
+  assert_eq!(sends[0], sends[1], "into the same session under the same key");
+  ground.world.lock().unwrap().holding = false;
+  until("the run's end taken by its try", 30, async || {
+    store
+      .runs(Some(item), None, None, 10)
+      .unwrap()
+      .items
+      .iter()
+      .all(|run| run.state.as_str() != "running")
   })
   .await;
   let stopped = terminate(second).await;
   assert!(stopped.success(), "the second process drained and ended on SIGTERM: {stopped}");
 
-  assert_eq!(store.research_run(2).unwrap().outcome.as_deref(), Some("answered"));
+  assert_eq!(store.research_run(1).unwrap().outcome.as_deref(), Some("answered"));
+  assert!(store.research_run(2).is_err(), "no second run is asked");
   let tries = store.runs(Some(item), None, None, 10).unwrap().items;
-  let states: Vec<&str> = tries.iter().rev().map(|run| run.state.as_str()).collect();
-  assert_eq!(states.first(), Some(&"cut"), "the try the stop cut: {states:?}");
-  assert_eq!(tries.len(), 2, "taken up again once: {states:?}");
-  assert_eq!(store.item(item).unwrap().tries, 1, "the cut try is not counted");
+  assert_eq!(tries.len(), 1, "the same try");
+  assert_eq!(store.item(item).unwrap().tries, 1);
 }

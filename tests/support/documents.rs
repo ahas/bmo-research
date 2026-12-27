@@ -38,6 +38,9 @@ async fn documents_list(
   if let Some(refused) = keep_owned(&w, &headers, &method, &uri, &body) {
     return refused;
   }
+  while method == Method::POST && w.lock().unwrap().filing_holding {
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+  }
   let mut world = w.lock().unwrap();
   if method == Method::POST {
     let mut document: Value = serde_json::from_slice(&body).unwrap_or_default();

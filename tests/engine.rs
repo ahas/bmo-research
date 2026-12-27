@@ -10,11 +10,13 @@ use crate::support;
 
 use std::time::Duration;
 
-use bmo_research_client::{BranchAsk, BranchState, HoldReason, ItemState, ResearchClient, Running, Shape};
+use bmo_research_client::{
+  BranchAsk, BranchState, HoldReason, ItemState, ResearchClient, ResearchRunAsk, Running, Shape,
+};
 use research_server::dive::tick;
-use research_server::engine::{give_back_all, holds};
-use research_server::store::NewResearchRun;
-use research_server::words;
+use research_server::engine::{give_back_unclaimed, holds};
+use research_server::store::{NewResearchRun, Store};
+use research_server::{App, words};
 use serde_json::{Value, json};
 use support::{Filed, Ground, settle, until};
 
@@ -181,7 +183,7 @@ async fn demands_a_stopped_daemon_left_held_are_given_back() {
   let store = &ground.app.store;
   store.keep_demand(77, Some(9), None, "local-llm").unwrap();
   store.keep_demand(78, Some(9), Some(77), "local-llm").unwrap();
-  assert_eq!(give_back_all(&ground.app).await, 2);
+  assert_eq!(give_back_unclaimed(&ground.app).await, 2);
   assert_eq!(given_back(&ground), ["/demands/77", "/demands/78"]);
   assert!(
     store.demands().unwrap().is_empty(),
@@ -193,6 +195,42 @@ async fn demands_a_stopped_daemon_left_held_are_given_back() {
   settle(&ground).await;
   assert_eq!(given_back(&ground).last().map(String::as_str), Some("/demands/79"));
   assert!(store.demands().unwrap().is_empty());
+}
+
+/// An open run's demand outlives the process that asked it: the start gives it not back, and the run taken up
+/// waits on the same one.
+#[tokio::test]
+async fn a_run_taken_up_waits_on_the_demand_it_had_asked() {
+  let ground = support::ground(|_| {}).await;
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.cards_busy = true;
+    world.agents = Some(json!([
+      {"name": "seat-01", "provider": "registered", "model": "flash-next", "enabled": true}
+    ]));
+  }
+  let base = support::serve(research_server::routes::router(ground.app.clone())).await;
+  let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(support::account()));
+  let asked = ResearchRunAsk {
+    key: "search".into(),
+    query: "Which engine serves Thing-7B?".into(),
+    ..ResearchRunAsk::default()
+  };
+  client.ask_research(&asked).await.unwrap();
+  until("the hold", || holds(&ground.app).first().is_some_and(|h| h.demand_id.is_some())).await;
+  ground.app.stop.ask();
+  until("the run left at the stop", || ground.app.run_stops.lock().unwrap().is_empty()).await;
+
+  let settings = (*ground.app.settings).clone();
+  let store = Store::open(&settings.store_dir()).unwrap();
+  let next = App::new(settings, store, "test-token".into()).unwrap();
+  assert_eq!(give_back_unclaimed(&next).await, 0);
+  assert_eq!(research_server::runner::sweep(&next).await.taken_up, 1);
+  until("the hold again", || holds(&next).first().is_some_and(|h| h.demand_id == Some(4001))).await;
+  ground.world.lock().unwrap().grant_cards();
+  support::closed(&ground, 1).await;
+  assert_eq!(demands_asked(&ground).len(), 1);
+  assert_eq!(given_back(&ground), ["/demands/4001"]);
 }
 
 #[tokio::test]

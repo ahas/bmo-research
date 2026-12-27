@@ -122,6 +122,91 @@ async fn a_run_under_way_keeps_its_launch_its_seat_and_each_turn_as_it_was_sent(
   assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
 }
 
+/// The stopped app's runs waited out of their work.
+async fn left(ground: &support::Ground) {
+  until("the run left at the stop", || ground.app.run_stops.lock().unwrap().is_empty()).await;
+}
+
+/// The daemon started again over the ground's store: its app, once it has swept what it found open.
+async fn restarted(ground: &support::Ground) -> std::sync::Arc<App> {
+  let settings = (*ground.app.settings).clone();
+  let store = Store::open(&settings.store_dir()).unwrap();
+  let app = App::new(settings, store, "test-token".into()).unwrap();
+  research_server::engine::give_back_unclaimed(&app).await;
+  assert_eq!(
+    research_server::runner::sweep(&app).await,
+    Swept {
+      taken_up: 1,
+      cut: 0
+    }
+  );
+  app
+}
+
+/// A room's run stopped after its first answer and one node pass goes on after the start from the pass in
+/// flight: nothing answered is asked or logged again, its card is the one it held, and its room is told once.
+/// Where agency lost the session meanwhile, the pass goes again on one started afresh.
+#[tokio::test]
+async fn a_run_taken_up_asks_nothing_answered_again_and_tells_its_room_once() {
+  for session_lost in [false, true] {
+    let (ground, _base, client) = served().await;
+    {
+      let mut world = ground.world.lock().unwrap();
+      world.held_turns = ["research-1-node-2".to_owned()].into();
+      world.agents = Some(json!([
+        {"name": "seat-01", "provider": "registered", "model": "flash-next", "enabled": true}
+      ]));
+    }
+    let asked = ResearchRunAsk {
+      room_id: Some(5),
+      ..basic_ask()
+    };
+    client.ask_research(&asked).await.unwrap();
+    until("the second pass is sent", || !ground.turns_named("research-1-node-2").is_empty()).await;
+    ground.app.stop.ask();
+    left(&ground).await;
+    let lines = |ground: &support::Ground| -> Vec<String> {
+      ground.app.store.research_log(1).unwrap().into_iter().map(|line| line.kind).collect()
+    };
+    let before = lines(&ground);
+    let sends = || -> Vec<(String, Value)> {
+      ground
+        .asked_path("agency", "POST", "/sessions/")
+        .into_iter()
+        .filter(|a| a.body["name"] == "research-1-node-2")
+        .map(|a| (a.path, a.body["key"].clone()))
+        .collect()
+    };
+    if session_lost {
+      let session = sends()[0].0.trim_start_matches("/sessions/").trim_end_matches("/messages").to_owned();
+      ground.world.lock().unwrap().sessions_gone.insert(session);
+    }
+
+    let _next = restarted(&ground).await;
+    let again = if session_lost { 3 } else { 2 };
+    until("the pass is sent again", || sends().len() == again).await;
+    ground.world.lock().unwrap().held_turns.clear();
+    let run = closed(&ground, 1).await;
+
+    assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
+    let sent = sends();
+    assert_eq!(sent[0], sent[1], "the turn in flight is sent again into its session under its key");
+    if session_lost {
+      assert_ne!(sent[2].0, sent[0].0, "on a session started again");
+    }
+    for name in ["research-1", "research-1-node-1"] {
+      assert_eq!(ground.turns_named(name).len(), 1, "{name}");
+    }
+    let after = lines(&ground);
+    assert_eq!(after[..before.len()], before);
+    assert_eq!(after[before.len()], "resumed");
+    assert_eq!(after.iter().filter(|kind| *kind == "answer" || *kind == "admitted").count(), 2);
+    assert_eq!(ground.asked_path("cards", "POST", "/demands").len(), 1, "the card it held");
+    assert_eq!(ground.asked_path("cards", "DELETE", "/demands/").len(), 1);
+    assert_eq!(ground.asked_path("receiver", "POST", "/instructions").len(), 1);
+  }
+}
+
 /// A session's end that agency never answers before this unit's stop keeps its hold in the store, for the
 /// next start to end it (`docs/runner.md`, 「Agency away」, 「A restart」).
 #[tokio::test]
@@ -140,8 +225,9 @@ async fn an_end_agency_never_answers_before_the_stop_keeps_its_hold() {
     tokio::time::sleep(Duration::from_millis(10)).await;
   }
   ground.app.stop.ask();
+  left(&ground).await;
 
-  closed(&ground, 1).await;
+  assert_ne!(ground.app.store.research_run(1).unwrap().state, ResearchRunState::Closed);
   let held = ground.app.store.holds(1).unwrap();
   assert!(held.iter().any(|(kind, _)| kind == "session"), "{held:?}");
 }

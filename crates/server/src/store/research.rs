@@ -475,6 +475,40 @@ impl Store {
       .map_err(|e| e.to_string())
   }
 
+  /// The demand a research run stands on itself with the service it asks a card of, or none.
+  pub fn run_demand_held(&self, run_id: i64) -> Result<Option<(i64, String)>, String> {
+    self
+      .lock()
+      .query_row(
+        "select id, service from demands where run_id = ?1 and within is null order by id desc",
+        params![run_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+      )
+      .optional()
+      .map_err(|e| e.to_string())
+  }
+
+  /// The demands a start gives back: one whose run is not open, and a branch's no journaled turn with a
+  /// session names, in the order they were asked.
+  pub fn demands_unclaimed(&self) -> Result<Vec<i64>, String> {
+    let conn = self.lock();
+    let mut stmt = conn
+      .prepare(
+        "select d.id from demands d
+           left join research_runs rr on rr.id = d.run_id
+         where rr.id is null or rr.state = 'closed'
+           or (d.within is not null and not exists
+             (select 1 from research_turns t where t.demand = d.id and t.session is not null))
+         order by d.asked_at, d.id",
+      )
+      .map_err(|e| e.to_string())?;
+    stmt
+      .query_map([], |r| r.get(0))
+      .map_err(|e| e.to_string())?
+      .collect::<Result<Vec<_>, _>>()
+      .map_err(|e| e.to_string())
+  }
+
   /// Every demand held, in the order they were asked.
   pub fn demands(&self) -> Result<Vec<i64>, String> {
     let conn = self.lock();

@@ -348,7 +348,8 @@ unit's stop ended leaves it in flight.
 What a research run, its page's check, or a notice to an agent holds of agency while it stands, so a restart
 knows which sessions to end and, for a notice, which owner to give back (`docs/runner.md`, 「A restart」). A
 session's row stands from that session's start to its end, so every one agency may still hold is found: the
-one the run works in, and any its stop or its restart left standing. A notice keeps the lock on the checkout it
+one the run works in, and any its stop or its restart left standing. A restart ends each session of an open run
+that no turn in flight in `research_turns` stands in. A notice keeps the lock on the checkout it
 is being read in beside its own session.
 
 | Column | Holds |
@@ -359,9 +360,9 @@ is being read in beside its own session.
 
 ## `demands`
 
-Every demand of this unit's work the daemon holds of the card master, kept until it is given back, so a
-start gives back what a stopped daemon left and a pass gives back one whose run has closed
-(`docs/api.md`, 「The engine」).
+Every demand of this unit's work the daemon holds of the card master, kept until it is given back: a stop
+keeps them, a run taken up stands on its own again, a start gives back one whose run is not open and a branch's
+no journaled turn names, and a pass gives back one whose run has closed (`docs/api.md`, 「The engine」).
 
 | Column | Holds |
 |---|---|

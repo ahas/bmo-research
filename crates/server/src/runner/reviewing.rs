@@ -76,7 +76,7 @@ pub(super) async fn reviewed(
     return Ok(result);
   }
   let (run, sends) = (going.run, words::runner().review.sends);
-  let mut reader = Seating::review(app, going, road);
+  let mut reader = Seating::review(app, going, road, sitting);
   let mut document = result;
   let mut ask = 0;
   loop {

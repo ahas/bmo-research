@@ -3,7 +3,7 @@
 use super::*;
 
 #[tokio::test]
-async fn a_restarted_daemon_cuts_the_runs_it_left_open_and_takes_up_its_tries() {
+async fn a_restarted_daemon_cuts_a_run_it_cannot_go_on_with_and_takes_up_its_tries() {
   let ground = support::ground(|s| s.retry_minutes = 0).await;
   let store = &ground.app.store;
   let asked = store
@@ -42,7 +42,8 @@ async fn a_restarted_daemon_cuts_the_runs_it_left_open_and_takes_up_its_tries() 
   store.start_try("it", &[never.id]).unwrap().unwrap();
 
   let asked_before = run_ids(&ground).len();
-  assert_eq!(research_server::runner::sweep(&ground.app).await, 2);
+  let swept = research_server::runner::sweep(&ground.app).await;
+  assert_eq!((swept.taken_up, swept.cut), (0, 2), "neither kept what it was launched with");
   take_up(&ground.app);
   for _ in 0..100 {
     if store.item(asked.id).unwrap().state == ItemState::Waiting {
@@ -54,6 +55,11 @@ async fn a_restarted_daemon_cuts_the_runs_it_left_open_and_takes_up_its_tries() 
 
   let cut = store.research_run(research).unwrap();
   assert_eq!((cut.state, cut.outcome.as_deref()), (ResearchRunState::Closed, Some("cut")));
+  assert!(
+    cut.error.as_deref().is_some_and(|why| why.contains("launched with is not kept")),
+    "{:?}",
+    cut.error
+  );
   assert!(
     ground.world.lock().unwrap().owners_released.is_empty(),
     "a run holds nothing that is given back by an owner: only a notice's slot is"

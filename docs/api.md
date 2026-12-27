@@ -462,7 +462,7 @@ the one to read.
   `pending` names it: for a run told to its room, `narration-<code>` until its sound is attached, its room
   told once it lacks nothing, `docs/runner.md`, 「The narration's sound」; empty where it lacks nothing or no
   document was filed).
-- **Its log** answers `items`, each `id`, `runId`, `at`, `kind` (`asked`, `admitted`, `answer`, `node`,
+- **Its log** answers `items`, each `id`, `runId`, `at`, `kind` (`asked`, `admitted`, `resumed`, `answer`, `node`,
   `round`, `branch`, `whole`, `review`, `narration`, `filed`, `check`, `told`, `unheard` or `ended`) and `text`, the run's own
   notes from the ask to its end, and how its document was finished after it (「The page」): every narration sound the
   document was given or not, and why, under `narration`; why a deep dive's Korean side is pending, and what
@@ -603,7 +603,7 @@ section's write grant, and `/owned-presets` is open to every reader. A bundle fo
   no document or notice standing, and no retry due.
 - **An interrupted try** is one that ended because something the run needs could not be reached or was
   taken away, not because of what it asked or wrote: the runner refusing the ask 503 (`docs/runner.md`,
-  「One run, step by step」), a run that closed `cut` (this unit's stop or restart, or agency failing or no longer
+  「One run, step by step」), a run that closed `cut` (a restart that could not take it up, or agency failing or no longer
   holding the run's session, `docs/runner.md`, 「A cut run」), or a try of a watched road whose card
   was taken or no longer stands (「The engine」). It is not counted toward `retries`, and its items go back
   as they stood — `waiting`, or `stuck` — with no retry wait (`retryAt` null), and a pull is made, so the
@@ -620,12 +620,9 @@ section's write grant, and `/owned-presets` is open to every reader. A bundle fo
   so the gathering stays due: an interrupted one is taken again by the next pull, as any
   interrupted try is, and a failed one once its retry wait ends, the gathering waiting while any item of it still waits on a
   retry so the items are not split.
-- **A daemon that starts** closes every research run it left open as `cut` (`docs/runner.md`, 「A
-  restart」), ends every session its store still holds under a run, and gives back every demand its store
-  holds, then takes up every try it left `running`: one with a run id is read again, and ends as a
-  cut run's try, interrupted; one without puts its items back as they stood, uncounted. Each item cut so
-  stands `waiting` again, or `stuck` where its tries already passed `retries`, for the first
-  pull that has room for it. A page it left
+- **A daemon that starts** takes up every research run it left open (`docs/runner.md`, 「A restart」), then
+  every try it left `running`: one with a run id is read again and carried to that run's end, standing in its
+  road's count as a try the pull took; one without puts its items back as they stood, uncounted. A page it left
   `finishing`, or with a part pending, is asked again on its retry wait as any pending page is (「The page」).
 - **A filed document's page is finished before it is told** (「The page」): its items are filed `finishing`
   first, the page read from the run's result as the ledger keeps it (`written`, drawn as the runner drew
@@ -686,8 +683,8 @@ section's write grant, and `/owned-presets` is open to every reader. A bundle fo
   its rounds', its review's and its writer's again, so agency asks no card of its own for them (「Calls this
   unit makes」). It is given back with `DELETE /demands/{demandId}` as the run's last session ends, before its
   document is filed, however the run ends; a pass of the loop gives back any demand whose run has closed or no
-  longer stands. A daemon that starts gives back every demand its store holds, since no run it asked is still
-  under way. A branch's own demand, asked within its run's, is given back as the branch ends.
+  longer stands. A stop gives none back: a run taken up at the start stands on its own demand again, and the
+  start gives back only one whose run is not open and a branch's that no journaled turn names. A branch's own demand, asked within its run's, is given back as the branch ends.
 - **A run that no longer stands gives its demand back:** where it closes while its card is still waiting — a
   stop, or its own end — the demand is given back and no session is started on it.
 - **A failed try of a watched road is interrupted** where its demand, read as the try fails, names a

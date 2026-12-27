@@ -25,7 +25,7 @@ use reviewing::{fill_orders, narrated, reviewed};
 use rounds::{node_passes, rounds};
 pub use seating::{Ground, Seat, review_seat, seats};
 use seating::{Seating, Sitting, card_for, road_of, seated, seats_of, started_on, stood};
-pub use sweep::{hand_back, stop_run, sweep};
+pub use sweep::{Swept, stop_run, sweep};
 pub use telling::{UNHEARD, brief_of, cut_instruction, finish_told, linked_instruction, whole_instruction};
 use telling::{ended, tell};
 
@@ -995,7 +995,7 @@ pub async fn launch(
     .and_then(|row| assemble(&app, &row, launched, seats))
     .map_err(|why| refuse(why, false))?;
   let signal = app.run_stop_signal(run);
-  tokio::spawn(go(app, going, signal));
+  tokio::spawn(go(app, going, signal, None));
   Ok(answer)
 }
 
@@ -1093,25 +1093,37 @@ fn preset_turn(run: i64) -> String {
   format!("research-{run}-preset")
 }
 
-/// The run to its end: its seat settled and its first session started, its first answer, its rounds, its
-/// sessions ended, its document filed, closed in the ledger and told to its room.
-async fn go(app: Arc<App>, going: Going, signal: Arc<tokio::sync::Notify>) {
+/// The run to its end: its seat settled and its first session started, or `resumed` as it went out before a
+/// restart, then its first answer, its rounds, its sessions ended, its document filed, closed in the ledger and
+/// told to its room. This unit's stop leaves the work where it stands, for the next start to take up.
+async fn go(app: Arc<App>, going: Going, signal: Arc<tokio::sync::Notify>, resumed: Option<(Road, Seat)>) {
   let run = going.run;
   let mut sitting = Sitting::new();
-  let settled = tokio::select! {
-    settled = settled(&app, &going, &mut sitting) => settled,
-    () = signal.notified() => Err(STOPPED.to_owned()),
+  let mut model = said(&going.ask.model).unwrap_or_default().to_owned();
+  let worked = async {
+    let road = match resumed {
+      Some((road, seat)) => {
+        let card = card_for(&app, &going, &seat).await;
+        sitting.demand = card;
+        sitting.asked = card;
+        sitting.seat = Some(seat);
+        road
+      }
+      None => settled(&app, &going, &mut sitting).await?,
+    };
+    model.clone_from(&road.model);
+    carried(&app, &going, &road, &mut sitting).await
   };
-  let model = match &settled {
-    Ok(road) => road.model.clone(),
-    Err(_) => said(&going.ask.model).unwrap_or_default().to_owned(),
+  let result = tokio::select! {
+    biased;
+    () = app.stop.wait() => None,
+    () = signal.notified() => Some(Err(STOPPED.to_owned())),
+    result = worked => Some(result),
   };
-  let result = match settled {
-    Ok(road) => tokio::select! {
-      carried = carried(&app, &going, &road, &mut sitting) => carried,
-      () = signal.notified() => Err(STOPPED.to_owned()),
-    },
-    Err(why) => Err(why),
+  // A failure met while a stop is asked may be the stop's own, so the run is left to be walked again.
+  let Some(result) = result.filter(|result| result.is_ok() || !app.stop.asked()) else {
+    app.run_stopped(run);
+    return;
   };
   app.replayed(run);
   // The session the run last stood in is ended once its work has come to its end; every session before it was
@@ -1579,9 +1591,10 @@ async fn turn(
   let journaled = Journaled { name, attach };
   let answered = match sent_turn(app, going.run, &session, &body, Some(journaled)).await {
     Ok(answered) => answered,
-    Err(fault) if fault.lost && !fault.away => {
+    Err(fault) if fault.away => left_to_the_stop().await,
+    Err(fault) if fault.lost => {
       let Some(started) = sitting.started.clone() else {
-        return Err(turn_faulted(app, going, name, fault, &what));
+        return Err(turn_faulted(app, going, name, fault, &what).await);
       };
       // Agency's restart took the session from under the run: its end is asked all the same, so the hold is
       // let go, and the turn goes again on one started afresh.
@@ -1594,14 +1607,11 @@ async fn turn(
         Ok(session) => session,
         Err(why) => {
           let why = format!("{}; {why}", going.met(fault, &what));
-          // A start this unit's stop ended is no failure of the turn.
-          if !app.stop.asked() {
-            let end = TurnEnd::Failed {
-              why: why.clone(),
-              lost: true,
-            };
-            finish_turn(app, going.run, name, &end, None);
-          }
+          let end = TurnEnd::Failed {
+            why: why.clone(),
+            lost: true,
+          };
+          finish_turn(app, going.run, name, &end, None);
           return Err(why);
         }
       };
@@ -1612,11 +1622,12 @@ async fn turn(
         &format!("The turn {name} is sent again on a session started again."),
       );
       let journaled = Journaled { name, attach: None };
-      sent_turn(app, going.run, &session, &body, Some(journaled))
-        .await
-        .map_err(|fault| turn_faulted(app, going, name, fault, &what))?
+      match sent_turn(app, going.run, &session, &body, Some(journaled)).await {
+        Ok(answered) => answered,
+        Err(fault) => return Err(turn_faulted(app, going, name, fault, &what).await),
+      }
     }
-    Err(fault) => return Err(turn_faulted(app, going, name, fault, &what)),
+    Err(fault) => return Err(turn_faulted(app, going, name, fault, &what).await),
   };
   let text = written(&answered);
   if text.trim().is_empty() {
@@ -1645,22 +1656,23 @@ fn finish_turn(app: &App, run: i64, name: &str, end: &TurnEnd, written: Option<&
 }
 
 // Why a turn that did not come back failed. A send this unit's stop ended stays in flight.
-fn turn_faulted(app: &App, going: &Going, name: &str, fault: Fault, what: &str) -> String {
-  let (away, lost) = (fault.away, fault.lost);
-  let why = going.met(fault, what);
-  if !away {
-    finish_turn(
-      app,
-      going.run,
-      name,
-      &TurnEnd::Failed {
-        why: why.clone(),
-        lost,
-      },
-      None,
-    );
+async fn turn_faulted(app: &App, going: &Going, name: &str, fault: Fault, what: &str) -> String {
+  if fault.away {
+    left_to_the_stop().await;
   }
+  let lost = fault.lost;
+  let why = going.met(fault, what);
+  let end = TurnEnd::Failed {
+    why: why.clone(),
+    lost,
+  };
+  finish_turn(app, going.run, name, &end, None);
   why
+}
+
+// A call this unit's stop ended is no answer: the work waiting on it goes no further, and `go` drops it.
+async fn left_to_the_stop() -> ! {
+  std::future::pending().await
 }
 
 /// Why the turn `name` wrote nothing, as its end says it: the outcome, and agency's reason where it gives one.

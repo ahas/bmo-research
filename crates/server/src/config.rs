@@ -24,7 +24,7 @@ pub struct Settings {
   pub retry_minutes: i64,
   pub restore_wait_minutes: i64,
   pub poll_seconds: u64,
-  /// How long a stop waits for what is in flight before it hands back the rest (`docs/runner.md`, 「A stop」).
+  /// How long a stop waits for the calls being answered and the runs filing their end (`docs/runner.md`, 「A stop」).
   pub stop_seconds: u64,
   pub user_agent: String,
   /// How many items one reading of a source asks for where the source is added naming no `limit`.

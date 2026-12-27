@@ -227,7 +227,11 @@ async fn a_restart_ends_a_notice_s_session_then_gives_back_its_slot() {
   store.hold(43, research_server::dive::NOTICE_SLOT, "slot-notice").unwrap();
   store.hold(43, research_server::dive::NOTICE_SESSION, "worker@run:7").unwrap();
 
-  assert_eq!(research_server::runner::sweep(&ground.app).await, 0, "a notice is no run");
+  assert_eq!(
+    research_server::runner::sweep(&ground.app).await,
+    Default::default(),
+    "a notice is no run"
+  );
   for _ in 0..200 {
     if store.notice_holds().unwrap().is_empty() {
       break;

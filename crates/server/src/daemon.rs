@@ -52,11 +52,14 @@ pub async fn run() -> Result<(), String> {
   let store = Store::open(&settings.store_dir())?;
   let listen = settings.listen.clone();
   let app = App::new(settings, store, token)?;
-  let cut = crate::runner::sweep(&app).await;
-  if cut > 0 {
-    eprintln!("bmo-research: {cut} research runs left open were closed as cut");
+  let swept = crate::runner::sweep(&app).await;
+  if swept.taken_up > 0 {
+    eprintln!("bmo-research: {} research runs left open were taken up", swept.taken_up);
   }
-  let given = crate::engine::give_back_all(&app).await;
+  if swept.cut > 0 {
+    eprintln!("bmo-research: {} research runs left open were closed as cut", swept.cut);
+  }
+  let given = crate::engine::give_back_unclaimed(&app).await;
   if given > 0 {
     eprintln!("bmo-research: {given} card demands left held were given back");
   }

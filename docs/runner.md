@@ -206,8 +206,8 @@ link, because those are what the runner, and nothing else, gives a run.
   the same way (「Agency away」).
 - **A turn whose agent never ends is stopped, never timed out:** the owner interrupts it through agency, by
   the run name it goes out under (「One run, step by step」), and the turn answers with what it wrote by then,
-  the run going on from there as from any turn that answered; the daemon's stop or restart cuts the whole
-  run (「A stop」, 「A restart」). The owner stops one run at once with `POST /research-runs/{runId}/stop`: its
+  the run going on from there as from any turn that answered; the daemon's stop or restart leaves the run to
+  go on after the start (「A stop」, 「A restart」). The owner stops one run at once with `POST /research-runs/{runId}/stop`: its
   row closes as cut, its task leaves the work it is in, and its sessions are interrupted and ended, with no
   room told.
 
@@ -925,8 +925,8 @@ daemon finishes, held first to the shape the deep dive asked for.
   wrote nothing while the run went on, agency refusing a call for what it asked (another 4xx), a result short of its shape,
   or a filing that did not go through. A deep dive's try reads the outcome: a cut run's try is not counted,
   a failed one's is (`docs/api.md`, 「The deep dive」).
-- **A cut run asked for a room tells it as a cut run** (「The room」), and the cut of a stop or a restart
-  is the same outcome (「A stop」, 「A restart」).
+- **A cut run asked for a room tells it as a cut run** (「The room」), and a run a restart cannot take up is
+  cut the same way (「A restart」). A stop cuts no run.
 
 ## Agency away
 
@@ -945,8 +945,8 @@ daemon finishes, held first to the shape the deep dive asked for.
 - **Only agency's own answer ends what waits on it.** A refusal ends the run as before (「A cut run」), save
   one that says the road cannot carry the run now, which sends it to the next seat (「One run, step by
   step」); agency being away never does, and a session it dropped under a run already going is started again
-  (「Agency lost the session」). This unit's own stop ends the wait: the call ends as a loss, and the run is
-  cut as the stop cuts it (「A stop」).
+  (「Agency lost the session」). This unit's own stop ends the wait: the call is no answer and no loss, and the
+  run stays as it stood for the next start to take up (「A stop」).
 - **A hold is let go only once agency answered its give-back.** A session's end, a notice slot's finish or an
   owner's release that this unit's stop cut off while agency was away leaves the hold in the store, and the
   next start gives it back (「A restart」).
@@ -980,39 +980,36 @@ daemon finishes, held first to the shape the deep dive asked for.
   interrupt alike. The routes accept no connection from then on, the loop starts no scan, pass or pull
   again, and the deep dive's pull takes no try.
 - **What is in flight is given `stop_seconds` to end** (`docs/settings.md`): a call the routes are
-  answering is answered, a branch's ask among them, and a run under way goes on towards its close.
-- **A stop stands over a road that is closed,** not over one that is away: the wait for a seat is a wait on
-  agency's answer, which the stop cuts (「Agency away」).
-- **What has not ended by then is handed back before the process ends,** as a start would hand it back
-  (「A restart」): each open run is closed `cut`, its error saying the unit stopped while the run was under
-  way, and its room told what it had written; then each session every open run and every closed run's page
-  check held is ended, and every card demand the store holds is given back; a notice's slot the store still
-  holds is left held, and the next start gives it back (「A restart」). A run is closed before what it held is
-  given back, so its own work, which goes on until the process ends, finds it closed and tells no room a second
-  time. The ends of the sessions are asked together and waited on for ten seconds: the drain already gave a turn
-  its time, so a session still in one by then keeps its hold in the store, and so does one whose end this unit's
-  own end cut off, and a notice to an agent under way; the next start ends them once their turns are over
-  (「Ending a session」). A tell to a room already sent, the hand-back's own or one a run or a deep dive's notice
-  sent as it ended, is waited on to its answer, since a room is told once. The process then ends, and a call
-  still open ends with it.
-- **What the store keeps is taken up by the next start, not waited for:** a try whose run was cut is asked
-  again uncounted (`docs/design.md`, 「Nothing is given up」), and a page's missing part is asked again on
-  its retry wait.
+  answering is answered, a branch's ask among them, and a run filing its end is waited on.
+- **A run at its work leaves it at once, as it stands:** no session is ended, no card given back, the row is
+  not closed and no room is told. The turn in flight goes on at agency, its row in the journal
+  (`docs/store.md`, `research_turns`). A run already filing its end is not interrupted, so its document is
+  filed once.
+- **A tell to a room already sent** is waited on to its answer, since a room is told once. The process then
+  ends, and a call still open ends with it.
+- **What the store keeps is taken up by the next start, not waited for:** every open run (「A restart」), a
+  deep dive's try on it, and a page's missing part, asked again on its retry wait.
 
 ## A restart
 
-- **A run is this unit's process's own.** A daemon that starts closes every run its store holds open as `cut`
-  before its routes stand (`docs/design.md`, 「Nothing is given up」): each session the store still holds under
-  the run — the rounds' beside the first, a branch's, or one a page check left standing — is ended once its
-  turn is over, and every card the run asked is given back to the card master. Its room is told what it had
-  written, as a cut run's is. A closed run whose page check held a session at the restart is taken up the
-  same way, and the check stays pending, asked again on its page's retry wait. A notice to an agent under
-  way at the restart is given back too: its session is ended once its turn is over, and then everything its
-  owner `research:notice:<itemId>` holds is given back, so the checkout is never let go under a turn still
-  going (`docs/api.md`, 「The notices」); it is not told again.
-- **A start waits for agency where agency is away,** each release asked again until it is answered
-  (「Agency away」), so what the store holds is given back before the routes stand; a release still
-  unanswered at a stop keeps its holds for the start after.
+- **A daemon that starts takes up every run its store holds open,** the same row under the same id: its flow
+  is walked again from what it was launched with (`docs/store.md`, `research_runs`). A turn the journal holds
+  ended is answered from it, and nothing of it is asked, written or logged a second time; the turn in flight
+  is sent again into its session under its key, which agency answers with the turn already standing under it,
+  or, where agency lost the session, on one started again (「Agency lost the session」). A running run goes on
+  its road and seat and on the card demand it held; a waiting one is seated as a new run is. The log says
+  `resumed` once for each start. The runs go on apart from the start, so the routes do not wait on them.
+- **A session no turn in flight stands in is ended** once its turn is over, a closed run's page check's among
+  them, and that check stays pending, asked again on its page's retry wait. A demand whose run is not open,
+  or a branch's that no journaled turn names, is given back.
+- **A run that cannot go on is cut at once:** one whose launch, or, for a running run, whose seat, was not
+  kept or does not read, or one that cannot be composed from them. It closes `cut` with that reason, its
+  sessions are ended, and its room is told.
+- **A notice to an agent under way** at the restart is given back: its session is ended once its turn is over,
+  and then everything its owner `research:notice:<itemId>` holds is given back, so the checkout is never let go
+  under a turn still going (`docs/api.md`, 「The notices」); it is not told again.
+- **Agency being away delays no start:** what goes to agency is asked apart, each call again until it is
+  answered (「Agency away」), and what a stop cuts off keeps its holds for the start after.
 - **A closed run whose document still lacks its sound** is no open run: its synthesis stays kept, and its
   narration is followed or asked again on its retry wait, its room told once the sound is attached
   (「The narration's sound」).

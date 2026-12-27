@@ -151,9 +151,9 @@ sources ──scan──▶ candidates ──new?──▶ queue ──room to l
 - **A room's research is no part of the pull:** it is asked of the runner by its own caller, settles its seat
   and asks its card there, and the daemon counts none of it against a road (`docs/runner.md`, 「One run, step
   by step」).
-- **A stop takes no try,** and a stop and a restart give every card back: every demand the store holds is given
-  back to the master and every session a run held is ended (「The engine a run needs」; `docs/runner.md`,
-  「A stop」, 「A restart」), so each item stands `waiting` or as its try left it (「Nothing is given up」).
+- **A stop takes no try** and leaves every open run as it stands, with its session and its card; the start
+  takes each up again, and its try with it (`docs/runner.md`, 「A stop」, 「A restart」), so a restart loses no
+  research under way (「Nothing is given up」).
 
 ## Categories
 
@@ -332,7 +332,8 @@ A source is a registration: a category, a kind, an address and, where the kind t
 
 - **Nothing is parked on a clock while what it waits for is away.** A try that ends because something it
   needs could not be reached or was taken away — agency down or restarted under the run, the run's session no
-  longer held, the card master's card taken or the master restarted, this unit's own stop or restart — is
+  longer held, the card master's card taken or the master restarted, a run a restart of this unit could not
+  take up — is
   interrupted: uncounted, its items back in the queue `waiting` as they stood, where the next pull takes them
   up, however long that takes. The evidence is the source of the failure — a call that did not reach its unit,
   a status a unit answered, a demand's answer — never the words of an error (`docs/api.md`, 「The

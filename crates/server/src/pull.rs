@@ -51,11 +51,11 @@ impl Places {
     *self.out.lock().unwrap_or_else(|e| e.into_inner()).get(road).unwrap_or(&0)
   }
 
-  fn take_out(&self, road: &Road) {
+  pub(crate) fn take_out(&self, road: &Road) {
     *self.out.lock().unwrap_or_else(|e| e.into_inner()).entry(road.clone()).or_default() += 1;
   }
 
-  fn gave_back(&self, road: &Road) {
+  pub(crate) fn gave_back(&self, road: &Road) {
     let mut out = self.out.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(count) = out.get_mut(road) {
       *count -= 1;
