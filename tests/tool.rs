@@ -212,7 +212,7 @@ async fn a_preset_is_shown_in_the_fields_a_put_takes_and_named_by_a_category() {
     let answer = research_tool::answer(handed(&root, entry, arguments, &asking)).await;
     (answer["isError"] == true, text(&answer).to_owned())
   };
-  let (_, shown) = call("research/presets", json!({"action": "show", "name": "default"})).await;
+  let (_, shown) = call("research/presets", json!({"action": "show", "name": "product"})).await;
   let mut preset: Value = serde_json::from_str(&shown).unwrap();
   preset["action"] = json!("put");
   preset["name"] = json!("gpu");
@@ -221,7 +221,7 @@ async fn a_preset_is_shown_in_the_fields_a_put_takes_and_named_by_a_category() {
   assert!(!refused, "{said}");
   assert_eq!(said, "Preset gpu stands, with 7 nodes.");
   let stored = |name: &str| ground.app.store.preset(name).unwrap().map;
-  assert_eq!(stored("gpu"), stored("default"));
+  assert_eq!(stored("gpu"), stored("product"));
   let (_, listed) = call("research/presets", json!({})).await;
   assert!(listed.contains("gpu (maker-claims, "), "{listed}");
 

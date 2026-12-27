@@ -6,6 +6,71 @@
 
 [[presets]]
 name = "default"
+purpose = "The nodes any question is mapped by where no other preset fits it: what is asked, what was found, what it rests on, where sources differ, what follows, and what stays unknown."
+
+[[presets.map.nodes]]
+key = "question"
+ko = "질문"
+en = "Question"
+holds = "The parts the question is made of, its scope and the time it is asked as of, and what would count as an answer to it."
+
+[[presets.map.nodes]]
+key = "findings"
+ko = "알아낸 것"
+en = "Findings"
+holds = "What was found out for each part of the question, each with the source it comes from."
+
+[[presets.map.nodes]]
+key = "evidence"
+ko = "근거"
+en = "Evidence"
+holds = "The material the findings rest on, each with its kind, its date and how far it can be relied on."
+
+[[presets.map.nodes]]
+key = "disagreements"
+ko = "엇갈리는 점"
+en = "Disagreements"
+holds = "Where the sources differ, set side by side with the source of each side and why they differ; where they do not differ, a statement that they do not."
+
+[[presets.map.nodes]]
+key = "conclusion"
+ko = "결론"
+en = "Conclusion"
+holds = "How the answer follows from the findings, the conditions it holds under and what would change it, beyond what the VERDICT already says."
+
+[[presets.map.nodes]]
+key = "unknowns"
+ko = "아직 모르는 것"
+en = "Still unknown"
+holds = "Which parts of the question stay unanswered, why, and what would settle each, beyond the list of what is UNCONFIRMED."
+
+[[presets.map.links]]
+from = "findings"
+to = "question"
+label = "답"
+
+[[presets.map.links]]
+from = "evidence"
+to = "findings"
+label = "뒷받침"
+
+[[presets.map.links]]
+from = "disagreements"
+to = "findings"
+label = "엇갈림"
+
+[[presets.map.links]]
+from = "conclusion"
+to = "findings"
+label = "종합"
+
+[[presets.map.links]]
+from = "unknowns"
+to = "conclusion"
+label = "한계"
+
+[[presets]]
+name = "product"
 purpose = "The nodes any research of a thing somebody made is mapped by."
 
 [[presets.map.nodes]]

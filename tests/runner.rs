@@ -107,7 +107,7 @@ fn mapped_result(nodes: &[&str], others: &[&str]) -> String {
 const USUAL: [&str; 6] =
   ["maker-claims", "maker-figures", "verification", "community", "capabilities", "purpose"];
 
-/// The same result with a shown section standing for each node of the `default` map, so a test of the review or
+/// The same result with a shown section standing for each node of the `product` map, so a test of the review or
 /// the fill is held to what it is about and not to the nodes the map still lacks.
 fn with_map(result: String) -> String {
   let sections: Vec<String> = USUAL

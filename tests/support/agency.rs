@@ -603,7 +603,7 @@ async fn research_turn(w: &Shared, name: &str) -> Response {
     return axum::Json(json!({"outcome": "answered", "answer": answer})).into_response();
   }
   if name.ends_with("-preset") {
-    let answer = world.preset.clone().unwrap_or_else(|| "default".into());
+    let answer = world.preset.clone().unwrap_or_else(|| "product".into());
     return axum::Json(json!({"outcome": "answered", "answer": answer})).into_response();
   }
   if name.contains("-narration") {

@@ -457,17 +457,21 @@ fn a_new_store_holds_the_seeded_presets_and_keeps_what_a_category_and_a_run_name
   let dir = support::scratch().join("research");
   let store = Store::open(&dir).unwrap();
   let names: Vec<String> = store.presets().unwrap().into_iter().map(|p| p.name).collect();
-  assert_eq!(names, ["default", "simple", "survey", "troubleshoot"]);
+  assert_eq!(names, ["default", "product", "simple", "survey", "troubleshoot"]);
   let keys = |name: &str| -> Vec<String> {
     store.preset(name).unwrap().map.nodes.into_iter().map(|node| node.key).collect()
   };
+  assert_eq!(
+    keys("default"),
+    ["question", "findings", "evidence", "disagreements", "conclusion", "unknowns"]
+  );
   assert_eq!(keys("simple"), ["answer", "basis"]);
   assert_eq!(keys("survey"), ["scope", "values", "comparison", "gaps"]);
   assert_eq!(
     keys("troubleshoot"),
     ["symptom", "causes", "maker-guidance", "community-fixes", "verification", "our-fix"]
   );
-  let seeded = store.preset("default").unwrap();
+  let seeded = store.preset("product").unwrap();
   let keys: Vec<(&str, bool)> = seeded.map.nodes.iter().map(|n| (n.key.as_str(), n.optional)).collect();
   assert_eq!(
     keys,
@@ -496,7 +500,7 @@ fn a_new_store_holds_the_seeded_presets_and_keeps_what_a_category_and_a_run_name
   );
 
   let named = CategoryChange {
-    preset: Some("default".into()),
+    preset: Some("product".into()),
     ..CategoryChange::default()
   };
   store.change_category("it", &named).unwrap();
@@ -515,18 +519,18 @@ fn a_new_store_holds_the_seeded_presets_and_keeps_what_a_category_and_a_run_name
       model: "flash-next",
       branches_allowed: 0,
       tells: false,
-      preset: Some("default"),
+      preset: Some("product"),
       nodes: Some(&seeded.map),
     })
     .unwrap();
   drop(store);
 
   let again = Store::open(&dir).unwrap();
-  assert_eq!(again.category("it").unwrap().preset.as_deref(), Some("default"));
+  assert_eq!(again.category("it").unwrap().preset.as_deref(), Some("product"));
   assert_eq!(again.category("economy").unwrap().preset, None);
   let row = again.research_run(run).unwrap();
-  assert_eq!((row.preset.as_deref(), row.nodes), (Some("default"), Some(seeded.map.clone())));
-  assert_eq!(again.preset("default").unwrap(), seeded, "a store opened again is not seeded again");
+  assert_eq!((row.preset.as_deref(), row.nodes), (Some("product"), Some(seeded.map.clone())));
+  assert_eq!(again.preset("product").unwrap(), seeded, "a store opened again is not seeded again");
   let none = CategoryChange {
     preset: Some(String::new()),
     ..CategoryChange::default()

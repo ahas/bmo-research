@@ -225,7 +225,7 @@ pub struct World {
   pub raw: BTreeMap<i64, String>,
   /// What an advisory run's scope turn writes; `IN SCOPE` where it is not set.
   pub scope: Option<String>,
-  /// What a room run's preset choice turn writes; `default` where it is not set.
+  /// What a room run's preset choice turn writes; `product` where it is not set.
   pub preset: Option<String>,
   /// What a deep dive's whole-document turn writes; none writes the run's result again.
   pub whole: Option<String>,

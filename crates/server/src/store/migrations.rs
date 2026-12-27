@@ -17,7 +17,8 @@ pub(super) const BASELINE: i64 = 20;
 /// asked with beside its nodes as they stood then; the eighth keeps the language a room's research was
 /// asked in; the ninth seeds the presets from `prompts/presets.toml`, and the tenth seeds those the file gained
 /// since; the eleventh keeps the presets of the owners a label names, each one's default preset and the rooms
-/// paired with it; the twelfth keeps the last owner record revision followed (`docs/store.md`).
+/// paired with it; the twelfth keeps the last owner record revision followed; the thirteenth moves the preset
+/// that was the default to `product` and seeds the general default in its place (`docs/store.md`).
 pub(super) const STEPS: &[&str] = &[
   "
   alter table queue add column owner_account integer;
@@ -74,10 +75,18 @@ pub(super) const STEPS: &[&str] = &[
   "
   create table followed_owners (id integer primary key check (id = 1), revision integer not null);
   ",
+  // `split_default_preset` runs in this step alone.
+  "",
 ];
 
-/// The versions whose steps seed the presets, each only where the store holds none of that name.
+/// The versions whose steps seed the presets other than those the split seeds.
 const PRESETS_VERSIONS: [i64; 2] = [29, 30];
+
+/// The version whose step splits the default preset.
+const SPLIT_VERSION: i64 = 33;
+
+/// The preset holding what the default one held before the split.
+const PRODUCT_PRESET: &str = "product";
 
 /// The three categories the unit starts with, registered once as the baseline is laid, so a category taken
 /// away is not brought back.
@@ -91,10 +100,10 @@ const SEED: &str = "
      'brief', 60, 1440, cast(strftime('%s', 'now') as integer) * 1000);
 ";
 
-/// Every preset of `prompts/presets.toml` written once, in the step that seeds the presets, each only where
-/// the store holds none of that name, so a change of one of them is kept.
-fn seed_presets(unit: &Transaction<'_>) -> rusqlite::Result<()> {
-  for seed in crate::words::seed_presets() {
+/// Each `wanted` preset of `prompts/presets.toml` written where the store holds none of that name, so a
+/// change of one of them is kept.
+fn seed_presets(unit: &Transaction<'_>, wanted: impl Fn(&str) -> bool) -> rusqlite::Result<()> {
+  for seed in crate::words::seed_presets().iter().filter(|seed| wanted(&seed.name)) {
     let map =
       serde_json::to_string(&seed.map).map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
     unit.execute(
@@ -103,6 +112,44 @@ fn seed_presets(unit: &Transaction<'_>) -> rusqlite::Result<()> {
     )?;
   }
   Ok(())
+}
+
+/// A default preset the store holds is renamed, with what names it, to the first free `product` name, and the
+/// general default is seeded in its place; a store holding none is seeded with both. Research runs keep the
+/// name they were asked with.
+fn split_default_preset(unit: &Transaction<'_>) -> rusqlite::Result<()> {
+  let held: bool = unit.query_row(
+    "select exists (select 1 from presets where name = ?1)",
+    params![DEFAULT_PRESET],
+    |r| r.get(0),
+  )?;
+  if held {
+    let name = free_product_name(unit)?;
+    for sql in [
+      "update presets set name = ?1 where name = ?2",
+      "update categories set preset = ?1 where preset = ?2",
+      "update owned_preset_defaults set name = ?1 where name = ?2 and owned = 0",
+    ] {
+      unit.execute(sql, params![name, DEFAULT_PRESET])?;
+    }
+  }
+  seed_presets(unit, |name| name == DEFAULT_PRESET || (!held && name == PRODUCT_PRESET))
+}
+
+/// The first of `product`, `product-2`, … that neither a shared preset nor any owner's own is named.
+fn free_product_name(unit: &Transaction<'_>) -> rusqlite::Result<String> {
+  let mut name = PRODUCT_PRESET.to_owned();
+  let mut next = 2;
+  while unit.query_row(
+    "select exists (select 1 from presets where name = ?1)
+       or exists (select 1 from owned_presets where name = ?1)",
+    params![name],
+    |r| r.get::<_, bool>(0),
+  )? {
+    name = format!("{PRODUCT_PRESET}-{next}");
+    next += 1;
+  }
+  Ok(name)
 }
 
 /// How often a write that finds the file locked by another process looks again whether the lock is free.
@@ -148,7 +195,10 @@ pub(super) fn migrate(conn: &Connection) -> Result<(), String> {
       let unit = conn.unchecked_transaction()?;
       unit.execute_batch(step)?;
       if PRESETS_VERSIONS.contains(&to) {
-        seed_presets(&unit)?;
+        seed_presets(&unit, |name| name != DEFAULT_PRESET && name != PRODUCT_PRESET)?;
+      }
+      if to == SPLIT_VERSION {
+        split_default_preset(&unit)?;
       }
       unit.pragma_update(None, "user_version", to)?;
       unit.commit()

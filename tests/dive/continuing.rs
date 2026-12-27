@@ -103,7 +103,7 @@ async fn a_try_asked_again_continues_from_what_the_run_before_it_wrote() {
   file(&ground, 1, 501, manual_document());
   ground.world.lock().unwrap().raw.insert(1, tail_only());
   let mapped = CategoryChange {
-    preset: Some("default".into()),
+    preset: Some("product".into()),
     ..CategoryChange::default()
   };
   ground.app.store.change_category("it", &mapped).unwrap();
@@ -112,15 +112,15 @@ async fn a_try_asked_again_continues_from_what_the_run_before_it_wrote() {
 
   let first = ground.app.store.research_run(1).unwrap();
   assert_eq!(first.outcome.as_deref(), Some("failed"));
-  assert_eq!(first.preset.as_deref(), Some("default"), "a try carries its category's preset");
-  let mut changed = ground.app.store.preset("default").unwrap().map;
+  assert_eq!(first.preset.as_deref(), Some("product"), "a try carries its category's preset");
+  let mut changed = ground.app.store.preset("product").unwrap().map;
   changed.nodes.truncate(1);
   changed.links.clear();
   let changed = PresetPut {
     purpose: String::new(),
     map: changed,
   };
-  ground.app.store.put_preset("default", &changed).unwrap();
+  ground.app.store.put_preset("product", &changed).unwrap();
   assert_eq!(ground.app.store.item(item.id).unwrap().state, ItemState::Waiting);
   let whole = result_text(&ground.world.lock().unwrap().filed[&1]);
   let nodes: String = first

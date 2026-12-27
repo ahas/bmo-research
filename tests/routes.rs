@@ -638,7 +638,7 @@ async fn presets_are_made_replaced_and_taken_away_and_refused_when_malformed_or_
   let replaced = client.put_preset("gpu", &preset_of(&["power"], &[])).await.unwrap();
   assert_eq!(replaced.map.nodes.len(), 1);
   let names: Vec<String> = client.presets().await.unwrap().items.into_iter().map(|p| p.name).collect();
-  assert_eq!(names, ["default", "gpu", "simple", "survey", "troubleshoot"]);
+  assert_eq!(names, ["default", "gpu", "product", "simple", "survey", "troubleshoot"]);
 
   let mut unnamed = preset_of(&["power"], &[]);
   unnamed.map.nodes[0].ko = " ".into();
@@ -778,7 +778,7 @@ async fn an_owner_s_presets_stand_beside_the_shared_ones_for_that_owner_alone() 
   let listed = unit.owned_presets(owner).await.unwrap();
   let names = |presets: &[Preset]| presets.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
   assert_eq!((listed.default, names(&listed.presets)), (None, vec!["gpu".to_owned()]));
-  assert_eq!(names(&listed.shared), ["default", "simple", "survey", "troubleshoot"]);
+  assert_eq!(names(&listed.shared), ["default", "product", "simple", "survey", "troubleshoot"]);
   assert_eq!(unit.owned_preset(owner, "gpu").await.unwrap().preset.map.nodes.len(), 2);
   assert!(unit.owned_preset(owner, "simple").await.unwrap().shared);
   let other = unit.owned_presets("group:2").await.unwrap();
