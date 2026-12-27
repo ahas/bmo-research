@@ -1,6 +1,7 @@
 //! A deep dive's notices to rooms and agents.
 
 use super::*;
+use crate::peers::random_hex;
 
 /// The notice a whole page's recipients hear: the line of the page's Korean side and its one link, naming the
 /// document a follow-up follows from by `parent`, its Korean title, else the title the item keeps, else its
@@ -230,9 +231,7 @@ pub async fn tell_by_run(
     .as_str()
     .filter(|path| !path.is_empty())
     .ok_or_else(|| format!("agency named no checkout of the repository {agent}"))?;
-  let mut drawn = [0u8; 8];
-  getrandom::fill(&mut drawn).map_err(|e| format!("no key could be drawn for the notice's slot: {e}"))?;
-  let drawn: String = drawn.iter().map(|b| format!("{b:02x}")).collect();
+  let drawn = random_hex::<8>().map_err(|e| format!("no key could be drawn for the notice's slot: {e}"))?;
   let asked = json!({
     "requestKey": format!("research:notice:{item}:{agent}:{drawn}"),
     "owner": format!("research:notice:{item}"),

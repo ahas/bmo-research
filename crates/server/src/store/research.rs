@@ -137,13 +137,92 @@ impl Store {
   pub fn keep_research_turn(&self, id: i64, name: &str, written: Option<&str>) -> Result<(), String> {
     let mut conn = self.lock();
     let tx = conn.transaction().map_err(|e| e.to_string())?;
-    let turns = appended(&tx, id, "turns", "names", name)?;
+    keep_turn(&tx, id, name, written)?;
+    tx.commit().map_err(|e| e.to_string())
+  }
+
+  /// A turn kept as sent into `session` under `key`, written before the send leaves; one sent again under
+  /// its name takes the new session and key and has ended no more.
+  pub fn keep_turn_sent(&self, run_id: i64, name: &str, session: &str, key: &str) -> Result<(), String> {
+    self
+      .lock()
+      .execute(
+        "insert into research_turns (run_id, name, session, key) values (?1, ?2, ?3, ?4)
+         on conflict (run_id, name) do update set session = excluded.session, key = excluded.key,
+           answer = null, failure = null, lost = 0",
+        params![run_id, name, session, key],
+      )
+      .map_err(|e| e.to_string())?;
+    Ok(())
+  }
+
+  /// A turn's end kept in the journal, its name among the turns the run went out under and `written` as what
+  /// the run wrote last where it wrote its result.
+  pub fn finish_turn(
+    &self,
+    id: i64,
+    name: &str,
+    end: &TurnEnd,
+    written: Option<&str>,
+  ) -> Result<(), String> {
+    let (answer, failure, lost) = match end {
+      TurnEnd::Answered(answer) => (Some(answer), None, false),
+      TurnEnd::Failed { why, lost } => (None, Some(why), *lost),
+    };
+    let mut conn = self.lock();
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
     tx.execute(
-      "update research_runs set turns = ?2, written = coalesce(?3, written) where id = ?1",
-      params![id, turns, written],
+      "update research_turns set answer = ?3, failure = ?4, lost = ?5 where run_id = ?1 and name = ?2",
+      params![id, name, answer, failure, lost],
     )
     .map_err(|e| e.to_string())?;
+    keep_turn(&tx, id, name, written)?;
     tx.commit().map_err(|e| e.to_string())
+  }
+
+  /// The journal of a run's turns, in the order they were first written.
+  pub fn research_turns(&self, run_id: i64) -> Result<Vec<TurnRow>, String> {
+    let conn = self.lock();
+    let mut stmt = conn
+      .prepare(
+        "select name, angle, branch_index, session, key, demand, answer, failure, lost from research_turns
+         where run_id = ?1 order by rowid",
+      )
+      .map_err(|e| e.to_string())?;
+    stmt
+      .query_map(params![run_id], read_turn)
+      .map_err(|e| e.to_string())?
+      .collect::<Result<Vec<_>, _>>()
+      .map_err(|e| e.to_string())
+  }
+
+  /// What a run was launched with, kept until it closes.
+  pub fn keep_launched(&self, id: i64, launched: &serde_json::Value) -> Result<(), String> {
+    self
+      .lock()
+      .execute(
+        "update research_runs set launched = ?2 where id = ?1",
+        params![id, launched.to_string()],
+      )
+      .map_err(|e| e.to_string())?;
+    Ok(())
+  }
+
+  pub fn launched(&self, id: i64) -> Result<Option<serde_json::Value>, String> {
+    kept_json(&self.lock(), id, "launched")
+  }
+
+  /// The seat a run's sessions are started on.
+  pub fn keep_seat(&self, id: i64, seat: &serde_json::Value) -> Result<(), String> {
+    self
+      .lock()
+      .execute("update research_runs set seat = ?2 where id = ?1", params![id, seat.to_string()])
+      .map_err(|e| e.to_string())?;
+    Ok(())
+  }
+
+  pub fn seat(&self, id: i64) -> Result<Option<serde_json::Value>, String> {
+    kept_json(&self.lock(), id, "seat")
   }
 
   /// A run kept as continuing from the result of `from`.
@@ -169,12 +248,16 @@ impl Store {
     Ok(())
   }
 
-  /// A round or a node pass the run asked counted as answered.
+  /// A round or a node pass the run asked counted as answered, once however often it is kept.
   pub fn keep_round_answered(&self, id: i64, round: &str) -> Result<(), String> {
     let mut conn = self.lock();
     let tx = conn.transaction().map_err(|e| e.to_string())?;
-    let answered = appended(&tx, id, "answered", "rounds", round)?;
-    tx.execute("update research_runs set answered = ?2 where id = ?1", params![id, answered])
+    let mut answered = listed(&tx, id, "answered", "rounds")?;
+    if answered.iter().any(|held| held == round) {
+      return Ok(());
+    }
+    answered.push(round.to_string());
+    tx.execute("update research_runs set answered = ?2 where id = ?1", params![id, as_list(&answered)])
       .map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())
   }
@@ -219,8 +302,8 @@ impl Store {
       .map_err(|e| e.to_string())
   }
 
-  /// A run closed with its outcome, why it failed, and the document it filed; false where it was closed
-  /// already.
+  /// A run closed with its outcome, why it failed, and the document it filed, what a restart would have taken
+  /// it up from dropped with it; false where it was closed already.
   pub fn close_research_run(
     &self,
     id: i64,
@@ -228,11 +311,12 @@ impl Store {
     error: Option<&str>,
     document: Option<&RunDocument>,
   ) -> Result<bool, String> {
-    let changed = self
-      .lock()
+    let mut conn = self.lock();
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let changed = tx
       .execute(
         "update research_runs set state = 'closed', outcome = ?2, error = ?3, finished_at = ?4,
-           document_id = ?5, title = ?6, description = ?7, link = ?8
+           document_id = ?5, title = ?6, description = ?7, link = ?8, launched = null
          where id = ?1 and state != 'closed'",
         params![
           id,
@@ -246,6 +330,11 @@ impl Store {
         ],
       )
       .map_err(|e| e.to_string())?;
+    if changed > 0 {
+      tx.execute("delete from research_turns where run_id = ?1", params![id])
+        .map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
     Ok(changed > 0)
   }
 
@@ -372,13 +461,15 @@ impl Store {
     Ok(())
   }
 
-  /// The demand a research run stands on, or none.
+  /// The demand a research run stands on itself, none of its branches', or none.
   pub fn run_demand(&self, run_id: i64) -> Result<Option<i64>, String> {
     self
       .lock()
-      .query_row("select id from demands where run_id = ?1 order by id desc", params![run_id], |r| {
-        r.get(0)
-      })
+      .query_row(
+        "select id from demands where run_id = ?1 and within is null order by id desc",
+        params![run_id],
+        |r| r.get(0),
+      )
       .optional()
       .map_err(|e| e.to_string())
   }
@@ -666,19 +757,50 @@ fn default_of(conn: &Connection, owner: &str) -> rusqlite::Result<Option<(String
     .optional()
 }
 
-// The list of `what` a run's `column` holds with `entry` added, as the column keeps it.
-fn appended(
+// A turn's name added to those the run went out under, and `written` set as what it wrote where one is given.
+fn keep_turn(unit: &Transaction<'_>, id: i64, name: &str, written: Option<&str>) -> Result<(), String> {
+  let mut turns = listed(unit, id, "turns", "names")?;
+  turns.push(name.to_string());
+  unit
+    .execute(
+      "update research_runs set turns = ?2, written = coalesce(?3, written) where id = ?1",
+      params![id, as_list(&turns), written],
+    )
+    .map_err(|e| e.to_string())?;
+  Ok(())
+}
+
+// The list of `what` a run's `column` holds.
+fn listed(
   unit: &Transaction<'_>,
   id: i64,
   column: &'static str,
   what: &str,
-  entry: &str,
-) -> Result<String, String> {
+) -> Result<Vec<String>, String> {
   let held: String = unit
     .query_row(&format!("select {column} from research_runs where id = ?1"), params![id], |r| r.get(0))
     .map_err(|e| e.to_string())?;
-  let mut held: Vec<String> = serde_json::from_str(&held)
-    .map_err(|e| format!("research_runs.{column} of run {id} holds no list of {what}: {e}"))?;
-  held.push(entry.to_string());
-  Ok(serde_json::to_string(&held).unwrap_or_default())
+  serde_json::from_str(&held)
+    .map_err(|e| format!("research_runs.{column} of run {id} holds no list of {what}: {e}"))
+}
+
+fn as_list(entries: &[String]) -> String {
+  serde_json::to_string(entries).unwrap_or_default()
+}
+
+// The JSON a run's `column` keeps, or none.
+fn kept_json(
+  conn: &Connection,
+  id: i64,
+  column: &'static str,
+) -> Result<Option<serde_json::Value>, String> {
+  let held: Option<String> = conn
+    .query_row(&format!("select {column} from research_runs where id = ?1"), params![id], |r| r.get(0))
+    .map_err(|e| e.to_string())?;
+  held
+    .map(|held| {
+      serde_json::from_str(&held)
+        .map_err(|e| format!("research_runs.{column} of run {id} holds no JSON: {e}"))
+    })
+    .transpose()
 }

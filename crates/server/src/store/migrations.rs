@@ -18,7 +18,9 @@ pub(super) const BASELINE: i64 = 20;
 /// asked in; the ninth seeds the presets from `prompts/presets.toml`, and the tenth seeds those the file gained
 /// since; the eleventh keeps the presets of the owners a label names, each one's default preset and the rooms
 /// paired with it; the twelfth keeps the last owner record revision followed; the thirteenth moves the preset
-/// that was the default to `product` and seeds the general default in its place (`docs/store.md`).
+/// that was the default to `product` and seeds the general default in its place; the fourteenth keeps what a
+/// restart takes a research run up from: what it was launched with, its seat and the journal of its turns
+/// (`docs/store.md`).
 pub(super) const STEPS: &[&str] = &[
   "
   alter table queue add column owner_account integer;
@@ -77,6 +79,13 @@ pub(super) const STEPS: &[&str] = &[
   ",
   // `split_default_preset` runs in this step alone.
   "",
+  "
+  alter table research_runs add column launched text;
+  alter table research_runs add column seat text;
+  create table research_turns (run_id integer not null, name text not null, angle text, branch_index integer,
+    session text, key text, demand integer, answer text, failure text, lost integer not null default 0,
+    primary key (run_id, name));
+  ",
 ];
 
 /// The versions whose steps seed the presets other than those the split seeds.

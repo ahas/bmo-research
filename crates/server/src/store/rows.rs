@@ -46,6 +46,23 @@ pub(super) fn read_research_run(r: &rusqlite::Row<'_>) -> rusqlite::Result<Resea
   })
 }
 
+pub(super) fn read_turn(r: &rusqlite::Row<'_>) -> rusqlite::Result<TurnRow> {
+  let answer: Option<String> = r.get(6)?;
+  let failure: Option<String> = r.get(7)?;
+  let lost = r.get(8)?;
+  Ok(TurnRow {
+    name: r.get(0)?,
+    angle: r.get(1)?,
+    branch_index: r.get(2)?,
+    session: r.get(3)?,
+    key: r.get(4)?,
+    demand: r.get(5)?,
+    end: answer
+      .map(TurnEnd::Answered)
+      .or_else(|| failure.map(|why| TurnEnd::Failed { why, lost })),
+  })
+}
+
 pub(super) fn read_preset(r: &rusqlite::Row<'_>) -> rusqlite::Result<Preset> {
   let map: String = r.get(2)?;
   Ok(Preset {

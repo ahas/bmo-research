@@ -31,7 +31,7 @@ mod speech;
 mod tool_host;
 
 pub use accounts::{Owned, accounts};
-use agency::serve_agency;
+use agency::{KeyedEnd, serve_agency};
 pub use agency::{OPENING, OPENING_PICTURES, REVIEW_REFUSAL, Seat, VERDICT, checkout_of, result_text};
 pub use cards::cards;
 pub use documents::documents;
@@ -259,6 +259,8 @@ pub struct World {
   pub blocks: BTreeMap<String, Vec<String>>,
   /// Each session's output as its last turn left it.
   pub outputs: BTreeMap<String, Value>,
+  /// What each send under a key was answered, by its session and key.
+  pub keyed: BTreeMap<(String, String), KeyedEnd>,
   /// The runs the turns carried were given, counted.
   pub runs_carried: i64,
   /// While set, a session's output names another run than the turn that ended.

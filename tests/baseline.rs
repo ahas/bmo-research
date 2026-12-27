@@ -11,8 +11,11 @@ use crate::support;
 
 const BASELINE: &str = include_str!("../crates/server/src/baseline.sql");
 
-// The presets as they stood before the default one was split.
-const UNSPLIT: &str = "delete from presets where name = 'default';
+// A store as it stood before the default preset was split, the steps after it taken back.
+const UNSPLIT: &str = "drop table research_turns;
+  alter table research_runs drop column launched;
+  alter table research_runs drop column seat;
+  delete from presets where name = 'default';
   update presets set name = 'default' where name = 'product';";
 
 // Every object of the store as SQLite keeps it, and its user version.
@@ -58,7 +61,7 @@ fn a_store_with_no_schema_takes_the_baseline_whole_with_its_first_categories() {
   installed(&install, 20);
   drop(Store::open(&install).unwrap());
 
-  assert_eq!(schema_version(), 33);
+  assert_eq!(schema_version(), 34);
   assert_eq!(shape(&dir.join("research.db")), shape(&install.join("research.db")));
   let queue = columns(&dir.join("research.db"), "queue");
   assert!(
@@ -72,7 +75,9 @@ fn a_store_with_no_schema_takes_the_baseline_whole_with_its_first_categories() {
       "related".into(),
       "preset".into(),
       "nodes".into(),
-      "language".into()
+      "language".into(),
+      "launched".into(),
+      "seat".into()
     ]),
     "{runs:?}"
   );
@@ -104,7 +109,7 @@ fn an_install_at_the_last_release_before_the_baseline_takes_the_steps_after_it_o
 
   for _ in 0..2 {
     let store = Store::open(&dir).unwrap();
-    assert_eq!(store.version().unwrap(), 33);
+    assert_eq!(store.version().unwrap(), 34);
     assert!(store.categories().unwrap().is_empty(), "no category is seeded into an install");
     assert_eq!(store.presets().unwrap().len(), 5, "an install is seeded with the five presets, once");
     assert_eq!(store.item_owner(1).unwrap(), None, "an item standing before the step names no owner");
@@ -140,7 +145,7 @@ fn a_store_past_the_seeding_step_keeps_what_it_changed_and_gains_the_preset_it_l
       .unwrap();
 
     let store = Store::open(&dir).unwrap();
-    assert_eq!(store.version().unwrap(), 33);
+    assert_eq!(store.version().unwrap(), 34);
     let kept = store.preset(kept_as).unwrap();
     assert_eq!((kept.purpose.as_str(), kept.map.nodes.len(), kept.map.links.len()), ("kept", 0, 0));
     assert_eq!(

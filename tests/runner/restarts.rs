@@ -55,6 +55,30 @@ async fn agency_going_away_under_a_run_s_turn_sends_it_again_under_its_key() {
   );
 }
 
+/// A turn sent under a key its body carries goes on without its sender, and a send of it again is answered
+/// with that turn's end, which is how a turn in flight is taken up again; a send naming none is a turn of its
+/// own.
+#[tokio::test]
+async fn a_turn_sent_again_under_its_key_is_the_turn_already_standing_under_it() {
+  let (ground, _base, _client) = served().await;
+  ground.world.lock().unwrap().holding = true;
+  let peers = ground.app.peers.clone();
+  let body = json!({"name": "research-1", "prompt": "Q", "key": turn_key().unwrap()});
+  let (first_peers, first_body) = (peers.clone(), body.clone());
+  let first = tokio::spawn(async move { first_peers.send_turn("session-1", &first_body).await });
+  until("the turn is carried", || !ground.turns_named("research-1").is_empty()).await;
+  first.abort();
+
+  ground.world.lock().unwrap().holding = false;
+  let taken_up = peers.send_turn("session-1", &body).await.unwrap();
+  let after = peers
+    .send_turn("session-1", &json!({"name": "research-1", "prompt": "Q"}))
+    .await
+    .unwrap();
+
+  assert_eq!((&taken_up["run"], &after["run"]), (&json!("run-1"), &json!("run-2")));
+}
+
 /// A session's end that agency never answers before this unit's stop keeps its hold in the store, for the
 /// next start to end it (`docs/runner.md`, 「Agency away」, 「A restart」).
 #[tokio::test]

@@ -4,6 +4,7 @@
 
 use crate::App;
 use crate::config::Settings;
+use crate::peers::random_hex;
 use crate::store::Store;
 
 /// What every token the daemon mints begins with, so the platform's secret shapes find it by its prefix
@@ -15,9 +16,7 @@ pub const TOKEN_PREFIX: &str = "sk-bmo-";
 pub fn token(settings: &Settings) -> Result<String, String> {
   let path = settings.token_path();
   if !path.exists() {
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|e| format!("no random token could be drawn: {e}"))?;
-    let random: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let random = random_hex::<32>().map_err(|e| format!("no random token could be drawn: {e}"))?;
     let token = format!("{TOKEN_PREFIX}{random}");
     if let Some(dir) = path.parent() {
       std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;

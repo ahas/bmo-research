@@ -6,7 +6,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -42,9 +41,19 @@ const ROAD_CLOSED: &str = "road-closed";
 /// The code agency refuses a supervisor it does not hold with; a run asked by one reads its role as no one's.
 const UNKNOWN_SUPERVISOR: &str = "unknown-supervisor";
 
-/// The count each turn this process sends is keyed by: a key of its own for every turn, the same for every
-/// send of it, so agency attaches a send it did not answer to the turn already standing under it.
-static TURN_KEYS: AtomicU64 = AtomicU64::new(1);
+/// A key for one turn, never drawn again by this process or a later one: agency keeps a key's end, and
+/// answers a send under it with that end.
+pub fn turn_key() -> Result<String, Fault> {
+  let drawn = random_hex::<16>().map_err(|e| Fault::kept(format!("no turn key could be drawn: {e}")))?;
+  Ok(format!("research:{drawn}"))
+}
+
+/// `N` random bytes as `2 * N` hex digits.
+pub(crate) fn random_hex<const N: usize>() -> Result<String, getrandom::Error> {
+  let mut drawn = [0u8; N];
+  getrandom::fill(&mut drawn)?;
+  Ok(drawn.iter().map(|b| format!("{b:02x}")).collect())
+}
 
 /// A call's answer as agency gave it: its status and its body.
 struct Answered {
@@ -1244,12 +1253,15 @@ impl Peers {
   /// One turn into a session, answered once it ends however long that takes: the turn's end as agency
   /// answers it, with every text block the turn wrote as `text`. A send answered busy waits for the end of
   /// the turn the session is in, then is sent again (`docs/runner.md`, 「A turn's send」); a send agency did
-  /// not answer goes again under the same key, which attaches to the turn already standing under it.
+  /// not answer goes again under the same key, which attaches to the turn already standing under it. The turn
+  /// goes under the `key` the body carries, else one of its own.
   pub async fn send_turn(&self, session: &str, body: &Value) -> Result<Value, Fault> {
     let path = format!("/sessions/{}/messages", segment(session));
     let what = format!("POST {path}");
     let mut body = body.clone();
-    body["key"] = json!(format!("research:{}", TURN_KEYS.fetch_add(1, Ordering::Relaxed)));
+    if !body["key"].is_string() {
+      body["key"] = json!(turn_key()?);
+    }
     let body = &body;
     loop {
       let (agency, answered) = self

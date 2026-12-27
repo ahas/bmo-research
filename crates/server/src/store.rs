@@ -12,7 +12,7 @@ mod rows;
 use migrations::{BASELINE, STEPS, migrate, wait_for_the_lock};
 use rows::{
   ids_json, page, read_category, read_item, read_preset, read_recipient, read_research_run, read_run,
-  read_source, read_stack_row, stored_list, words_json,
+  read_source, read_stack_row, read_turn, stored_list, words_json,
 };
 
 use std::path::Path;
@@ -267,6 +267,32 @@ impl ResearchRunRow {
       pending: self.pending.clone(),
     }
   }
+}
+
+/// A turn of a run as its journal keeps it (`docs/store.md`, `research_turns`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnRow {
+  pub name: String,
+  /// The angle and the index of the branch the turn works; none for a turn of the run's own.
+  pub angle: Option<String>,
+  pub branch_index: Option<i64>,
+  pub session: Option<String>,
+  /// The key the turn was sent under, which attaches a send of it again to the turn standing under it.
+  pub key: Option<String>,
+  pub demand: Option<i64>,
+  /// How it ended; none while it is in flight.
+  pub end: Option<TurnEnd>,
+}
+
+/// How a turn ended: agency's own answer or failure.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TurnEnd {
+  Answered(String),
+  /// `lost` where agency could not carry the turn.
+  Failed {
+    why: String,
+    lost: bool,
+  },
 }
 
 /// The document a closing run filed: its id, its head and its share link.

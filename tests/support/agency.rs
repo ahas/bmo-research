@@ -678,27 +678,9 @@ async fn agency_turn(State(w): State<Shared>, method: Method, uri: Uri, body: By
   keep(&w, "agency", &method, &uri, &body);
   let asked: Value = serde_json::from_slice(&body).unwrap_or_default();
   let session = uri.path().trim_start_matches("/sessions/").trim_end_matches("/messages").to_string();
-  {
-    let mut world = w.lock().unwrap();
-    if world.busy_turns > 0 {
-      world.busy_turns -= 1;
-      return (
-        StatusCode::CONFLICT,
-        axum::Json(json!({"code": "session-busy", "error": "the session is in a turn"})),
-      )
-        .into_response();
-    }
-    if world.taken_turns > 0 {
-      world.taken_turns -= 1;
-      let taken = json!({
-        "outcome": "stopped", "ending": "card-taken", "answer": "an unfinished sentence",
-        "reason": "the card was taken by a demand of a better rank",
-      });
-      return send_end(&mut world, &session, taken);
-    }
-  }
   let name = asked["name"].as_str().unwrap_or_default().to_string();
-  {
+  let key = asked["key"].as_str().map(|key| (session.clone(), key.to_string()));
+  let standing = {
     let mut world = w.lock().unwrap();
     if world.agency_restarts_before.as_deref() == Some(name.as_str()) {
       world.agency_restarts_before = None;
@@ -711,30 +693,90 @@ async fn agency_turn(State(w): State<Shared>, method: Method, uri: Uri, body: By
       )
         .into_response();
     }
+    let standing = key.as_ref().is_some_and(|key| world.keyed.contains_key(key));
+    if !standing && world.busy_turns > 0 {
+      world.busy_turns -= 1;
+      return (
+        StatusCode::CONFLICT,
+        axum::Json(json!({"code": "session-busy", "error": "the session is in a turn"})),
+      )
+        .into_response();
+    }
+    if let Some(key) = key.as_ref().filter(|_| !standing) {
+      world.keyed.insert(key.clone(), None);
+    }
+    standing
+  };
+  // Apart from the send: as agency's, a turn goes on without its sender.
+  match key {
+    Some(key) => {
+      if !standing {
+        tokio::spawn(carried_turn(w.clone(), name, key.clone()));
+      }
+      keyed_end(&w, &key).await
+    }
+    None => {
+      let turn = tokio::spawn(async move { turn_end(&w, &session, &name).await });
+      let (status, end) = turn.await.unwrap();
+      (status, axum::Json(end)).into_response()
+    }
   }
-  let blocks = w.lock().unwrap().blocks.get(&name).cloned();
+}
+
+/// The answer of the turn standing under `key`, waited for while it goes.
+async fn keyed_end(w: &Shared, key: &(String, String)) -> Response {
+  loop {
+    if let Some((status, end)) = w.lock().unwrap().keyed[key].clone() {
+      return (status, axum::Json(end)).into_response();
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+  }
+}
+
+/// One turn carried to its end and kept under its session and key.
+async fn carried_turn(w: Shared, name: String, key: (String, String)) {
+  let answered = turn_end(&w, &key.0, &name).await;
+  w.lock().unwrap().keyed.insert(key, Some(answered));
+}
+
+async fn turn_end(w: &Shared, session: &str, name: &str) -> (StatusCode, Value) {
+  {
+    let mut world = w.lock().unwrap();
+    if world.taken_turns > 0 {
+      world.taken_turns -= 1;
+      let taken = json!({
+        "outcome": "stopped", "ending": "card-taken", "answer": "an unfinished sentence",
+        "reason": "the card was taken by a demand of a better rank",
+      });
+      return (StatusCode::CREATED, send_end(&mut world, session, taken));
+    }
+  }
+  let blocks = w.lock().unwrap().blocks.get(name).cloned();
   let answer = match blocks {
     Some(blocks) => {
       axum::Json(json!({"outcome": "answered", "answer": blocks.last(), "text": blocks})).into_response()
     }
-    None => research_turn(&w, &name).await,
+    None => research_turn(w, name).await,
   };
   let status = answer.status();
   let told = axum::body::to_bytes(answer.into_body(), usize::MAX).await.unwrap();
   let told: Value = serde_json::from_slice(&told).unwrap();
   let mut world = w.lock().unwrap();
-  if world.agency_restarts_after.as_deref() == Some(name.as_str()) {
+  if world.agency_restarts_after.as_deref() == Some(name) {
     world.agency_restarts_after = None;
     world.restarted();
   }
   if !status.is_success() {
-    return (status, axum::Json(told)).into_response();
+    return (status, told);
   }
-  send_end(&mut world, &session, told)
+  (StatusCode::CREATED, send_end(&mut world, session, told))
 }
 
+/// What a send was answered, none while its turn goes.
+pub type KeyedEnd = Option<(StatusCode, Value)>;
+
 /// A turn's end as agency answers a send, its blocks left standing as the session's output.
-fn send_end(world: &mut World, session: &str, mut end: Value) -> Response {
+fn send_end(world: &mut World, session: &str, mut end: Value) -> Value {
   world.runs_carried += 1;
   let run = format!("run-{}", world.runs_carried);
   let blocks = end.as_object_mut().unwrap().remove("text").unwrap_or_else(|| json!([end["answer"]]));
@@ -743,7 +785,7 @@ fn send_end(world: &mut World, session: &str, mut end: Value) -> Response {
     .outputs
     .insert(session.to_string(), json!({"run": run, "running": false, "text": text.join("\n\n")}));
   end["run"] = json!(run);
-  (StatusCode::CREATED, axum::Json(end)).into_response()
+  end
 }
 
 async fn agency_session_output(State(w): State<Shared>, method: Method, uri: Uri, body: Bytes) -> Response {

@@ -11,7 +11,9 @@ use bmo_research_client::{
 use research_server::relations::Object;
 use research_server::sources::{Candidate, ItemKind};
 use research_server::stack::AgeFloor;
-use research_server::store::{Asked, Filed, NewResearchRun, Refusal, Store, now_ms, schema_version};
+use research_server::store::{
+  Asked, Filed, NewResearchRun, Refusal, Store, TurnEnd, now_ms, schema_version,
+};
 
 fn store() -> Store {
   Store::open(&support::scratch().join("research")).unwrap()
@@ -640,4 +642,73 @@ fn a_category_takes_a_topic_beside_the_first_three() {
   );
   // A topic's items take its shape.
   assert_eq!(research_server::store::item_shape(CategoryShape::Topic, None), Shape::Topic);
+}
+
+// A research run of no owner, opened as a room would ask it.
+fn open_run(store: &Store) -> i64 {
+  store
+    .open_research_run(&NewResearchRun {
+      owner: None,
+      key: "search",
+      line: "search",
+      query: "Q",
+      language: None,
+      asker: None,
+      asked_by: None,
+      options: None,
+      room_id: None,
+      provider: "",
+      model: "",
+      branches_allowed: 0,
+      tells: false,
+      preset: None,
+      nodes: None,
+    })
+    .unwrap()
+}
+
+#[test]
+fn a_run_keeps_what_a_restart_takes_it_up_from_until_it_closes() {
+  let store = store();
+  let run = open_run(&store);
+  store.keep_launched(run, &serde_json::json!({"question": "Q"})).unwrap();
+  store.keep_seat(run, &serde_json::json!({"model": "m"})).unwrap();
+  store.keep_turn_sent(run, "first", "session-1", "key-1").unwrap();
+  store
+    .finish_turn(run, "first", &TurnEnd::Answered("Half.".into()), Some("Half."))
+    .unwrap();
+  store.keep_turn_sent(run, "judged", "session-1", "key-2").unwrap();
+  let lost = TurnEnd::Failed {
+    why: "unreachable".into(),
+    lost: true,
+  };
+  store.finish_turn(run, "judged", &lost, None).unwrap();
+
+  let turns = store.research_turns(run).unwrap();
+  let ends: Vec<_> = turns.iter().map(|turn| (turn.name.as_str(), turn.end.clone())).collect();
+  assert_eq!(ends, [("first", Some(TurnEnd::Answered("Half.".into()))), ("judged", Some(lost))]);
+  assert_eq!(store.research_run(run).unwrap().written.as_deref(), Some("Half."));
+  store.keep_turn_sent(run, "judged", "session-2", "key-3").unwrap();
+  let again = store.research_turns(run).unwrap().remove(1);
+  assert_eq!(
+    (again.session.as_deref(), again.key.as_deref(), again.end),
+    (Some("session-2"), Some("key-3"), None)
+  );
+  store.keep_round_answered(run, "what").unwrap();
+  store.keep_round_answered(run, "what").unwrap();
+  assert_eq!(store.research_run(run).unwrap().answered, ["what"]);
+  assert!(store.launched(run).unwrap().is_some() && store.seat(run).unwrap().is_some());
+
+  assert!(store.close_research_run(run, "answered", None, None).unwrap());
+  assert!(store.research_turns(run).unwrap().is_empty());
+  assert_eq!(store.launched(run).unwrap(), None);
+}
+
+#[test]
+fn a_run_s_demand_is_its_own_and_never_a_branch_s() {
+  let store = store();
+  let run = open_run(&store);
+  store.keep_demand(1, Some(run), None, "cards").unwrap();
+  store.keep_demand(2, Some(run), Some(1), "cards").unwrap();
+  assert_eq!(store.run_demand(run).unwrap(), Some(1));
 }

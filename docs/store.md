@@ -1,7 +1,7 @@
 # The store
 
 One SQLite file, `research.db`, in the folder the settings' `store` names under the data root. Its schema
-starts at the 1.0.0 baseline, version 20 in the file's own `user_version`, and is at version 33 now: the
+starts at the 1.0.0 baseline, version 20 in the file's own `user_version`, and is at version 34 now: the
 daemon, and `bmo-research migrate`, make the baseline's tables as they start where the file has none, with
 the three first categories (`docs/api.md`, 「categories」), and then take each step after the baseline, each in
 a transaction of its own that records its version. Version 21 keeps the owner an item and a research run are
@@ -23,7 +23,8 @@ only where the store holds none of that name, so a change of one of them is kept
 Version 33 renames a `default` preset the store holds to `product`, or to the first of `product-2`,
 `product-3` and so on that no shared or owned preset is named, moves the categories and the owners' shared
 defaults naming it to that name, and seeds the general `default`; a store holding no `default` is seeded
-with `default` and `product`.
+with `default` and `product`. Version 34 keeps what a restart takes a research run up from: `launched` and
+`seat` on `research_runs`, and the `research_turns` table.
 An install from the last release before 1.0.0 holds version 20 and the baseline's schema,
 and takes the steps after it. A store of an older version is refused, with its version named: the last
 release before 1.0.0 brings it up first. One newer than the binary is refused too. A write that finds
@@ -311,10 +312,27 @@ The runner's ledger (`docs/runner.md`): one row per research run.
 | `turns` | The names of the agency turns it went out under, a JSON list |
 | `written` | The result its writer's turns last wrote — a first answer, a round, a whole document, a rewrite or a narration, and a fill's answer only where the fill's answer became the result. A turn that judges what was written, a scope marker or a review, and a fill whose answer was not accepted, stand in `turns` and never here. Kept for a cut run's room and for a run that continues from it |
 | `continues` | The run whose result it continues from (`docs/runner.md`, 「A run that continues」), or null |
-| `answered` | The rounds that answered, each node pass that did as `node:<key>` and each node a pass added as `added:<key>`, in the order they were asked, a JSON list |
+| `answered` | The rounds that answered, each node pass that did as `node:<key>` and each node a pass added as `added:<key>`, in the order they were asked, each once, a JSON list |
 | `check_asks` | How many times its page's check has been asked, which numbers that ask's turn (`docs/runner.md`, 「The page check」) |
 | `document_id`, `title`, `description`, `link` | The document it filed, its head, and its share link |
 | `preset`, `nodes` | The preset its mind map is made from and that preset's nodes and links as it was asked or chosen, a JSON object; both null for a run with no map. The name is the one the preset had then: `default` on a run asked before version 33 is the map `product` holds now |
+
+| `launched` | What the run was launched with, a JSON object, until it closes; then null |
+| `seat` | The seat its sessions are started on, a JSON object, or null |
+
+## `research_turns`
+
+The journal of an open run's turns, one row per turn name, from which a restart takes the run up; a closed run
+keeps none.
+
+| Column | Holds |
+|---|---|
+| `run_id`, `name` | The research run and the turn's name; the primary key together |
+| `angle`, `branch_index` | The angle and the index of the branch the turn works, or null for a turn of the run's own |
+| `session`, `key` | The session the turn was sent into and the key it was sent under |
+| `demand` | The demand the turn's session stands on, or null |
+| `answer`, `failure` | Agency's answer or why the turn failed; both null while it is in flight |
+| `lost` | 1 for a failure of a turn agency could not carry |
 
 ## `research_log`
 
