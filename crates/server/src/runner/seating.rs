@@ -7,7 +7,7 @@ use super::*;
 /// run a supervisor asked, one of that supervisor's roads the agent follows it on. Where a road the ask named
 /// is one no agent of the role stands on, the seat names no agent and hands agency the road whole, which is then
 /// walked alone.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Seat {
   pub agent: Option<String>,
   pub provider: String,
@@ -22,7 +22,7 @@ pub struct Seat {
 /// Why a seat stands in a run's walk, in the order the walk gives them: the road the research named, then the
 /// research setting of the supervisor that asked it, then that supervisor's roads an agent follows it on, then
 /// an agent's own road.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Ground {
   Named,
   Setting,
@@ -321,23 +321,37 @@ impl Sitting {
   }
 }
 
-/// The session the run works in for `seating`: the one it stands in already where that session holds this
-/// standing, else a new one started as it, the session the run worked in before then ended (`docs/runner.md`,
-/// 「The run's sessions」). Where agency starts none because it lost the session the run stood in — its restart
-/// ends every one — a second is started as the same standing, and a second refusal is the run's own
-/// (「Agency lost the session」). Answers why there is none, said after `what`.
+/// The run stood for `seating`: in the session it stands in already where that session holds this standing, else
+/// in one started as it (`stood`). While a replay has journaled turns to come to and the run holds no session,
+/// the standing alone is kept, the session being started by the first turn that has to be sent.
 pub(super) async fn seated(
   app: &App,
   going: &Going,
   sitting: &mut Sitting,
   seating: &Seating,
   what: &str,
-) -> Result<String, String> {
-  if let Some(session) = &sitting.session
-    && sitting.started.as_ref() == Some(seating)
-  {
-    return Ok(session.clone());
+) -> Result<(), String> {
+  if sitting.session.is_some() && sitting.started.as_ref() == Some(seating) {
+    return Ok(());
   }
+  if sitting.session.is_none() && going.journaled() {
+    sitting.started = Some(seating.clone());
+    return Ok(());
+  }
+  stood(app, going, sitting, seating, what).await.map(drop)
+}
+
+/// A new session the run works in, started as `seating`, the session the run worked in before then ended
+/// (`docs/runner.md`, 「The run's sessions」). Where agency starts none because it lost the session the run stood in — its restart
+/// ends every one — a second is started as the same standing, and a second refusal is the run's own
+/// (「Agency lost the session」). Answers why there is none, said after `what`.
+pub(super) async fn stood(
+  app: &App,
+  going: &Going,
+  sitting: &mut Sitting,
+  seating: &Seating,
+  what: &str,
+) -> Result<String, String> {
   let mut standing = seating.clone();
   let mut opened = opened_on(app, going, sitting, &standing, what).await?;
   if let Err(fault) = &opened

@@ -3,7 +3,7 @@
 //! runner with its branches, its documents and the tool host it reads, the routes and the OpenAPI document
 //! (`docs/api.md`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 pub mod attach;
@@ -68,6 +68,8 @@ pub struct App {
   pub stop: stop::Stop,
   /// The signal of each research run going, which its owner's stop of that one run raises.
   pub run_stops: Mutex<HashMap<i64, Arc<tokio::sync::Notify>>>,
+  /// The runs walking their flow again off their journal, whose writes were made the first time through.
+  pub replaying: Mutex<HashSet<i64>>,
 }
 
 impl App {
@@ -95,6 +97,7 @@ impl App {
       repairs: dive::Repairs::default(),
       stop,
       run_stops: Mutex::default(),
+      replaying: Mutex::default(),
     }))
   }
 }
@@ -112,6 +115,20 @@ impl App {
     if let Some(signal) = self.run_stops.lock().unwrap_or_else(|e| e.into_inner()).get(&run) {
       signal.notify_one();
     }
+  }
+
+  /// A run entered as walking its flow again.
+  pub fn replay(&self, run: i64) {
+    self.replaying.lock().unwrap_or_else(|e| e.into_inner()).insert(run);
+  }
+
+  /// A run's replay over: from now on what it does is new.
+  pub fn replayed(&self, run: i64) {
+    self.replaying.lock().unwrap_or_else(|e| e.into_inner()).remove(&run);
+  }
+
+  pub fn replaying(&self, run: i64) -> bool {
+    self.replaying.lock().unwrap_or_else(|e| e.into_inner()).contains(&run)
   }
 
   /// A run's signal taken away once the run's task ends.

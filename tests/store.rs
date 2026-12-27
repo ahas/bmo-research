@@ -700,6 +700,7 @@ fn a_run_keeps_what_a_restart_takes_it_up_from_until_it_closes() {
   assert!(store.launched(run).unwrap().is_some() && store.seat(run).unwrap().is_some());
 
   assert!(store.close_research_run(run, "answered", None, None).unwrap());
+  store.keep_turn_sent(run, "after", "session-3", "key-4").unwrap();
   assert!(store.research_turns(run).unwrap().is_empty());
   assert_eq!(store.launched(run).unwrap(), None);
 }

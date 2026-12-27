@@ -218,7 +218,8 @@ async fn carried(
         Err(fault) => return Err(fault.why),
       };
       held.session = Some(session.clone());
-      let turned = runner::sent_turn(app, row.id, &session, &body).await.map_err(|fault| fault.why)?;
+      let turned =
+        runner::sent_turn(app, row.id, &session, &body, None).await.map_err(|fault| fault.why)?;
       runner::end_session(app, row.id, &session).await;
       held.session = None;
       return Ok(runner::written(&turned));

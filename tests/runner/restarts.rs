@@ -79,6 +79,49 @@ async fn a_turn_sent_again_under_its_key_is_the_turn_already_standing_under_it()
   assert_eq!((&taken_up["run"], &after["run"]), (&json!("run-1"), &json!("run-2")));
 }
 
+/// A run keeps what a later process replays it from: what it was launched with, its seat, and each turn as it
+/// was last sent, the row written before the send leaves and ended on agency's answer.
+#[tokio::test]
+async fn a_run_under_way_keeps_its_launch_its_seat_and_each_turn_as_it_was_sent() {
+  let (ground, _base, client) = served().await;
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.taken_turns = 1;
+    world.held_turns = ["research-1-preset".to_owned(), "research-1-node-1".to_owned()].into();
+  }
+  client.ask_research(&basic_ask()).await.unwrap();
+  let journal = |name: &str| {
+    let turns = ground.app.store.research_turns(1).unwrap();
+    turns.into_iter().find(|turn| turn.name == name)
+  };
+  let in_flight = |name: &str| {
+    let sends = ground.asked_path("agency", "POST", "/sessions/");
+    let sent = sends.iter().rfind(|a| a.body["name"] == name).unwrap();
+    let turn = journal(name).unwrap();
+    let path = format!("/sessions/{}/messages", turn.session.unwrap());
+    assert_eq!(
+      (path.as_str(), &json!(turn.key), turn.end),
+      (sent.path.as_str(), &sent.body["key"], None)
+    );
+  };
+
+  until("the choice is asked again", || ground.turns_named("research-1-preset").len() == 2).await;
+  let sent = ground.turns_named("research-1-preset");
+  assert_ne!(sent[0]["key"], sent[1]["key"], "a turn asked again for its card is a turn of its own");
+  in_flight("research-1-preset");
+  ground.world.lock().unwrap().held_turns.remove("research-1-preset");
+
+  until("the first pass is sent", || !ground.turns_named("research-1-node-1").is_empty()).await;
+  in_flight("research-1-node-1");
+  assert!(matches!(journal("research-1").unwrap().end, Some(TurnEnd::Answered(_))));
+  assert_eq!(ground.app.store.launched(1).unwrap().unwrap()["ask"]["key"], "search");
+  assert!(ground.app.store.seat(1).unwrap().is_some());
+
+  ground.world.lock().unwrap().held_turns.clear();
+  let run = closed(&ground, 1).await;
+  assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
+}
+
 /// A session's end that agency never answers before this unit's stop keeps its hold in the store, for the
 /// next start to end it (`docs/runner.md`, 「Agency away」, 「A restart」).
 #[tokio::test]

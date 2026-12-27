@@ -53,9 +53,7 @@ pub(super) async fn narrated(
     note(app, run, "narration", "The narration was asked apart and came back.");
     format!("{}\n\nLISTEN:\n{script}\n", result.trim_end())
   };
-  if let Err(why) = app.store.keep_research_written(run, &whole) {
-    eprintln!("bmo-research: research {run}'s result was not kept: {why}");
-  }
+  keep_written(app, run, "result", &whole);
   whole
 }
 
@@ -157,10 +155,8 @@ pub(super) async fn reviewed(
         return left_as_it_stands(app, going, ("rewrite", step), why, document);
       }
     };
-    document = whole(app, going, sitting, rewritten).await;
-    if let Err(why) = app.store.keep_research_written(run, &document) {
-      eprintln!("bmo-research: research {run}'s rewritten result was not kept: {why}");
-    }
+    document = whole(app, going, sitting, rewritten, Some(&ask.to_string())).await;
+    keep_written(app, run, "rewritten result", &document);
   }
 }
 
@@ -306,10 +302,8 @@ async fn statements_settled(
       return left_as_it_stands(app, going, ("settle", step), why, document);
     }
   };
-  let document = whole(app, going, sitting, answer).await;
-  if let Err(why) = app.store.keep_research_written(run, &document) {
-    eprintln!("bmo-research: research {run}'s settled result was not kept: {why}");
-  }
+  let document = whole(app, going, sitting, answer, Some("settled")).await;
+  keep_written(app, run, "settled result", &document);
   note(
     app,
     run,
@@ -412,7 +406,7 @@ async fn ask_apart(
         chat: 0,
       },
     );
-    let turned = sent_turn(app, run, &started, &body).await;
+    let turned = sent_turn(app, run, &started, &body, None).await;
     let _ = app.store.keep_research_turn(run, name, None);
     let turned = turned.map_err(|fault| format!("the turn {name} did not come back: {fault}"))?;
     let text = written(&turned);

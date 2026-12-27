@@ -244,6 +244,9 @@ link, because those are what the runner, and nothing else, gives a run.
   another turn: a send agency did not answer goes again under it and attaches to the turn agency still
   carries, or is answered with that turn's end once it has ended (「Agency away」). A turn sent again for its
   taken card is a turn of its own, under a key of its own.
+- **A turn of the run's own is journaled** (`docs/store.md`, `research_turns`): its row, with the session and
+  the key, is written before each send leaves, and ends on agency's own answer or failure alone, a send this
+  unit's stop ended staying in flight.
 - **A send answered 409 `session-busy`** finds its session still in a turn that an earlier send of this unit
   lost on the way, which agency carries to its end all the same. It waits for that turn's end: the session's
   state (`GET /sessions/{id}`) is read every two seconds until it names no run, and the turn is then sent
@@ -630,7 +633,8 @@ daemon finishes, held first to the shape the deep dive asked for.
   session that wrote it, named `research-<run>-whole`, its prompt the whole-document question
   (`prompts/runner.toml`, `[whole]`) with what was missing set in, the task as the run was given it and the
   answer written last. That turn's text is the result, and it is the one judged; a turn that writes nothing
-  leaves the result as it stood. Where the rounds' session never started, the first answer is judged as it is.
+  leaves the result as it stood. The one asked after a rewrite is named `research-<run>-whole-<ask>` for that
+  review ask, and after the settle `research-<run>-whole-settled`. Where the rounds' session never started, the first answer is judged as it is.
 - **A result still short of its shape is not filed:** the run closes `failed`, its error naming each thing
   missing — an empty body, a head line, the answer at the body's open, the opening section, or the headings
   looked for — and the deep dive's try fails with that error, so the item waits for its retry and the queue

@@ -323,7 +323,8 @@ The runner's ledger (`docs/runner.md`): one row per research run.
 ## `research_turns`
 
 The journal of an open run's turns, one row per turn name, from which a restart takes the run up; a closed run
-keeps none.
+keeps none. A row is written before its send leaves and ended on agency's own answer or failure; a send this
+unit's stop ended leaves it in flight.
 
 | Column | Holds |
 |---|---|
@@ -331,7 +332,7 @@ keeps none.
 | `angle`, `branch_index` | The angle and the index of the branch the turn works, or null for a turn of the run's own |
 | `session`, `key` | The session the turn was sent into and the key it was sent under |
 | `demand` | The demand the turn's session stands on, or null |
-| `answer`, `failure` | Agency's answer or why the turn failed; both null while it is in flight |
+| `answer`, `failure` | What the turn wrote or why it failed; both null while it is in flight |
 | `lost` | 1 for a failure of a turn agency could not carry |
 
 ## `research_log`

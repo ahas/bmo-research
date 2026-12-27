@@ -24,7 +24,7 @@ pub use reviewing::{check, narrate_apart, narration_script};
 use reviewing::{fill_orders, narrated, reviewed};
 use rounds::{node_passes, rounds};
 pub use seating::{Ground, Seat, review_seat, seats};
-use seating::{Seating, Sitting, card_for, road_of, seated, seats_of, started_on};
+use seating::{Seating, Sitting, card_for, road_of, seated, seats_of, started_on, stood};
 pub use sweep::{hand_back, stop_run, sweep};
 pub use telling::{UNHEARD, brief_of, cut_instruction, finish_told, linked_instruction, whole_instruction};
 use telling::{ended, tell};
@@ -46,10 +46,12 @@ use crate::dive::{self, Speech};
 use crate::document;
 use crate::english;
 use crate::mindmap;
-use crate::peers::{DOCUMENTS, Ending, Fault, Peers, SPEECH};
+use crate::peers::{DOCUMENTS, Ending, Fault, Peers, SPEECH, turn_key};
 use crate::references::{self, ReferenceAsk};
 use crate::review;
-use crate::store::{DEFAULT_PRESET, NewResearchRun, Refusal, ResearchRunRow, RunDocument, Store, now_ms};
+use crate::store::{
+  DEFAULT_PRESET, NewResearchRun, Refusal, ResearchRunRow, RunDocument, Store, TurnEnd, TurnRow, now_ms,
+};
 use crate::tool_host::ToolHost;
 use crate::translation;
 use crate::words::{self, FINAL, Rounds, fill};
@@ -436,6 +438,9 @@ pub fn provider_holding(role: &Value, model: &str) -> Option<String> {
 }
 
 fn note(app: &App, run: i64, kind: &str, text: &str) {
+  if app.replaying(run) {
+    return;
+  }
   if let Err(why) = app.store.log_research(run, kind, text) {
     eprintln!("bmo-research: research {run}'s log: {why}");
   }
@@ -444,7 +449,7 @@ fn note(app: &App, run: i64, kind: &str, text: &str) {
 /// Who a run is asked for, which decides how its result is filed and told: a room, told its end with a link
 /// to a document of the result; or the daemon's deep dive, whose result is held to its shape and filed as a
 /// page the daemon finishes (`docs/runner.md`, 「The deep dive's page」).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Filing {
   Room,
   Page(PageAsk),
@@ -456,7 +461,7 @@ pub enum Filing {
 /// language a result may be written in, the line under its title saying where the research came from, in
 /// English markdown, and the earlier run whose result the run continues from, where it continues one
 /// (`docs/runner.md`, 「A run that continues」).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PageAsk {
   /// The archive's category for the page: the item's shape.
   pub category: String,
@@ -603,6 +608,26 @@ fn unestablished(language: &str) -> String {
   format!(" ({})", words::search_document(language).not_established)
 }
 
+// What the run wrote, kept unless a replay is walking past where it was kept; `what` names it in the log.
+fn keep_written(app: &App, run: i64, what: &str, written: &str) {
+  if app.replaying(run) {
+    return;
+  }
+  if let Err(why) = app.store.keep_research_written(run, written) {
+    eprintln!("bmo-research: research {run}'s {what} was not kept: {why}");
+  }
+}
+
+// A round or a node pass counted as answered, unless a replay is walking past it.
+fn keep_answered(app: &App, run: i64, round: &str) {
+  if app.replaying(run) {
+    return;
+  }
+  if let Err(why) = app.store.keep_round_answered(run, round) {
+    eprintln!("bmo-research: research {run}'s answered {round} was not kept: {why}");
+  }
+}
+
 /// A step of a run that did not finish.
 enum Step {
   Nodes,
@@ -651,9 +676,26 @@ struct Going {
   unfinished: Mutex<Vec<Step>>,
   /// The account or the unit the run is asked for, its document filed for; none files nothing.
   owner: Option<Owner>,
+  /// The turns of the run's own its journal holds and its flow has not come to again; empty for a new run.
+  journal: Mutex<BTreeMap<String, TurnRow>>,
 }
 
 impl Going {
+  /// Whether the run's flow has journaled turns still to come to.
+  fn journaled(&self) -> bool {
+    !self.journal.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+  }
+
+  /// The journal's row of the turn `name`, taken as the flow comes to it; the replay is over with the last.
+  fn take_journaled(&self, app: &App, name: &str) -> Option<TurnRow> {
+    let mut journal = self.journal.lock().unwrap_or_else(|e| e.into_inner());
+    let row = journal.remove(name);
+    if journal.is_empty() {
+      app.replayed(self.run);
+    }
+    row
+  }
+
   /// The request the run's first turn goes out with. It is set before that turn wherever it is read: at the
   /// launch for a run whose map was known then, and by its choice turn for one that picks its own.
   fn task(&self) -> &str {
@@ -727,12 +769,39 @@ struct Road {
   record: Value,
 }
 
+/// A turn of a run's own, journaled under its name before each send of it (`docs/store.md`,
+/// `research_turns`).
+pub struct Journaled<'a> {
+  pub name: &'a str,
+  /// The key of the send in flight the first send takes up; none sends it anew.
+  pub attach: Option<String>,
+}
+
 /// A turn sent into a session and answered once it ends, sent again for as long as it ends with its card taken:
 /// what such a turn wrote is unfinished, and agency holds the next until its demand is granted again
 /// (`docs/runner.md`, 「A turn's send」).
-pub async fn sent_turn(app: &App, run: i64, session: &str, body: &Value) -> Result<Value, Fault> {
+pub async fn sent_turn(
+  app: &App,
+  run: i64,
+  session: &str,
+  body: &Value,
+  mut journaled: Option<Journaled<'_>>,
+) -> Result<Value, Fault> {
   loop {
-    let answered = app.peers.send_turn(session, body).await?;
+    let mut body = body.clone();
+    if let Some(turn) = &mut journaled {
+      let key = match turn.attach.take() {
+        Some(key) => key,
+        None => turn_key()?,
+      };
+      app
+        .store
+        .keep_turn_sent(run, turn.name, session, &key)
+        .map_err(|why| Fault::kept(format!("the turn {} was not journaled: {why}", turn.name)))?;
+      body["key"] = json!(key);
+      app.replayed(run);
+    }
+    let answered = app.peers.send_turn(session, &body).await?;
     if answered["ending"].as_str() != Some(CARD_TAKEN) {
       return Ok(answered);
     }
@@ -838,11 +907,19 @@ pub async fn launch(
     }
     Filing::Page(_) | Filing::References => english::english(&app.peers, &ask.query, &what).await,
   };
-  let prompt = match &reference {
-    Some(reference) => Some(references_request(&ask, &question, reference, kept)),
-    None if !chooses => Some(request(&ask, &question, kept, mapped.as_ref().map(|m| &m.map))),
-    None => None,
+  let launched = Launched {
+    ask: ask.clone(),
+    filing,
+    question,
+    held,
+    kept,
+    system,
+    review,
+    rulebooks,
+    chooses,
   };
+  let record = serde_json::to_value(&launched)
+    .map_err(|e| Refused::Failed(format!("the run's launch could not be kept: {e}")))?;
   let options = options_text(&ask.options);
   let run = app
     .store
@@ -864,6 +941,10 @@ pub async fn launch(
       nodes: mapped.as_ref().map(|m| &m.map),
     })
     .map_err(Refused::Failed)?;
+  if let Err(why) = app.store.keep_launched(run, &record) {
+    let _ = app.store.close_research_run(run, "failed", Some(&why), None);
+    return Err(Refused::Failed(why));
+  }
   crate::relations::own(&app, owner, &crate::relations::Object::Run(run)).await;
   note(&app, run, "asked", &format!("Research on {}: {}", ask.key, ask.query.trim()));
   let refuse = |why: String, lost: bool| {
@@ -900,40 +981,116 @@ pub async fn launch(
   // which the walk in `go` settles. The answer names the road of the first seat it was read for, empty where
   // its role names no road at all; the road the run went out on stands in its row from its first session.
   let first = seats.first();
-  let launched = ResearchRun {
+  let answer = ResearchRun {
     run_id: run,
     key: ask.key.clone(),
     state: ResearchRunState::Waiting,
     provider: first.map(|seat| seat.provider.clone()).unwrap_or_default(),
     model: first.map(|seat| seat.model.clone()).unwrap_or_default(),
   };
-  let capabilities = capabilities(&app, kept.branches > 0, !rulebooks.is_empty());
-  let going = Going {
+  let going = app
+    .store
+    .research_run(run)
+    .map_err(|why| format!("research run {run} was not read: {why:?}"))
+    .and_then(|row| assemble(&app, &row, launched, seats))
+    .map_err(|why| refuse(why, false))?;
+  let signal = app.run_stop_signal(run);
+  tokio::spawn(go(app, going, signal));
+  Ok(answer)
+}
+
+/// What a run was launched with, kept while it is open so a later process composes the same run
+/// (`docs/store.md`, `research_runs`).
+#[derive(Serialize, Deserialize)]
+struct Launched {
+  ask: ResearchRunAsk,
+  filing: Filing,
+  question: String,
+  held: Held,
+  kept: KeyDefaults,
+  system: String,
+  review: String,
+  rulebooks: Vec<String>,
+  chooses: bool,
+}
+
+/// A run under way composed from what it was launched with, its row and the seats of its role; the turns its
+/// journal holds are replayed, none for a new run.
+fn assemble(
+  app: &App,
+  row: &ResearchRunRow,
+  launched: Launched,
+  seats: Vec<Seat>,
+) -> Result<Going, String> {
+  let Launched {
+    ask,
+    filing,
+    question,
+    held,
+    kept,
+    system,
+    review,
+    rulebooks,
+    chooses,
+  } = launched;
+  let run = row.id;
+  let reference = match ask.key == references::KEY {
+    true => Some(references::ask(&ask)?),
+    false => None,
+  };
+  let continued = continued(app, &ask, &filing)?;
+  // The row's map is the one the run is held to, whatever its preset is named by now.
+  let mapped = row.preset.clone().zip(row.nodes.clone()).map(|(preset, map)| Mapped { preset, map });
+  let chooses = chooses && mapped.is_none();
+  let prompt = match &reference {
+    Some(reference) => Some(references_request(&ask, &question, reference, kept)),
+    None if !chooses => Some(request(&ask, &question, kept, mapped.as_ref().map(|m| &m.map))),
+    None => None,
+  };
+  // A branch's turns are its own, asked for again by the branch.
+  let branch = format!("research-{run}-branch-");
+  let mut journal: BTreeMap<String, TurnRow> = app
+    .store
+    .research_turns(run)?
+    .into_iter()
+    .filter(|turn| !turn.name.starts_with(&branch))
+    .map(|turn| (turn.name.clone(), turn))
+    .collect();
+  if !chooses {
+    journal.remove(&preset_turn(run));
+  }
+  if !journal.is_empty() {
+    app.replay(run);
+  }
+  Ok(Going {
     run,
+    capabilities: capabilities(app, kept.branches > 0, !rulebooks.is_empty()),
     ask,
     question,
     filing,
-    line,
+    line: LINE,
     seats,
-    role,
+    role: app.settings.runner.role().to_owned(),
     system,
     review,
     prompt: prompt.map(OnceLock::from).unwrap_or_default(),
     held,
     kept,
     rulebooks,
-    capabilities,
     reference,
     continued,
     mapped: mapped.map(OnceLock::from).unwrap_or_default(),
     chooses,
     lost: Mutex::new(None),
     unfinished: Mutex::default(),
-    owner,
-  };
-  let signal = app.run_stop_signal(run);
-  tokio::spawn(go(app, going, signal));
-  Ok(launched)
+    owner: row.owner,
+    journal: Mutex::new(journal),
+  })
+}
+
+// The name of the turn a run picks its own preset in.
+fn preset_turn(run: i64) -> String {
+  format!("research-{run}-preset")
 }
 
 /// The run to its end: its seat settled and its first session started, its first answer, its rounds, its
@@ -956,6 +1113,7 @@ async fn go(app: Arc<App>, going: Going, signal: Arc<tokio::sync::Notify>) {
     },
     Err(why) => Err(why),
   };
+  app.replayed(run);
   // The session the run last stood in is ended once its work has come to its end; every session before it was
   // ended as the next took its place (`docs/runner.md`, 「Ending a session」).
   if let Some(session) = sitting.session.take() {
@@ -1010,6 +1168,7 @@ async fn settled(app: &App, going: &Going, sitting: &mut Sitting) -> Result<Road
           let agent = seat.agent.clone().unwrap_or_else(|| "no seat of it".to_owned());
           // The road the run went out on is the one its row keeps: a seat passed over left none behind.
           let _ = app.store.keep_research_road(run, &road.provider, &road.model, &road.record);
+          keep_seat(app, run, &seat);
           let _ = app.store.research_running(run);
           sitting.demand = demand;
           sitting.asked = asked;
@@ -1065,6 +1224,16 @@ async fn settled(app: &App, going: &Going, sitting: &mut Sitting) -> Result<Road
       );
     }
     tokio::time::sleep(seat_wait(app, waits)).await;
+  }
+}
+
+// The seat a run went out on, kept for a later process to start its sessions on.
+fn keep_seat(app: &App, run: i64, seat: &Seat) {
+  let kept = serde_json::to_value(seat)
+    .map_err(|e| e.to_string())
+    .and_then(|seat| app.store.keep_seat(run, &seat));
+  if let Err(why) = kept {
+    eprintln!("bmo-research: research {run}'s seat was not kept: {why}");
   }
 }
 
@@ -1125,7 +1294,7 @@ async fn carried(app: &App, going: &Going, road: &Road, sitting: &mut Sitting) -
       if sitting.session.is_none() {
         seated(app, going, sitting, &writer, "agency started no session for the run").await?;
       }
-      whole(app, going, sitting, first).await
+      whole(app, going, sitting, first, None).await
     }
   };
   Ok(Finished::Written(finished(app, going, road, sitting, &writer, result).await?))
@@ -1176,9 +1345,7 @@ async fn nodes_kept(app: &App, going: &Going, document: String) -> String {
     named.push(mindmap::node_label(&node.key, name));
   }
   let kept = mindmap::with_sections(&document, &sections.join("\n"));
-  if let Err(why) = app.store.keep_research_written(run, &kept) {
-    eprintln!("bmo-research: research {run}'s marked result was not kept: {why}");
-  }
+  keep_written(app, run, "marked result", &kept);
   note(
     app,
     run,
@@ -1239,9 +1406,7 @@ async fn unfinished_said(app: &App, going: &Going, document: String) -> String {
     lines.push(format!("{} {said}", document::UNFINISHED));
   }
   let kept = mindmap::with_sections(&document, &lines.join("\n"));
-  if let Err(why) = app.store.keep_research_written(run, &kept) {
-    eprintln!("bmo-research: research {run}'s result was not kept: {why}");
-  }
+  keep_written(app, run, "result", &kept);
   kept
 }
 
@@ -1261,7 +1426,7 @@ async fn choose_preset(app: &App, going: &Going, sitting: &mut Sitting) -> Resul
     .collect();
   let question = fill(&ask.question, &[("presets", &listed.join("\n"))]);
   let prompt = format!("{question}\n\n## The task\n\n{}", going.question);
-  let name = format!("research-{}-preset", going.run);
+  let name = preset_turn(going.run);
   let picked = match turn(app, going, sitting, &name, &prompt, Kept::Named).await {
     Ok(text) => {
       let first = text.lines().map(str::trim).find(|line| !line.is_empty());
@@ -1360,7 +1525,8 @@ enum Kept {
 /// One turn into the session the run stands in, answered once it ends however long that takes
 /// (`docs/runner.md`, 「A turn's send」): what it wrote, or why it wrote nothing. A turn answered lost is sent
 /// once more on a session started again the same way (「Agency lost the session」). `keeps` says whether its text
-/// is what the run wrote or its judging of it.
+/// is what the run wrote or its judging of it. A turn the journal holds ended is answered from it with nothing
+/// sent or written, and one it holds in flight is sent again into its session under its key.
 async fn turn(
   app: &App,
   going: &Going,
@@ -1369,6 +1535,30 @@ async fn turn(
   prompt: &str,
   keeps: Kept,
 ) -> Result<String, String> {
+  let attach = match going.take_journaled(app, name) {
+    Some(TurnRow {
+      end: Some(TurnEnd::Answered(text)),
+      ..
+    }) => return Ok(text),
+    Some(TurnRow {
+      end: Some(TurnEnd::Failed { why, lost }),
+      ..
+    }) => {
+      if lost {
+        going.lose(&why);
+      }
+      return Err(why);
+    }
+    Some(TurnRow {
+      session: Some(session),
+      key: Some(key),
+      ..
+    }) => {
+      sitting.session = Some(session);
+      Some(key)
+    }
+    _ => None,
+  };
   let title = format!("{} research {}", going.line, going.run);
   let body = turn_body(
     prompt,
@@ -1379,12 +1569,19 @@ async fn turn(
     },
   );
   let what = format!("the turn {name} did not come back");
+  // A replay leaves the run with no session until a turn has to be sent.
+  if sitting.session.is_none()
+    && let Some(started) = sitting.started.clone()
+  {
+    stood(app, going, sitting, &started, "agency started no session for the run").await?;
+  }
   let session = sitting.session.clone().ok_or_else(|| format!("{what}: the run holds no session"))?;
-  let answered = match sent_turn(app, going.run, &session, &body).await {
+  let journaled = Journaled { name, attach };
+  let answered = match sent_turn(app, going.run, &session, &body, Some(journaled)).await {
     Ok(answered) => answered,
     Err(fault) if fault.lost && !fault.away => {
       let Some(started) = sitting.started.clone() else {
-        return Err(going.met(fault, &what));
+        return Err(turn_faulted(app, going, name, fault, &what));
       };
       // Agency's restart took the session from under the run: its end is asked all the same, so the hold is
       // let go, and the turn goes again on one started afresh.
@@ -1393,31 +1590,77 @@ async fn turn(
       if let Some(before) = gone.as_deref() {
         end_session(app, going.run, before).await;
       }
-      let session = seated(app, going, sitting, &started, "agency started no session again")
-        .await
-        .map_err(|why| format!("{}; {why}", going.met(fault.clone(), &what)))?;
+      let session = match stood(app, going, sitting, &started, "agency started no session again").await {
+        Ok(session) => session,
+        Err(why) => {
+          let why = format!("{}; {why}", going.met(fault, &what));
+          // A start this unit's stop ended is no failure of the turn.
+          if !app.stop.asked() {
+            let end = TurnEnd::Failed {
+              why: why.clone(),
+              lost: true,
+            };
+            finish_turn(app, going.run, name, &end, None);
+          }
+          return Err(why);
+        }
+      };
       note(
         app,
         going.run,
         "turn",
         &format!("The turn {name} is sent again on a session started again."),
       );
-      sent_turn(app, going.run, &session, &body)
+      let journaled = Journaled { name, attach: None };
+      sent_turn(app, going.run, &session, &body, Some(journaled))
         .await
-        .map_err(|fault| going.met(fault, &what))?
+        .map_err(|fault| turn_faulted(app, going, name, fault, &what))?
     }
-    Err(fault) => return Err(going.met(fault, &what)),
+    Err(fault) => return Err(turn_faulted(app, going, name, fault, &what)),
   };
   let text = written(&answered);
-  let wrote = (keeps == Kept::Result)
-    .then_some(&text)
-    .filter(|t| !t.trim().is_empty())
-    .map(String::as_str);
-  let _ = app.store.keep_research_turn(going.run, name, wrote);
   if text.trim().is_empty() {
-    return Err(wrote_nothing(name, &answered));
+    let why = wrote_nothing(name, &answered);
+    finish_turn(
+      app,
+      going.run,
+      name,
+      &TurnEnd::Failed {
+        why: why.clone(),
+        lost: false,
+      },
+      None,
+    );
+    return Err(why);
   }
+  let wrote = (keeps == Kept::Result).then_some(text.as_str());
+  finish_turn(app, going.run, name, &TurnEnd::Answered(text.clone()), wrote);
   Ok(text)
+}
+
+fn finish_turn(app: &App, run: i64, name: &str, end: &TurnEnd, written: Option<&str>) {
+  if let Err(why) = app.store.finish_turn(run, name, end, written) {
+    eprintln!("bmo-research: research {run}'s turn {name} was not kept: {why}");
+  }
+}
+
+// Why a turn that did not come back failed. A send this unit's stop ended stays in flight.
+fn turn_faulted(app: &App, going: &Going, name: &str, fault: Fault, what: &str) -> String {
+  let (away, lost) = (fault.away, fault.lost);
+  let why = going.met(fault, what);
+  if !away {
+    finish_turn(
+      app,
+      going.run,
+      name,
+      &TurnEnd::Failed {
+        why: why.clone(),
+        lost,
+      },
+      None,
+    );
+  }
+  why
 }
 
 /// Why the turn `name` wrote nothing, as its end says it: the outcome, and agency's reason where it gives one.
@@ -1449,8 +1692,15 @@ fn short_of_shape(ask: &ResearchRunAsk, page: &PageAsk, result: &str) -> Option<
 
 /// A deep dive's result whole (`docs/runner.md`, 「The deep dive's page」): where it is short of its shape,
 /// `session` is asked one more turn for the whole document, and that turn's text is the result judged. A run
-/// told to a room, a whole result, or a turn that writes nothing leaves the result as it stands.
-async fn whole(app: &App, going: &Going, sitting: &mut Sitting, result: String) -> String {
+/// told to a room, a whole result, or a turn that writes nothing leaves the result as it stands. `after` names
+/// the rewrite or the settle the result came of, each ask being a turn under a name of its own.
+async fn whole(
+  app: &App,
+  going: &Going,
+  sitting: &mut Sitting,
+  result: String,
+  after: Option<&str>,
+) -> String {
   let run = going.run;
   let Filing::Page(page) = &going.filing else {
     return result;
@@ -1465,7 +1715,10 @@ async fn whole(app: &App, going: &Going, sitting: &mut Sitting, result: String) 
     &format!("The result is not whole, so it is asked again whole: {short}."),
   );
   let prompt = whole_prompt(&short, going.task(), &result);
-  let name = format!("research-{run}-whole");
+  let name = match after {
+    Some(after) => format!("research-{run}-whole-{after}"),
+    None => format!("research-{run}-whole"),
+  };
   match turn(app, going, sitting, &name, &prompt, Kept::Result).await {
     Ok(text) => {
       note(app, run, "whole", "The whole document was asked again and came back.");

@@ -593,7 +593,10 @@ async fn research_turn(w: &Shared, name: &str) -> Response {
   let check = name.contains("-check-");
   while {
     let world = w.lock().unwrap();
-    world.holding || world.held_runs.contains(&run) || (check && world.check_holding)
+    world.holding
+      || world.held_runs.contains(&run)
+      || world.held_turns.contains(name)
+      || (check && world.check_holding)
   } {
     tokio::time::sleep(std::time::Duration::from_millis(10)).await;
   }
@@ -661,7 +664,7 @@ async fn research_turn(w: &Shared, name: &str) -> Response {
     return axum::Json(json!({"state": "ended", "outcome": "failed", "answer": null, "text": []}))
       .into_response();
   }
-  let result = match world.whole.clone().filter(|_| name.ends_with("-whole")) {
+  let result = match world.whole.clone().filter(|_| name.contains("-whole")) {
     Some(whole) => whole,
     None => result_of(&world, run),
   };

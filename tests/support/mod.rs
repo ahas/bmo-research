@@ -170,6 +170,8 @@ pub struct World {
   pub holding: bool,
   /// The research runs whose turns wait while they are named here.
   pub held_runs: BTreeSet<i64>,
+  /// The turns, by their whole names, that wait while they are named here.
+  pub held_turns: BTreeSet<String>,
   /// How long a branch's turn takes, in milliseconds.
   pub branch_wait_ms: u64,
   /// While set, every branch's turn waits.

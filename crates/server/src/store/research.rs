@@ -142,12 +142,13 @@ impl Store {
   }
 
   /// A turn kept as sent into `session` under `key`, written before the send leaves; one sent again under
-  /// its name takes the new session and key and has ended no more.
+  /// its name takes the new session and key and has ended no more. A closed run keeps none.
   pub fn keep_turn_sent(&self, run_id: i64, name: &str, session: &str, key: &str) -> Result<(), String> {
     self
       .lock()
       .execute(
-        "insert into research_turns (run_id, name, session, key) values (?1, ?2, ?3, ?4)
+        "insert into research_turns (run_id, name, session, key)
+         select ?1, ?2, ?3, ?4 where exists (select 1 from research_runs where id = ?1 and state != 'closed')
          on conflict (run_id, name) do update set session = excluded.session, key = excluded.key,
            answer = null, failure = null, lost = 0",
         params![run_id, name, session, key],

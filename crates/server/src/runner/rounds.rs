@@ -81,12 +81,10 @@ pub(super) async fn node_passes(
       break;
     }
     last = answer;
-    if let Err(why) = app.store.keep_research_written(run, &last) {
-      eprintln!("bmo-research: research {run}'s dug result was not kept: {why}");
-    }
-    let _ = app.store.keep_round_answered(run, &format!("{PASS_OF}{key}"));
+    keep_written(app, run, "dug result", &last);
+    keep_answered(app, run, &format!("{PASS_OF}{key}"));
     for new in answered.iter().filter(|new| !standing.contains(new) && !preset.contains(new)) {
-      let _ = app.store.keep_round_answered(run, &format!("{ADDED}{new}"));
+      keep_answered(app, run, &format!("{ADDED}{new}"));
     }
     note(app, run, "node", &format!("The pass over {node} answered."));
     dug.push(key);
@@ -134,7 +132,7 @@ pub(super) async fn rounds(
     match turn(app, going, sitting, &format!("research-{run}-{name}"), &prompt, Kept::Result).await {
       Ok(answer) => {
         note(app, run, "round", &format!("The round {name} answered."));
-        let _ = app.store.keep_round_answered(run, name);
+        keep_answered(app, run, name);
         last = answer;
       }
       Err(why) => {
@@ -153,7 +151,7 @@ pub(super) async fn rounds(
   } else {
     filled(app, going, &rounds, sitting, last).await
   };
-  let last = whole(app, going, sitting, last).await;
+  let last = whole(app, going, sitting, last, None).await;
   if going.reference.is_some() {
     return Ok(reference_whole(app, going, sitting, last).await);
   }
@@ -293,9 +291,7 @@ async fn fill_rounds(
       break;
     }
     best = answer;
-    if let Err(why) = app.store.keep_research_written(run, &best) {
-      eprintln!("bmo-research: research {run}'s filled result was not kept: {why}");
-    }
+    keep_written(app, run, "filled result", &best);
     asked = reading.gaps().to_vec();
     before = reading;
     if asked.is_empty() {
