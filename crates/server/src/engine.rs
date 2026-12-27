@@ -274,8 +274,8 @@ pub async fn give_back(app: &App, id: i64) {
 }
 
 /// At the daemon's start, every demand no run or branch will stand on again given back: one whose run is not
-/// open, and a branch's that no journaled turn names. A run taken up stands on its own again. Answers how many
-/// were.
+/// open, and a branch's that no turn in flight on a session names. A run taken up stands on its own again.
+/// Answers how many were.
 pub async fn give_back_unclaimed(app: &App) -> usize {
   let left =
     crate::unread("the demands unclaimed were not read", app.store.demands_unclaimed()).unwrap_or_default();

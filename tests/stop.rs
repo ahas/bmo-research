@@ -1,7 +1,7 @@
 //! A stop (`docs/runner.md`, 「A stop」) against stand-in agency, documents and receiver servers: the routes
-//! accept no connection once it is asked; a run, a branch's ask and a room's tell under way within
-//! `stop_seconds` end as they would, a run filing its end among them; a run still at its work is left open with
-//! what it holds; and the daemon as its own process, stopped by SIGTERM in the middle of a deep dive and started
+//! accept no connection once it is asked; a run filing its end and a room's tell in hand are waited on; a run
+//! still at its work is left open with what it holds; a waiting branch's ask is answered 503 `stopping` and the
+//! branch gone on with when asked again; and the daemon as its own process, stopped by SIGTERM in the middle of a deep dive and started
 //! again, goes on with the same run.
 
 use crate::support;
@@ -149,7 +149,10 @@ async fn a_branch_under_way_at_the_stop_is_answered_stopping_and_gone_on_with_wh
   assert_eq!(research_server::engine::give_back_unclaimed(&next).await, 0);
   let base = support::serve(research_server::routes::router(next.clone())).await;
   let client = ResearchClient::new(&base).with_token("test-token").for_owner(Some(support::account()));
-  let again = tokio::spawn(async move { client.branch(&ask).await });
+  let again = tokio::spawn({
+    let (client, ask) = (client.clone(), ask.clone());
+    async move { client.branch(&ask).await }
+  });
   until("the turn attached to", 10, async || {
     ground.turns_named("research-1-branch-1").len() == 2
   })
@@ -161,6 +164,7 @@ async fn a_branch_under_way_at_the_stop_is_answered_stopping_and_gone_on_with_wh
     (end.index, end.state, end.notes.as_str()),
     (1, BranchState::Completed, "notes of research-1-branch-1")
   );
+  assert_eq!(client.branch(&ask).await.unwrap(), end, "an ended branch answers its kept end");
   assert_eq!(next.store.research_run(run).unwrap().branches, 1, "not counted again");
   let sends: Vec<(String, serde_json::Value)> = ground
     .asked_path("agency", "POST", "/sessions/")

@@ -214,7 +214,7 @@ async fn a_branch_not_asked_again_is_ended_once_the_attached_turn_answers() {
   let (ground, _base, client) = served().await;
   {
     let mut world = ground.world.lock().unwrap();
-    world.held_turns = ["research-1".to_owned()].into();
+    world.held_turns = ["research-1".to_owned(), "research-1-node-1".to_owned()].into();
     world.branch_holding = true;
     world.agents = Some(json!([
       {"name": "seat-01", "provider": "registered", "model": "flash-next", "enabled": true}
@@ -248,10 +248,9 @@ async fn a_branch_not_asked_again_is_ended_once_the_attached_turn_answers() {
     ground.asked_path("cards", "DELETE", "/demands/").is_empty(),
     "the branch is still claimable"
   );
-  ground.world.lock().unwrap().held_turns.clear();
-  let run = closed(&ground, 1).await;
+  ground.world.lock().unwrap().held_turns.remove("research-1");
+  until("the next turn", || !ground.turns_named("research-1-node-1").is_empty()).await;
 
-  assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
   let session = ground
     .asked_path("agency", "POST", "/sessions/")
     .into_iter()
@@ -262,7 +261,10 @@ async fn a_branch_not_asked_again_is_ended_once_the_attached_turn_answers() {
     .to_owned();
   assert!(interrupted());
   assert!(!ground.asked_path("agency", "DELETE", &session).is_empty(), "its session ended");
-  assert_eq!(ground.asked_path("cards", "DELETE", "/demands/").len(), 2, "its card and the run's");
+  assert_eq!(ground.asked_path("cards", "DELETE", "/demands/").len(), 1, "its card, not the run's");
+  ground.world.lock().unwrap().held_turns.clear();
+  let run = closed(&ground, 1).await;
+  assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
 }
 
 /// A deep dive's run no try holds is cut at the start, not taken up: its item is asked again.
