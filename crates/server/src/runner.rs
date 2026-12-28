@@ -1567,6 +1567,8 @@ async fn turn(
     }) => {
       if lost {
         going.lose(&why);
+        // A stop between the turn's end and its notice leaves the room untold.
+        told_lost(app, going, &why).await;
       }
       return Err(why);
     }

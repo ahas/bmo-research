@@ -127,7 +127,7 @@ pub enum Untranslated {
 /// Why a call into agency for a run's session, a turn or a notice's slot brought no answer: the failure's
 /// sentence, whether what the run stands on went away (`docs/runner.md`, 「A cut run」) — agency answered
 /// with a failure of its own (5xx), or, for a call naming a session, answered that it no longer holds it
-/// (404) — whether agency never answered at all, which only a stop of this unit ends a call with
+/// (404), or gave the turn up (`stalled`, `program-lost`) — whether agency never answered at all, which only a stop of this unit ends a call with
 /// (「Agency away」), and whether agency refused what was asked for the one reason it waits out: no road of the
 /// role can carry the run now (「One run, step by step」).
 #[derive(Debug, Clone, PartialEq, Eq)]

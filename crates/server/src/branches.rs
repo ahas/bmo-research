@@ -281,7 +281,7 @@ async fn carried(
       chat: row.room_id.unwrap_or(0),
     },
   );
-  let mut again = false;
+  let mut asked_again = false;
   if let Some((session, key)) = attach {
     held.session = Some(session.clone());
     let turn = Journaled {
@@ -294,7 +294,7 @@ async fn carried(
       Err(fault) if fault.lost && !fault.away => {
         runner::end_session(app, row.id, &session).await;
         held.session = None;
-        again = true;
+        asked_again = true;
       }
       Err(fault) => return Err(fault.why),
     }
@@ -334,10 +334,10 @@ async fn carried(
       let turn = Journaled { name, attach: None };
       match runner::sent_turn(app, row.id, &session, &body, Some(turn)).await {
         Ok(turned) => return Ok(runner::written(&turned)),
-        Err(fault) if fault.lost && !fault.away && !again => {
+        Err(fault) if fault.lost && !fault.away && !asked_again => {
           runner::end_session(app, row.id, &session).await;
           held.session = None;
-          again = true;
+          asked_again = true;
           continue 'walk;
         }
         Err(fault) => return Err(fault.why),

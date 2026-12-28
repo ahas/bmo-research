@@ -897,7 +897,8 @@ daemon finishes, held first to the shape the deep dive asked for.
 
 - **The room is told through the receiver's `POST /instructions`,** as a `notice` under the kind
   `research-ended:<run>`; a run that names no room is sent with none, and the receiver hands it the owner's
-  private room.
+  private room. A turn that did not come back is told under `research-stalled:<run>` (「Agency lost the
+  session」).
 - **A filed result** is told once its document's narration is attached (「The narration's sound」), as the
   answer in brief — the verdict, else a `SUMMARY:` block it still writes, else the title — and the one link,
   with the shape the chat agent answers in: one or two short lines in the owner's language and its own
