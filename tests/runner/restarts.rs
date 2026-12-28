@@ -333,6 +333,69 @@ fn started_on(ground: &support::Ground) -> Vec<String> {
     .collect()
 }
 
+/// A node pass agency gave up on, stalled or its program lost, is sent again on a new session: nothing
+/// answered before is asked again, the document is filed and no stall is told (`docs/runner.md`, 「Agency lost
+/// the session」).
+#[tokio::test]
+async fn a_turn_agency_gave_up_on_is_sent_again_on_a_new_session() {
+  for ending in ["stalled", "program-lost"] {
+    let (ground, _base, client) = served().await;
+    ground.world.lock().unwrap().given_up.insert("research-1-node-1".into(), vec![ending]);
+    let asked = ResearchRunAsk {
+      room_id: Some(5),
+      ..basic_ask()
+    };
+    client.ask_research(&asked).await.unwrap();
+
+    let run = closed(&ground, 1).await;
+    assert_eq!((run.outcome.as_deref(), run.error.as_deref()), (Some("answered"), None), "{ending}");
+    let sends: Vec<String> = ground
+      .asked_path("agency", "POST", "/sessions/")
+      .into_iter()
+      .filter(|a| a.body["name"] == "research-1-node-1")
+      .map(|a| a.path)
+      .collect();
+    assert_eq!(sends.len(), 2, "{ending}");
+    assert_ne!(sends[0], sends[1], "{ending}");
+    assert_eq!(ground.turns_named("research-1").len(), 1, "{ending}");
+    assert!(run.document_id.is_some(), "{ending}");
+    assert_eq!(told_kinds(&ground), ["research-ended:1"], "{ending}");
+  }
+}
+
+fn told_kinds(ground: &support::Ground) -> Vec<String> {
+  ground
+    .asked_path("receiver", "POST", "/instructions")
+    .into_iter()
+    .map(|a| a.body["kind"].as_str().unwrap_or_default().to_owned())
+    .collect()
+}
+
+/// Two turns that each stall twice tell the room once that a step stalled, and the run files the answer it had,
+/// its end told all the same.
+#[tokio::test]
+async fn a_turn_lost_twice_tells_the_room_once_and_the_run_goes_on() {
+  let (ground, _base, client) = served().await;
+  {
+    let mut world = ground.world.lock().unwrap();
+    for name in ["research-1-node-1", "research-1-final"] {
+      world.given_up.insert(name.into(), vec!["stalled", "stalled"]);
+    }
+  }
+  let asked = ResearchRunAsk {
+    room_id: Some(5),
+    ..basic_ask()
+  };
+  client.ask_research(&asked).await.unwrap();
+
+  let run = closed(&ground, 1).await;
+  assert_eq!(run.outcome.as_deref(), Some("answered"), "{:?}", run.error);
+  assert!(run.document_id.is_some());
+  assert_eq!(ground.turns_named("research-1-final").len(), 2);
+  until("the run's end told", || told_kinds(&ground).len() == 2).await;
+  assert_eq!(told_kinds(&ground), ["research-stalled:1", "research-ended:1"]);
+}
+
 /// Agency restarting once a turn's end is handed back drops the session that turn stood in: the run ends that
 /// session all the same, its rounds go on in a session started as the same seat, and nothing is lost
 /// (`docs/runner.md`, 「Agency lost the session」).

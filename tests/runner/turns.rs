@@ -648,6 +648,32 @@ async fn a_branch_is_let_in_run_and_counted_against_its_run_s_allowance() {
   assert!(said["error"].as_str().unwrap().contains("no longer running"), "{said}");
 }
 
+/// A branch's turn agency gave up on is asked once more on a new session, and only once.
+#[tokio::test]
+async fn a_stalled_branch_is_asked_once_more() {
+  for (stalls, state) in [(1, BranchState::Completed), (2, BranchState::Failed)] {
+    let (ground, _base, client) = served().await;
+    let run = running(&ground, 2);
+    ground
+      .world
+      .lock()
+      .unwrap()
+      .given_up
+      .insert("research-1-branch-1".into(), vec!["stalled"; stalls]);
+    let end = client
+      .branch(&BranchAsk {
+        run,
+        angle: "the prices".into(),
+      })
+      .await
+      .unwrap();
+    assert_eq!(end.state, state, "{stalls}: {:?}", end.reason);
+    assert_eq!(ground.turns_named("research-1-branch-1").len(), 2, "{stalls}");
+    assert_eq!(sessions(&ground).len(), 2, "{stalls}");
+    assert!(ground.app.store.holds(run).unwrap().is_empty(), "no session is left standing");
+  }
+}
+
 /// A branch's turn is waited on until it answers, and a branch whose road cannot carry it now waits for one
 /// that can, however long that takes, rather than failing (`docs/runner.md`, 「Branches」).
 #[tokio::test]

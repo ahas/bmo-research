@@ -156,7 +156,7 @@ impl Fault {
     }
   }
 
-  fn lost(why: String) -> Fault {
+  pub(crate) fn lost(why: String) -> Fault {
     Fault {
       why,
       lost: true,

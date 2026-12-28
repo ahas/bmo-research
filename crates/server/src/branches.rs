@@ -251,7 +251,7 @@ async fn notes(
 
 /// The branch's one turn: a session of its role started as one of the seats the run's road gives it, asked with
 /// the angle and waited on until it ends. A seat whose road cannot carry the branch now gives place to the
-/// next; once every road of it is closed the seats are walked again, while the branch's run runs and however
+/// next; a turn answered lost is asked once more on a session started again; once every road of it is closed the seats are walked again, while the branch's run runs and however
 /// long the roads take. The session is left in `held` to be ended.
 async fn carried(
   app: &Arc<App>,
@@ -281,6 +281,7 @@ async fn carried(
       chat: row.room_id.unwrap_or(0),
     },
   );
+  let mut again = false;
   if let Some((session, key)) = attach {
     held.session = Some(session.clone());
     let turn = Journaled {
@@ -293,11 +294,12 @@ async fn carried(
       Err(fault) if fault.lost && !fault.away => {
         runner::end_session(app, row.id, &session).await;
         held.session = None;
+        again = true;
       }
       Err(fault) => return Err(fault.why),
     }
   }
-  loop {
+  'walk: loop {
     let seats = app
       .peers
       .role(role, row.asked_by.as_deref())
@@ -330,10 +332,16 @@ async fn carried(
       };
       held.session = Some(session.clone());
       let turn = Journaled { name, attach: None };
-      let turned = runner::sent_turn(app, row.id, &session, &body, Some(turn))
-        .await
-        .map_err(|fault| fault.why)?;
-      return Ok(runner::written(&turned));
+      match runner::sent_turn(app, row.id, &session, &body, Some(turn)).await {
+        Ok(turned) => return Ok(runner::written(&turned)),
+        Err(fault) if fault.lost && !fault.away && !again => {
+          runner::end_session(app, row.id, &session).await;
+          held.session = None;
+          again = true;
+          continue 'walk;
+        }
+        Err(fault) => return Err(fault.why),
+      }
     }
     tokio::time::sleep(app.settings.paces.look).await;
   }

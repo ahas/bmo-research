@@ -437,24 +437,7 @@ fn cut_error(why: &str, loss: &str) -> String {
 /// The room a run's end is told in: the one it names, else its owning account's private room. A run a unit
 /// owns, or one naming no owner, that names no room has none to tell, and its log says so.
 pub(super) async fn tell(app: &App, run: i64, told: &Value) -> bool {
-  let _telling = app.stop.tell();
-  let mut told = told.clone();
-  if told["room"].is_null() {
-    let room = match app.store.research_run(run).map(|row| row.owner) {
-      Ok(Some(Owner::Account(account))) => app.peers.private_room(account).await,
-      Ok(Some(Owner::Unit(unit))) => Err(format!("it names no room, and unit {unit} has none of its own")),
-      Ok(None) => Err("it names no room and no owner".to_owned()),
-      Err(refusal) => Err(format!("{refusal:?}")),
-    };
-    match room {
-      Ok(room) => told["room"] = json!(room),
-      Err(why) => {
-        note(app, run, "told", &format!("The room was not told: {why}"));
-        return false;
-      }
-    }
-  }
-  match app.peers.instruct_end(&told).await {
+  match instructed(app, run, told).await {
     Ok(()) => {
       note(app, run, "told", "The room was told.");
       true
@@ -464,6 +447,47 @@ pub(super) async fn tell(app: &App, run: i64, told: &Value) -> bool {
       false
     }
   }
+}
+
+/// The room of a run told at once that a turn was lost for good while the run goes on with an earlier answer,
+/// once a run. Its log kind is its own: a `told` line says the room has the run's result.
+pub(super) async fn told_lost(app: &App, going: &Going, why: &str) {
+  let run = going.run;
+  let Some(log) = crate::unread(&format!("research {run}'s log was not read"), app.store.research_log(run))
+  else {
+    return;
+  };
+  if log.iter().any(|line| line.kind == STALLED) {
+    return;
+  }
+  let Some(row) = crate::unread(&format!("research {run}'s row was not read"), app.store.research_run(run))
+  else {
+    return;
+  };
+  let answered = going.continued.is_some() || row.written.is_some();
+  if !row.tells || !answered {
+    return;
+  }
+  match instructed(app, run, &stalled_instruction(&row, why)).await {
+    Ok(()) => note(app, run, STALLED, "The room was told a turn did not come back."),
+    Err(unsent) => note(app, run, "turn", &format!("The room was not told of the lost turn: {unsent}")),
+  }
+}
+
+// The instruction sent to the room it names, or to the run's owning account's private room.
+async fn instructed(app: &App, run: i64, told: &Value) -> Result<(), String> {
+  let _telling = app.stop.tell();
+  let mut told = told.clone();
+  if told["room"].is_null() {
+    let room = match app.store.research_run(run).map(|row| row.owner) {
+      Ok(Some(Owner::Account(account))) => app.peers.private_room(account).await,
+      Ok(Some(Owner::Unit(unit))) => Err(format!("it names no room, and unit {unit} has none of its own")),
+      Ok(None) => Err("it names no room and no owner".to_owned()),
+      Err(refusal) => Err(format!("{refusal:?}")),
+    };
+    told["room"] = json!(room?);
+  }
+  app.peers.instruct_end(&told).await
 }
 
 /// The structure lines a result's blocks open with, which end the block before them.
@@ -512,6 +536,29 @@ fn failed_instruction(run: i64, room: Option<i64>, said: String, summary: String
   let mut body = instruction(run, room, said, summary);
   body["line"] = json!({ "code": "research-failed", "run": run, "why": why });
   body
+}
+
+/// The run's log kind of the notice that a turn was lost for good, told once.
+const STALLED: &str = "stalled";
+
+/// The notice that a turn of a run did not come back even asked again, the run going on without it.
+fn stalled_instruction(row: &ResearchRunRow, why: &str) -> Value {
+  let said = format!(
+    "The research on {} (\"{}\") met a stall: {why}. Asking again did not bring that step back, so the \
+     research goes on with the answer it wrote last.\n\nTell the person who asked, in one line in their \
+     language, that a step stalled and the research goes on.",
+    row.key,
+    row.query.trim()
+  );
+  let kind = format!("research-stalled:{}", row.id);
+  json!({
+    "room": row.room_id.filter(|room| *room != 0),
+    "said": { "order": said },
+    "sort": "notice",
+    "kind": kind,
+    "summary": format!("A step of the research {} stalled", row.id),
+    "events": [kind],
+  })
 }
 
 /// The run's log kind of the notice that its narration keeps failing, told once.

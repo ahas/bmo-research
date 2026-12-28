@@ -185,6 +185,8 @@ pub struct World {
   /// How many sends of a turn are answered busy, the session in a turn an earlier send lost, before one is
   /// carried.
   pub busy_turns: u32,
+  /// The endings the sends of a turn, by its whole name, are given up with, one a send, before it answers.
+  pub given_up: BTreeMap<String, Vec<&'static str>>,
   /// How many sends of a turn end `card-taken`, having written what is unfinished.
   pub taken_turns: u32,
   /// How many reads of a session's state name a run going in it before one names none.

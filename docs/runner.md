@@ -385,6 +385,8 @@ link, because those are what the runner, and nothing else, gives a run.
   `POST /branches` under the tool's own key (`docs/api.md`, 「research runs」). The allowance is counted
   here, per run: an ask past the checks of the run's state and its allowance counts against it, whatever then
   becomes of it.
+- **A branch's lost turn is asked once more** on a session started again, a turn taken up after a restart
+  counting that send as the one.
 - **A branch is known by its run and angle,** kept in the journal from the ask (`docs/store.md`,
   `research_turns`). The same angle asked again of the same run is not counted again: one that ended answers
   its kept end, one whose turn went out is attached to it under its key (on a session started again where agency
@@ -974,6 +976,11 @@ daemon finishes, held first to the shape the deep dive asked for.
   written last, so nothing the run wrote is lost to the new session. A run already going is not moved to
   another seat: the seat is settled once, before the first session (「One run, step by step」), and a run that
   loses its road partway ends with what it had written, its card given back.
+- **A turn agency gave up on is a lost one.** A send ended `stalled` or `program-lost` (agency's
+  `docs/api.md`, 「sessions」) is no answer whatever it wrote, and is met as a turn answered lost.
+- **The room is told at once of a turn that did not come back.** Where a room's run cannot bring a lost turn
+  back by sending it again and goes on with an earlier answer, the room is told so, once a run, as
+  `research-stalled:<run>`. A run with no earlier answer closes `cut` and is told as one.
 - **Once for each call that met it.** A session that will not start, or a turn sent once more that is
   answered lost again, meets the loss as before (「A cut run」).
 

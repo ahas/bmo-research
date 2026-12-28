@@ -757,6 +757,17 @@ async fn turn_end(w: &Shared, session: &str, name: &str) -> (StatusCode, Value) 
       return (StatusCode::CREATED, send_end(&mut world, session, taken));
     }
   }
+  {
+    let mut world = w.lock().unwrap();
+    if let Some(ending) =
+      world.given_up.get_mut(name).filter(|left| !left.is_empty()).map(|left| left.remove(0))
+    {
+      let end = json!({
+        "outcome": "failed", "ending": ending, "answer": null, "reason": "no progress",
+      });
+      return (StatusCode::CREATED, send_end(&mut world, session, end));
+    }
+  }
   let blocks = w.lock().unwrap().blocks.get(name).cloned();
   let answer = match blocks {
     Some(blocks) => {

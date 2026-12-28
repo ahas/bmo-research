@@ -27,7 +27,7 @@ pub use seating::{Ground, Seat, review_seat, seats};
 use seating::{Seating, Sitting, card_for, road_of, seated, seats_of, started_on, stood};
 pub use sweep::{Swept, stop_run, sweep};
 pub use telling::{UNHEARD, brief_of, cut_instruction, finish_told, linked_instruction, whole_instruction};
-use telling::{ended, tell};
+use telling::{ended, tell, told_lost};
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -321,6 +321,9 @@ pub fn turn_body(prompt: &str, turn: &Turn<'_>) -> Value {
 
 // The ending of a turn agency stopped because the demand it stood on lost its card.
 const CARD_TAKEN: &str = "card-taken";
+
+/// How agency names a turn it gave up on: one that made no progress, and one whose program is gone.
+const GIVEN_UP: [&str; 2] = ["stalled", "program-lost"];
 
 // The lines a result's head opens with.
 const HEAD_LINES: [&str; 2] = ["ANSWERED:", "TITLE:"];
@@ -801,8 +804,14 @@ pub async fn sent_turn(
       body["key"] = json!(key);
     }
     let answered = app.peers.send_turn(session, &body).await?;
-    if answered["ending"].as_str() != Some(CARD_TAKEN) {
-      return Ok(answered);
+    match answered["ending"].as_str() {
+      Some(CARD_TAKEN) => {}
+      // What a turn agency gave up on wrote is not its answer.
+      Some(ending) if GIVEN_UP.contains(&ending) => {
+        let why = said_why(&answered).map(|why| format!(": {why}")).unwrap_or_default();
+        return Err(Fault::lost(format!("the turn ended {ending}{why}")));
+      }
+      _ => return Ok(answered),
     }
     note(
       app,
@@ -1614,6 +1623,7 @@ async fn turn(
             lost: true,
           };
           finish_turn(app, going.run, name, &end, None);
+          told_lost(app, going, &why).await;
           return Err(why);
         }
       };
@@ -1673,6 +1683,9 @@ async fn turn_faulted(app: &App, going: &Going, name: &str, fault: Fault, what: 
     lost,
   };
   finish_turn(app, going.run, name, &end, None);
+  if lost {
+    told_lost(app, going, &why).await;
+  }
   why
 }
 
@@ -1681,11 +1694,15 @@ pub(crate) async fn left_to_the_stop() -> ! {
   std::future::pending().await
 }
 
+/// Agency's reason for a turn's end, where it gives one.
+fn said_why(turned: &Value) -> Option<&str> {
+  turned["reason"].as_str().or_else(|| turned["failure"]["message"].as_str())
+}
+
 /// Why the turn `name` wrote nothing, as its end says it: the outcome, and agency's reason where it gives one.
 fn wrote_nothing(name: &str, turned: &Value) -> String {
   let outcome = turned["outcome"].as_str().unwrap_or("no outcome");
-  let reason = turned["reason"].as_str().or_else(|| turned["failure"]["message"].as_str());
-  match reason {
+  match said_why(turned) {
     Some(reason) => format!("the turn {name} wrote nothing ({outcome}: {reason})"),
     None => format!("the turn {name} wrote nothing ({outcome})"),
   }
