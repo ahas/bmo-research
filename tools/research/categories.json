@@ -44,7 +44,7 @@
       "type": "string"
     },
     "model": {
-      "description": "Empty gives the settings' road back.",
+      "description": "Empty names no model, so the runs take the road agency gives research.",
       "type": "string"
     },
     "name": {
@@ -55,7 +55,7 @@
       "type": "string"
     },
     "provider": {
-      "description": "Empty gives the settings' road back.",
+      "description": "Empty names no model, so the runs take the road agency gives research.",
       "type": "string"
     },
     "purpose": {

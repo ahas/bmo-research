@@ -166,7 +166,7 @@ Read one rulebook this search run was handed, whole, once its deciding section s
   `topic`), and takes `cadenceMinutes`, `gatherMinutes`, `instruction` (a topic's own, in English: one in another language is put into English through the gate's
   translator before the model reads it), `calendar`
   (`{"realm": ..., "calendarId": ...}`, for a topic's dated findings), `provider` and `model`. `change` needs
-  `name` and takes the same fields: an empty `provider` or `model` gives the settings' road back, and
+  `name` and takes the same fields: an empty `provider` or `model` names no model, so the runs take the road agency gives research, and
   `"calendar": null` takes the calendar away. `remove` needs `name`.
 - `sources`: `list` takes `category`. `add` needs `category` and `kind` (`huggingface-trending`,
   `huggingface-search`, `arxiv`, `github-releases`, `rss`, `page`), and takes `address` (required for `rss` and

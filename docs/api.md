@@ -165,7 +165,7 @@ the one to read.
 - **A category** (`docs/design.md`, 「Categories」) is `name`, `purpose` (a line), `shape`,
   `cadenceMinutes` (how often its sources are read where a source names no cadence of its own),
   `gatherMinutes` (for a `brief` or a `topic` category, how often it is gathered into one run; null for the
-  others), `provider` and `model` (its road, null where the settings' `road` stands), `instruction` (a
+  others), `provider` and `model` (its road, null where it names none), `instruction` (a
   `topic` category's own question, null for another shape), `calendar` (the calendar a `topic` category's
   dated findings are written to, `realm` — `mine` or `organization` — and `calendarId`; null where it
   writes none), `preset` (the node preset its deep dives are mapped by, 「presets」; null where it names none),

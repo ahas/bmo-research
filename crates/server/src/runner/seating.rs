@@ -174,9 +174,9 @@ pub fn why_rests(held: &Value, role: &str, named: Option<(&str, &str)>) -> Optio
 /// What a role's read says of the review of a run's document.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Reviewer {
-  /// The road picked for it, else the first of the role's that reviews research.
+  /// The first road agency tells for the review: the console's pick, else the research-reviewer role's.
   Road(Seat),
-  /// Neither names one, so the run's own seat reviews.
+  /// Agency tells no road, so the run's own seat reviews.
   Own,
   /// It is off or its agent rests, so the document is filed unreviewed.
   Rests(String),

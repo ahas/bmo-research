@@ -262,7 +262,7 @@ pub struct Category {
   pub cadence_minutes: i64,
   /// for a `brief` or a `topic` category, how often it is gathered into one run
   pub gather_minutes: Option<i64>,
-  /// its road; null where the settings' stands
+  /// its road; null where it names none
   pub provider: Option<String>,
   pub model: Option<String>,
   /// a `topic` category's own question; null for another shape
@@ -300,7 +300,7 @@ pub struct NewCategory {
   pub preset: Option<String>,
 }
 
-/// A change of a category; a field left out keeps what it holds, an empty road gives the settings' back, an
+/// A change of a category; a field left out keeps what it holds, an empty road names none, an
 /// empty preset names none, and a calendar given as null stops a topic writing to one.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]

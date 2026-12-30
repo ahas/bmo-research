@@ -69,8 +69,8 @@ link, because those are what the runner, and nothing else, gives a run.
   rulebooks in the order `prompts/runner.toml` names — those binding only some searches given by the one
   section deciding whether each applies, the others whole — then the plain-writing rulebook and the rulebook
   against destroying the system. The search task and the branch instructions tell a session holding the Agent
-  tool to hand bulk searching and page reading to `Explore` subagents on `haiku`, and checks of a claim against
-  its page to `Explore` on `sonnet`, writing the result itself. The listing is the tool host's: the `listing` line of every tool under the
+  tool to hand bulk searching and page reading, and checks of a claim against its page, to `Explore` subagents on
+  the model the agent's road sets for subagents, writing the result itself. The listing is the tool host's: the `listing` line of every tool under the
   namespace `web`, by its order. A search whose listing cannot be had is refused 503 and nothing is asked.
 - **A rulebook binding only some searches** is read whole by the run, once its deciding section says it
   applies, with `research/rulebook`, which answers the rulebooks the record names under `rulebooks` alone,

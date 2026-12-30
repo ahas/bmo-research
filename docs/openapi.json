@@ -304,7 +304,7 @@
             ]
           },
           "provider": {
-            "description": "its road; null where the settings' stands",
+            "description": "its road; null where it names none",
             "type": [
               "string",
               "null"
@@ -345,7 +345,7 @@
         "type": "object"
       },
       "CategoryChange": {
-        "description": "A change of a category; a field left out keeps what it holds, an empty road gives the settings' back, an\nempty preset names none, and a calendar given as null stops a topic writing to one.",
+        "description": "A change of a category; a field left out keeps what it holds, an empty road names none, an\nempty preset names none, and a calendar given as null stops a topic writing to one.",
         "properties": {
           "cadenceMinutes": {
             "format": "int64",
