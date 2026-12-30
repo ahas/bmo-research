@@ -194,7 +194,7 @@ pub fn openings(text: &str, parts: &[String]) -> Vec<String> {
         return String::new();
       };
       at = start + part.len();
-      let Some(table) = tables.iter().find(|table| table.head.end <= start && start < table.end) else {
+      let Some(table) = tables.iter().find(|table| table.head.start < start && start < table.end) else {
         return String::new();
       };
       let head = format!("{}\n", text[table.head.clone()].trim());

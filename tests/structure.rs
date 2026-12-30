@@ -240,3 +240,14 @@ fn a_part_opening_with_the_row_under_the_head_is_read_after_the_head_alone() {
   let opening = openings(&parts.concat(), &parts);
   assert_eq!(opening, ["", "| a | b |\n"]);
 }
+
+#[test]
+fn a_part_cut_inside_the_head_row_keeps_the_row_under_the_head_it_holds() {
+  let parts = ["| one | ".to_string(), "two |\n|---|---|\n| c | d |\n".to_string()];
+  let english = parts.concat();
+  let opening = openings(&english, &parts);
+  let (_, two) = marked_within(&opening[1], &parts[1]);
+  assert!(agrees_within(&opening[1], &parts[1], &two), "{two}");
+  assert!(agrees(&english, &format!("| KO one | {two}")), "{two}");
+  assert!(!agrees_within(&opening[1], &parts[1], &without_row(&opening[1], &two)));
+}

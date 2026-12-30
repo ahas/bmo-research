@@ -448,13 +448,11 @@ pub async fn translate_part(
 
 /// The translation the store holds for an English part that agrees with it, read after its `opening`.
 fn held_part(app: &App, document_id: i64, opening: &str, part: &str) -> Result<Option<String>, String> {
-  Ok(
-    app
-      .store
-      .translated_part(document_id, part)?
-      .map(|kept| structure::without_row(opening, &kept))
-      .filter(|korean| structure::agrees_within(opening, part, korean)),
-  )
+  let agrees = |korean: &String| structure::agrees_within(opening, part, korean);
+  Ok(app.store.translated_part(document_id, part)?.and_then(|kept| match agrees(&kept) {
+    true => Some(kept),
+    false => Some(structure::without_row(opening, &kept)).filter(agrees),
+  }))
 }
 
 /// One part of a page's text translated, the translation kept as the page's part held already where the
