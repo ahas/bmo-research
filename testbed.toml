@@ -20,9 +20,9 @@ dir = "tools"
 quick = ["layout", "dependencies", "korean", "cargo-profile", "shared-versions", "personal-data", "rules"]
 korean_ledger = "korean-ledger.json"
 # The base libraries: the road between units of one machine, the account service's chain, through which the
-# unit's relations are declared, the client of its owner records, the console face, and the layer the console
-# bundle builds on.
-base_libraries = ["bmo-app-attach", "bmo-app-settings", "bmo-app-transport", "bmo-chain", "bmo-console-face", "bmo-ui"]
+# unit's relations are declared, the client of its owner records, the console face, the layer the console
+# bundle builds on, and, for the tests alone, the testing crate.
+base_libraries = ["bmo-app-attach", "bmo-app-settings", "bmo-app-testing", "bmo-app-transport", "bmo-chain", "bmo-console-face", "bmo-ui"]
 
 # The Korean word for a room is the one bmo-web's WORDING.md names; the two older words are refused.
 [[check.rule]]

@@ -10,6 +10,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
+use bmo_app_testing::HeldPort;
 use bmo_research_client::*;
 use research_server::App;
 use research_server::stop;
@@ -21,8 +22,8 @@ use tokio::task::JoinHandle;
 
 /// The routes served under the stop, with their address and the task that ends once the stop has.
 async fn served(ground: &support::Ground) -> (std::net::SocketAddr, JoinHandle<Result<(), String>>) {
-  let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-  let address = listener.local_addr().unwrap();
+  let address = HeldPort::take().address();
+  let listener = TcpListener::bind(address).await.unwrap();
   let serving = tokio::spawn(stop::serve(ground.app.clone(), listener));
   (address, serving)
 }
@@ -278,7 +279,7 @@ async fn a_daemon_stopped_by_sigterm_in_a_deep_dive_and_started_again_goes_on_wi
       },
     );
   }
-  let port = TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port();
+  let port = HeldPort::take().number;
   let settings = &ground.app.settings;
   std::fs::create_dir_all(ground.root.join("research")).unwrap();
   std::fs::write(

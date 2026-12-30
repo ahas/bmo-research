@@ -18,8 +18,8 @@ state how all of it works.
 - **No other unit's code is depended on.** Among other repositories nothing is a dependency of any crate
   here but the base libraries `bmo-app-transport`, which gives every call between units of one machine its
   road, `bmo-chain`, which declares the unit's relations, `bmo-app-attach`, which reads and follows the
-  account service's owner records, and `bmo-app-settings`, which drops the settings a release retires; the
-  testbed's `dependencies` check fails on any other.
+  account service's owner records, `bmo-app-settings`, which drops the settings a release retires, and, for
+  the tests alone, `bmo-app-testing`; the testbed's `dependencies` check fails on any other.
 - **The daemon decides nothing a person should and files nothing an agent should.** It notifies; the work
   a report calls for is the chat agent's to file on the owner's word. It names no road of its own:
   a run goes out on its category's, else on what agency's settings give research.
