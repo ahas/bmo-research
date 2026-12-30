@@ -23,6 +23,9 @@ async fn a_manual_is_asked_read_filed_and_told_with_what_the_owner_s_word_needs(
     .store
     .ask("it", "example.org/thing", "Thing-7B", "https://example.org/thing", Shape::Manual)
     .unwrap();
+  for category in support::category_names(&ground.app.store) {
+    support::name_road(&ground.app.store, &category, "", "");
+  }
   file(&ground, 1, 501, manual_document());
 
   settle(&ground).await;
@@ -33,13 +36,12 @@ async fn a_manual_is_asked_read_filed_and_told_with_what_the_owner_s_word_needs(
   );
   let started = ground.asked_path("agency", "POST", "/sessions");
   let first = &started[0].body;
-  assert_eq!(
-    (first["role"].as_str(), first["provider"].as_str(), first["model"].as_str()),
-    (Some("voyager"), Some("registered"), Some("flash-next")),
-    "the run goes out on its category's road, which no agent of the role stands on"
+  assert_eq!(first["role"].as_str(), Some("voyager"));
+  assert!(
+    first["agent"].is_string() && first.get("provider").is_none() && first.get("model").is_none(),
+    "a category naming no model has its run go out as an agent of the role: {first}"
   );
   assert!(first.get("slot").is_none(), "a deep dive's session names no slot");
-  assert_eq!(first["labels"]["research"]["model"], "flash-next");
   assert_eq!(started[0].body["labels"]["research"]["chat"], 0, "the run names no room");
   let query = ground.turns_named("research-1")[0]["prompt"].as_str().unwrap().to_string();
   assert!(query.contains("Thing-7B") && query.contains("https://example.org/thing"), "{query}");

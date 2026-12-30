@@ -76,7 +76,23 @@ pub(super) async fn reviewed(
     return Ok(result);
   }
   let (run, sends) = (going.run, words::runner().review.sends);
-  let mut reader = Seating::review(app, going, road, sitting);
+  let asked_by = sitting.seat.as_ref().and_then(|seat| seat.asked_by.clone());
+  let seat = match app.peers.role(&going.role, said(&going.ask.asked_by)).await {
+    Ok(held) => match reviewer(&held, asked_by) {
+      Reviewer::Road(seat) => Some(seat),
+      Reviewer::Own => None,
+      Reviewer::Rests(why) => {
+        note(app, run, "review", &format!("The document is filed unreviewed: {why}"));
+        return Ok(result);
+      }
+    },
+    Err(fault) => {
+      let why = format!("agency's role {} was not read for the review: {fault}", going.role);
+      note(app, run, "review", &format!("The review goes out on the run's own seat: {why}"));
+      None
+    }
+  };
+  let mut reader = Seating::review(app, going, road, seat);
   let mut document = result;
   let mut ask = 0;
   loop {
@@ -160,7 +176,7 @@ pub(super) async fn reviewed(
   }
 }
 
-/// The review turn `name`, in a session of the reader's standing. A room's run whose turn on the checking road
+/// The review turn `name`, in a session of the reader's standing. A room's run whose turn on the review's road
 /// does not come back asks it once more on the run's own seat, where the reader then stays.
 async fn review_asked(
   app: &App,
@@ -178,7 +194,7 @@ async fn review_asked(
         app,
         going.run,
         "review",
-        &format!("The review on the checking road failed, so it goes out on the run's own seat: {why}"),
+        &format!("The review on its picked road failed, so it goes out on the run's own seat: {why}"),
       );
       seated(app, going, sitting, reader, what).await?;
       turn(app, going, sitting, &format!("{name}-own"), prompt, Kept::Named).await

@@ -23,7 +23,7 @@ pub use orders::{
 pub use reviewing::{check, narrate_apart, narration_script};
 use reviewing::{fill_orders, narrated, reviewed};
 use rounds::{node_passes, rounds};
-pub use seating::{Ground, Seat, review_seat, seats};
+pub use seating::{Ground, Reviewer, Seat, reviewer, seats, why_rests};
 use seating::{Seating, Sitting, card_for, road_of, seated, seats_of, started_on, stood};
 pub use sweep::{Swept, stop_run, sweep};
 pub use telling::{UNHEARD, brief_of, cut_instruction, finish_told, linked_instruction, whole_instruction};
@@ -409,22 +409,21 @@ pub fn ask_fault(ask: &ResearchRunAsk) -> Option<String> {
     .then(|| "a research names its provider only with its model".to_string())
 }
 
-/// The seats a run may go out on, read off its role's configuration (`docs/runner.md`, 「One run, step by
-/// step」): the agents of its role that are switched on and name a road of their own, in the order the role
-/// gives them. Where the ask named both a provider and a model, only those standing on that road; where it
-/// named a model alone, those standing on it under the provider an agent of the role holds it
-/// (`provider_holding`), which may be none, and then the run goes out on the named road alone.
-pub async fn run_seats(app: &App, role: &str, ask: &ResearchRunAsk) -> Result<Vec<Seat>, Fault> {
-  let held = app.peers.role(role, said(&ask.asked_by)).await?;
-  let named = match (said(&ask.provider), said(&ask.model)) {
+/// The road an ask names, under the provider a role holds its model where it names a model alone
+/// (`provider_holding`).
+fn named_road(held: &Value, ask: &ResearchRunAsk) -> Option<(String, String)> {
+  match (said(&ask.provider), said(&ask.model)) {
     (Some(provider), Some(model)) => Some((provider.to_owned(), model.to_owned())),
-    (None, Some(model)) => Some((provider_holding(&held, model).unwrap_or_default(), model.to_owned())),
+    (None, Some(model)) => Some((provider_holding(held, model).unwrap_or_default(), model.to_owned())),
     (Some(_), None) | (None, None) => None,
-  };
-  Ok(seats(
-    &held,
-    named.as_ref().map(|(provider, model)| (provider.as_str(), model.as_str())),
-  ))
+  }
+}
+
+/// The seats a run may go out on, read off its role's configuration (`docs/runner.md`, 「One run, step by
+/// step」).
+pub fn run_seats(held: &Value, ask: &ResearchRunAsk) -> Vec<Seat> {
+  let named = named_road(held, ask);
+  seats(held, named.as_ref().map(|(provider, model)| (provider.as_str(), model.as_str())))
 }
 
 /// The provider a role holds a model under: that of the first of its agents that is switched on and names
@@ -979,15 +978,21 @@ pub async fn launch(
     );
   }
   let role = app.settings.runner.role().to_owned();
-  let seats = match run_seats(&app, &role, &ask).await {
-    Ok(seats) => seats,
+  let read = match app.peers.role(&role, said(&ask.asked_by)).await {
+    Ok(read) => read,
     Err(fault) => {
       return Err(refuse(format!("agency's role {role} was not read: {fault}"), fault.lost));
     }
   };
+  let named = named_road(&read, &ask);
+  let named = named.as_ref().map(|(provider, model)| (provider.as_str(), model.as_str()));
+  // Unavailable, so a queued try refused for it goes back uncounted.
+  if let Some(why) = why_rests(&read, &role, named) {
+    return Err(refuse(why, true));
+  }
+  let seats = run_seats(&read, &ask);
   // Nothing stands for the run at agency yet: its first session starts once a road of its role can carry it,
-  // which the walk in `go` settles. The answer names the road of the first seat it was read for, empty where
-  // its role names no road at all; the road the run went out on stands in its row from its first session.
+  // which the walk in `go` settles. The answer names the road of the first seat it was read for; the road the run went out on stands in its row from its first session.
   let first = seats.first();
   let answer = ResearchRun {
     run_id: run,

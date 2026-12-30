@@ -215,7 +215,7 @@ pub fn take_up(app: &Arc<App>) {
           &format!("try {}'s category was not read", run.id),
           app.store.category(&run.category_name),
         );
-        let road = category.map(|category| road(app, &category));
+        let road = category.map(|category| road(&category));
         if let Some(road) = &road {
           app.places.take_out(road);
         }
@@ -313,7 +313,7 @@ pub fn next(app: &App, road: &Road) -> Option<(Category, Vec<Item>)> {
   let now = now_ms();
   let mut best: Option<(Option<i64>, Category, Vec<Item>)> = None;
   for category in crate::unread("the categories were not read", app.store.owned_categories())? {
-    if category.state == Running::Stopped || self::road(app, &category) != *road {
+    if category.state == Running::Stopped || self::road(&category) != *road {
       continue;
     }
     let last = crate::unread(
@@ -396,12 +396,13 @@ pub fn gathering_due(app: &App, category: &Category, now: i64) -> Option<bool> {
   Some(filed.is_none_or(|at| now - at >= gather) && !ahead)
 }
 
-/// The provider and the model a category's tries go out on: its own, else the settings' road.
-pub fn road(app: &App, category: &Category) -> (String, String) {
-  (
-    category.provider.clone().unwrap_or_else(|| app.settings.road.provider.clone()),
-    category.model.clone().unwrap_or_else(|| app.settings.road.model.clone()),
-  )
+/// The provider and the model a category's tries go out on, as far as it names them: both empty where it names
+/// no model, so its runs name none, and the provider empty where it names a model alone.
+pub fn road(category: &Category) -> (String, String) {
+  match &category.model {
+    Some(model) => (category.provider.clone().unwrap_or_default(), model.clone()),
+    None => Default::default(),
+  }
 }
 
 /// One try carried to its end, and the pull woken, a run of its having ended. The card the run asked for its
@@ -494,7 +495,7 @@ async fn carried(app: Arc<App>, run: i64, asked: Option<i64>) {
       id
     }
     None => {
-      let (provider, model) = road(&app, &category);
+      let (provider, model) = road(&category);
       let query = match question(&app, &category, &items, &inventory) {
         Ok(query) => query,
         Err(why) => return fail(&app, run, &lead, None, "refused", None, &why).await,
@@ -502,8 +503,8 @@ async fn carried(app: Arc<App>, run: i64, asked: Option<i64>) {
       let ask = ResearchRunAsk {
         key: runner::SEARCH.to_string(),
         query,
-        provider: Some(provider),
-        model: Some(model),
+        provider: Some(provider).filter(|provider| !provider.is_empty()),
+        model: Some(model).filter(|model| !model.is_empty()),
         preset: category.preset.clone(),
         ..ResearchRunAsk::default()
       };

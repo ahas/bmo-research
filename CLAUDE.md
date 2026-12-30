@@ -21,8 +21,8 @@ state how all of it works.
   account service's owner records, and `bmo-app-settings`, which drops the settings a release retires; the
   testbed's `dependencies` check fails on any other.
 - **The daemon decides nothing a person should and files nothing an agent should.** It notifies; the work
-  a report calls for is the chat agent's to file on the owner's word. It never spends a paid road unless a
-  setting or a category names one.
+  a report calls for is the chat agent's to file on the owner's word. It names no road of its own:
+  a run goes out on its category's, else on what agency's settings give research.
 
 ## Rules
 

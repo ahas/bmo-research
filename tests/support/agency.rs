@@ -457,7 +457,7 @@ async fn agency_role(
     )
       .into_response();
   }
-  let (agents, asked_by, research_roads) = {
+  let (agents, asked_by, research_roads, functions) = {
     let mut world = w.lock().unwrap();
     let status = world.role_answers.pop_front().unwrap_or(200);
     if status != 200 {
@@ -489,13 +489,21 @@ async fn agency_role(
     let research_roads = asked_by
       .as_ref()
       .map(|supervisor| world.research_roads.get(supervisor).cloned().unwrap_or_default());
-    (agents, asked_by, research_roads)
+    let functions = world.functions.clone().unwrap_or_else(|| {
+      json!([
+        {"name": "research", "on": true, "why": null, "roads": []},
+        {"name": "research-review", "on": true, "why": null,
+          "roads": [{"provider": "claude-code", "model": "claude-sonnet-5-5"}]},
+      ])
+    });
+    (agents, asked_by, research_roads, functions)
   };
   axum::Json(json!({
     "name": name,
     "agents": agents,
     "askedBy": asked_by,
     "askerResearchRoads": research_roads,
+    "functions": functions,
     "provider": "registered",
     "maxConcurrent": 1,
   }))

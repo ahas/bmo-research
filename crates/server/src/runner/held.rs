@@ -10,11 +10,6 @@ pub struct Held {
   pub strategy: String,
   pub host_interval_ms: Option<i64>,
   pub engine_interval_ms: Option<i64>,
-  // None only on a row kept before the field was: `held` fills it with the defaults'.
-  #[serde(default)]
-  pub verify_provider: Option<String>,
-  #[serde(default)]
-  pub verify_model: Option<String>,
   pub keys: BTreeMap<String, KeyDefaults>,
 }
 
@@ -40,8 +35,6 @@ pub fn defaults(app: &App) -> Held {
     strategy: declared.strategy.clone(),
     host_interval_ms: declared.host_interval_ms,
     engine_interval_ms: declared.engine_interval_ms,
-    verify_provider: Some(declared.verify_provider.clone()),
-    verify_model: Some(declared.verify_model.clone()),
     keys: KEYS
       .iter()
       .filter_map(|key| {
@@ -80,8 +73,6 @@ pub fn held(app: &App) -> Result<(Held, bool), String> {
   Ok((
     Held {
       keys,
-      verify_provider: kept.verify_provider.or(fallback.verify_provider),
-      verify_model: kept.verify_model.or(fallback.verify_model),
       ..kept
     },
     true,
@@ -113,14 +104,6 @@ pub fn changed(mut held: Held, change: &ResearchSettingsChange, roles: &[String]
         return Err("a gap is a number of milliseconds, never below nothing".into());
       }
       *gap = given;
-    }
-  }
-  for (kept, given) in [
-    (&mut held.verify_provider, &change.verify_provider),
-    (&mut held.verify_model, &change.verify_model),
-  ] {
-    if let Some(given) = given {
-      *kept = Some(given.trim().to_owned());
     }
   }
   for key in change.keys.iter().flatten() {
@@ -176,8 +159,6 @@ pub async fn view(app: &App, held: &Held, set: bool) -> ResearchSettings {
     strategy: held.strategy.clone(),
     host_interval_ms: held.host_interval_ms,
     engine_interval_ms: held.engine_interval_ms,
-    verify_provider: held.verify_provider.clone().unwrap_or_default(),
-    verify_model: held.verify_model.clone().unwrap_or_default(),
     keys: KEYS
       .iter()
       .filter_map(|key| {

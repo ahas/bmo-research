@@ -15,7 +15,7 @@ use research_server::document::draw;
 use research_server::mindmap;
 use research_server::peers::turn_key;
 use research_server::runner::{
-  Filing, PageAsk, Swept, finish_told, launch, node_order, review_seat, written,
+  Filing, PageAsk, Reviewer, Swept, finish_told, launch, node_order, reviewer, written,
 };
 use research_server::store::{NewResearchRun, Store, TurnEnd, now_ms};
 use research_server::words;

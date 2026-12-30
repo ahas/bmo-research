@@ -17,7 +17,8 @@ async fn a_run_agency_refuses_at_its_road_goes_back_uncounted_or_counts_its_try(
       .store
       .ask("it", "example.org/a", "A", "https://example.org/a", Shape::Investigation)
       .unwrap();
-    ground.world.lock().unwrap().role_answers.push_back(refused);
+    // The pull reads the role first; the run's launch meets the refusal.
+    ground.world.lock().unwrap().role_answers.extend([200, refused]);
     file(&ground, 1, 9, format!("# An investigation\n\n## {}\n\nIt is.\n", answer_heading()));
     file(&ground, 2, 10, format!("# An investigation\n\n## {}\n\nIt is.\n", answer_heading()));
 
@@ -355,4 +356,21 @@ async fn a_stuck_item_leaves_only_by_dismissal_and_is_asked_again_afresh() {
   settle(&ground).await;
   assert_eq!(store.item(item.id).unwrap().state, ItemState::Dismissed);
   assert_eq!(run_ids(&ground).len(), asked, "a dismissed item is asked no more");
+}
+
+#[tokio::test]
+async fn an_item_waits_untaken_and_uncounted_while_research_rests() {
+  let ground = support::ground(|_| {}).await;
+  let item = ground
+    .app
+    .store
+    .ask("it", "example.org/r", "R", "https://example.org/r", Shape::Investigation)
+    .unwrap();
+  ground.world.lock().unwrap().functions =
+    Some(serde_json::json!([{"name": "research", "on": false, "why": "Research is off.", "roads": []}]));
+
+  assert!(tick(&ground.app).await.is_empty(), "no try is taken");
+  let waiting = ground.app.store.item(item.id).unwrap();
+  assert_eq!((waiting.state, waiting.tries), (ItemState::Waiting, 0));
+  assert!(ground.app.store.research_run(1).is_err(), "no run is opened");
 }

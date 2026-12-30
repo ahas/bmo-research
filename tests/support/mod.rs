@@ -145,6 +145,9 @@ pub struct World {
   /// The role's agents as the stand-in holds them, in the order its role's configuration gives them;
   /// `role_agents()` while none are set. A test sets these to change a road between runs.
   pub agents: Option<Value>,
+  /// The features a role's read tells; research on with nothing picked and its review on one picked road
+  /// while none are set.
+  pub functions: Option<Value>,
   /// The roads the stand-in answers carry no run now, whatever a start names.
   pub closed_roads: BTreeSet<(String, String)>,
   /// The supervisors the stand-in holds, each with its roads in order, for a run one of them asks.
@@ -568,6 +571,16 @@ pub async fn first_recipients(app: &App) {
   }
 }
 
+/// A category's road set; empty words leave it naming none.
+pub fn name_road(store: &Store, category: &str, provider: &str, model: &str) {
+  let change = bmo_research_client::CategoryChange {
+    provider: Some(provider.into()),
+    model: Some(model.into()),
+    ..Default::default()
+  };
+  store.change_category(category, &change).unwrap();
+}
+
 /// The names of every category the store keeps.
 pub fn category_names(store: &Store) -> Vec<String> {
   store.categories().unwrap().into_iter().map(|category| category.name).collect()
@@ -619,6 +632,10 @@ pub async fn ground(change: impl FnOnce(&mut Settings)) -> Ground {
   // The seed categories and the research settings settled to the ground's account, as `bmo-research own`
   // settles a deployment's.
   ground.app.store.settle(account(), &[]).unwrap();
+  // The seed categories name the watched road, so their tries stand on its engine's cards.
+  for category in category_names(&ground.app.store) {
+    name_road(&ground.app.store, &category, "registered", "flash-next");
+  }
   ground
     .world
     .lock()

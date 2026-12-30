@@ -144,7 +144,7 @@ async fn an_agent_naming_no_road_follows_the_supervisor_that_asked_and_answers_n
     Some("seat-02")
   );
 
-  // A research no supervisor asked reads the role as before and names no supervisor.
+  // A research no supervisor asked finds no seat with a road, and is refused saying where one is picked.
   let own = client
     .ask_research(&ResearchRunAsk {
       key: "search".into(),
@@ -152,9 +152,8 @@ async fn an_agent_naming_no_road_follows_the_supervisor_that_asked_and_answers_n
       ..ResearchRunAsk::default()
     })
     .await
-    .unwrap();
-  assert_eq!(own.model, "", "no seat names a road of its own");
-  assert_eq!(ground.app.store.research_run(own.run_id).unwrap().asked_by, None);
+    .unwrap_err();
+  assert!(own.to_string().contains("agents by feature"), "{own}");
   assert!(
     ground
       .asked_path("agency", "GET", "/roles/voyager")
@@ -325,4 +324,45 @@ async fn a_session_with_no_demand_of_its_own_names_the_pool_to_agency() {
   let started = sessions(&ground);
   assert_eq!(started[0]["cardPool"], json!({ "key": "research", "cards": 1 }));
   assert!(started[0].get("cardRank").is_none(), "no rank is named while the setting names none");
+}
+
+#[tokio::test]
+async fn a_run_walks_the_roads_picked_for_research_in_their_order_in_place_of_its_role_s_agents() {
+  let (ground, _base, client) = served().await;
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.functions = Some(json!([{"name": "research", "on": true, "roads": [
+      {"provider": "tester-provider", "model": "first-model"},
+      {"provider": "tester-provider", "model": "second-model"},
+    ]}]));
+    world.closed_roads.insert(("tester-provider".into(), "first-model".into()));
+  }
+  client.ask_research(&basic_ask()).await.unwrap();
+
+  let run = closed(&ground, 1).await;
+  assert_eq!((run.provider.as_str(), run.model.as_str()), ("tester-provider", "second-model"));
+  let asked: Vec<_> = sessions(&ground).into_iter().take(2).map(|body| body["model"].clone()).collect();
+  assert_eq!(asked, ["first-model", "second-model"]);
+  assert!(sessions(&ground)[0].get("agent").is_none(), "a picked road names no agent");
+}
+
+#[tokio::test]
+async fn research_that_rests_or_has_no_agent_is_refused_with_the_reason_and_starts_nothing() {
+  let (ground, base, _client) = served().await;
+  let ask = json!({"key": "search", "query": "What does it cost?"});
+  ground.world.lock().unwrap().functions =
+    Some(json!([{"name": "research", "on": false, "why": "Research is off.", "roads": []}]));
+  let (status, said) = raw(&base, reqwest::Method::POST, "/research-runs", ask.clone()).await;
+  assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{said}");
+  assert!(said.to_string().contains("Research is off."), "{said}");
+
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.functions = None;
+    world.agents = Some(json!([]));
+  }
+  let (status, said) = raw(&base, reqwest::Method::POST, "/research-runs", ask).await;
+  assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{said}");
+  assert!(said.to_string().contains("agents by feature"), "{said}");
+  assert!(ground.asked_path("agency", "POST", "/sessions").is_empty(), "nothing was started");
 }

@@ -244,8 +244,8 @@ A source is a registration: a category, a kind, an address and, where the kind t
   whose system prompt this unit hands in whole and whose record carries the run's settings under the labels
   this unit names; it runs nothing of research on its own.
 - **Every research goes through the one runner:** the chat agent's `research/run`, any caller of
-  `POST /research-runs`, and the daemon's own deep dive, which asks it on the road its settings name,
-  Kakia's: provider `registered`, model `flash-next`. The deep dive reads the run's end from the runner's
+  `POST /research-runs`, and the daemon's own deep dive, which asks it on the road its category names, and
+  naming no model where it names none. The deep dive reads the run's end from the runner's
   ledger and the document from the run's row, and sends its own line to its rooms; a run it asks tells no
   room itself. The drawing service's `references` run is asked the same way and files a dossier for it, with
   no room told (`docs/runner.md`, 「The references dossier」).
@@ -279,7 +279,7 @@ A source is a registration: a category, a kind, an address and, where the kind t
 - **Two registered models may be two engines sharing the same language-model cards,** as the settings'
   example has it: `flash-next` on the card service `local-llm`, `flash-next-coder` on `local-llm-coder`. Every such card can hold either, and
   which one stands on it is the card master's grant. The daemon's runs go out
-  on `flash-next`; their branches, and the verification job's co-workers, on `flash-next-coder`.
+  on the model their category names, and on the research agents' where it names none.
 - **A run asks for its engine before its first session.** On a road that is one of the engine watch's
   registrations (`docs/settings.md`, `[engine]`), where the watch names a master, the run asks the card master's
   master for one card of that registration's service, under a demand standing in its own name, and starts no

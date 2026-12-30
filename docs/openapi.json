@@ -2110,14 +2110,6 @@
           "strategy": {
             "description": "`direct-then-browser`, `browser-first` or `direct-only`",
             "type": "string"
-          },
-          "verifyModel": {
-            "description": "the model a document's review goes out on",
-            "type": "string"
-          },
-          "verifyProvider": {
-            "description": "the provider a document's review goes out on; empty for the run's own seat",
-            "type": "string"
           }
         },
         "required": [
@@ -2125,8 +2117,6 @@
           "strategy",
           "hostIntervalMs",
           "engineIntervalMs",
-          "verifyProvider",
-          "verifyModel",
           "keys",
           "source",
           "engines",
@@ -2168,18 +2158,6 @@
             ]
           },
           "strategy": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "verifyModel": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "verifyProvider": {
             "type": [
               "string",
               "null"

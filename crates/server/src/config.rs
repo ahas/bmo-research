@@ -1,5 +1,4 @@
-//! The daemon's settings (`docs/settings.md`): where it listens, the loop's numbers, the road its runs go
-//! out on where a category names none, how a document is cut for the translator, the models the engine
+//! The daemon's settings (`docs/settings.md`): where it listens, the loop's numbers, how a document is cut for the translator, the models the engine
 //! watch asks cards for, the roles the runner's runs hold and what they are held to where the
 //! owner changed nothing, where the tool host answers, the voice a narration is spoken in, where a stuck
 //! item's repair is filed, and the files the core's addresses and tokens are read from.
@@ -10,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -29,7 +29,8 @@ pub struct Settings {
   pub user_agent: String,
   /// How many items one reading of a source asks for where the source is added naming no `limit`.
   pub source_limit: i64,
-  pub road: Road,
+  /// Read so a file naming it still starts; nothing uses it.
+  pub road: IgnoredAny,
   pub translation: Translation,
   pub engine: Engine,
   pub runner: Runner,
@@ -65,7 +66,7 @@ impl Default for Settings {
       stop_seconds: 20,
       user_agent: "bmo-research".into(),
       source_limit: 30,
-      road: Road::default(),
+      road: IgnoredAny,
       translation: Translation::default(),
       engine: Engine::default(),
       runner: Runner::default(),
@@ -110,23 +111,6 @@ impl Default for Paces {
       busy: Duration::from_secs(2),
       synthesis: Duration::from_secs(1),
       slots: Duration::from_secs(60),
-    }
-  }
-}
-
-/// The road a research run is asked on.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Road {
-  pub provider: String,
-  pub model: String,
-}
-
-impl Default for Road {
-  fn default() -> Self {
-    Road {
-      provider: "registered".into(),
-      model: "flash-next".into(),
     }
   }
 }
@@ -266,9 +250,9 @@ pub struct ResearchDefaults {
   pub strategy: String,
   pub host_interval_ms: Option<i64>,
   pub engine_interval_ms: Option<i64>,
-  /// The road a document's review goes out on; an empty provider means the run's own seat.
-  pub verify_provider: String,
-  pub verify_model: String,
+  /// Read so a file naming them still starts; agency says the road a review goes out on.
+  pub verify_provider: IgnoredAny,
+  pub verify_model: IgnoredAny,
   pub keys: BTreeMap<String, KeyDefaults>,
 }
 
@@ -284,8 +268,8 @@ impl Default for ResearchDefaults {
       strategy: "direct-then-browser".into(),
       host_interval_ms: None,
       engine_interval_ms: None,
-      verify_provider: "claude-code".into(),
-      verify_model: "claude-sonnet-5-5".into(),
+      verify_provider: IgnoredAny,
+      verify_model: IgnoredAny,
       keys: BTreeMap::from([
         ("search".to_string(), key(3, Some(20), Some(6))),
         ("references".to_string(), key(0, Some(30), None)),

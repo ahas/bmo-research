@@ -20,12 +20,14 @@ use crate::store::now_ms;
 pub type Road = (String, String);
 
 /// The tries out on each road, from their take to their run's end; what wakes the pull; and the last failure to
-/// read the machine's room, said in the log once while it stays the same.
+/// read the machine's room and the last reason research rests, each said in the log once while it stays the
+/// same.
 #[derive(Default)]
 pub struct Places {
   out: Mutex<BTreeMap<Road, i64>>,
   wake: Notify,
   failure: Mutex<Option<String>>,
+  resting: Mutex<Option<String>>,
 }
 
 impl Places {
@@ -44,6 +46,16 @@ impl Places {
 
   fn reached(&self) {
     *self.failure.lock().unwrap_or_else(|e| e.into_inner()) = None;
+  }
+
+  fn rests(&self, why: Option<String>) {
+    let mut resting = self.resting.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(why) = &why
+      && resting.as_ref() != Some(why)
+    {
+      eprintln!("bmo-research: the deep dive's pull: research rests: {why}");
+    }
+    *resting = why;
   }
 
   /// The tries the daemon stands on a road with: taken, or waiting for a card.
@@ -71,7 +83,7 @@ pub fn categories_on(app: &App, road: &Road) -> Vec<String> {
   crate::unread("the categories were not read", app.store.owned_categories())
     .unwrap_or_default()
     .into_iter()
-    .filter(|category| category.state == Running::Running && dive::road(app, category) == *road)
+    .filter(|category| category.state == Running::Running && dive::road(category) == *road)
     .map(|category| category.name)
     .collect()
 }
@@ -107,7 +119,7 @@ fn due(app: &App) -> Vec<(Road, i64)> {
       CategoryShape::Brief | CategoryShape::Topic => 0,
       _ => items,
     };
-    let road = dive::road(app, &category);
+    let road = dive::road(&category);
     match roads.iter_mut().find(|(standing, _)| *standing == road) {
       Some((_, count)) => *count += tries,
       None => roads.push((road, tries)),
@@ -135,17 +147,44 @@ async fn room_stands(app: &Arc<App>) -> bool {
   }
 }
 
+/// The due roads research can go out on now: where it rests, or no agent takes a road naming no model, its
+/// items wait untaken and uncounted, and why is said in the log once while it stays the same. A role not read
+/// keeps every road, the try then meeting that at its launch.
+async fn keep_open(app: &App, due: &mut Vec<(Road, i64)>) {
+  if due.is_empty() {
+    return;
+  }
+  let role = app.settings.runner.role();
+  let Ok(held) = app.peers.role(role, None).await else {
+    return;
+  };
+  let mut rests = None;
+  due.retain(|((provider, model), _)| {
+    let named = (!model.is_empty()).then_some((provider.as_str(), model.as_str()));
+    let why = crate::runner::why_rests(&held, role, named);
+    let open = why.is_none();
+    rests = why.or(rests.take());
+    open
+  });
+  app.places.rests(rests);
+}
+
 /// One pull: the machine's launch room read, then a try taken on each road for each try due that no try already
 /// standing covers, while the watched roads stay within their cards. Answers the tries started, each carried to
 /// its end. Where launches are held nothing is started: the room is read again on the loop's next pass, which
 /// is what a hold waits on.
 pub async fn pull(app: &Arc<App>) -> Vec<JoinHandle<()>> {
   // A try's result is filed as a document, so none is taken while nothing files them.
-  if app.stop.asked() || app.peers.lacks(DOCUMENTS).await || !room_stands(app).await {
+  if app.stop.asked() || app.peers.lacks(DOCUMENTS).await {
+    return Vec::new();
+  }
+  let mut due = due(app);
+  keep_open(app, &mut due).await;
+  if due.is_empty() || !room_stands(app).await {
     return Vec::new();
   }
   let mut started = Vec::new();
-  for (road, tries) in due(app) {
+  for (road, tries) in due {
     // A watched road's tries stand on cards its engine's pool may use at once. A road the watch does not name
     // is bounded by no count of this unit's, so the machine's room is read again before each launch of it.
     let watched = crate::engine::watched(app, &road.0, &road.1).await.is_some();

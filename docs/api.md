@@ -180,7 +180,7 @@ the one to read.
   a gathering of their own owner's.
 - **Three stand from the store's first start:** `it` (`manual-or-investigation`), `security`
   (`advisory`) and `economy` (`brief`, gathered every 1440 minutes), each read every 60
-  minutes, on the settings' road, with no source. A category taken away is not brought back.
+  minutes, naming no road, with no source. A category taken away is not brought back.
 - **A new category** names `name` (a lower-case letter, then lower-case letters, digits and `-`, at most 32),
   `purpose` and `shape`, and may name `cadenceMinutes` (60), `gatherMinutes`
   (1440 for a `brief` or a `topic` category, refused for another), `provider`, `model` and `preset`. A `topic`
@@ -188,7 +188,7 @@ the one to read.
   with no instruction, or a `calendar` whose realm is neither `mine` nor `organization` or whose
   `calendarId` is empty, is 400 `bad-request`. A name taken is 409
   `conflict`; a shape outside the four, or a number below 1, is 400 `bad-request`.
-- **A change** leaves out what it keeps; an empty `provider` or `model` gives the settings' road back, an
+- **A change** leaves out what it keeps; an empty `model` leaves the category naming no road, an
   empty `preset` names none, and a `calendar` given as null stops a topic writing to one. A topic's
   instruction is never emptied. A `preset` that does not stand is 400 `bad-request`, on a new category too.
 - **A category a source or an item waiting or running still names** is not taken away: 409 `conflict`.
@@ -427,7 +427,8 @@ the one to read.
   starts (agency's `docs/api.md`, 「roles」 and 「sessions」), so the role's and its agents' 「follows the asker」
   holds for it: its seats are only those the supervisor's account may take, and an agent that follows its asker,
   or names no road, goes out on the supervisor's roads first; the roads that supervisor's research setting names
-  come before every seat, and a road the ask names before them all (`docs/runner.md`, 「One run, step by step」). Its
+  come before every seat; the roads picked for
+  research in the console stand in place of the agents' seats, and a road the ask names goes before them all (`docs/runner.md`, 「One run, step by step」). Its
   branches, its review and its page check read their role and start their sessions the same way. A
   supervisor agency does not hold is logged and the role read as for a run no supervisor asked. A run naming no `askedBy`, the
   daemon's own deep dives and a unit's own ask among them, reads its role as before.
@@ -497,15 +498,14 @@ the one to read.
 | PUT | `/research-settings` | Change them; a field left out keeps what it holds. |
 
 - **The settings** (`docs/runner.md`, 「What a run is held to」) are `branchRole`, `strategy`,
-  `hostIntervalMs` and `engineIntervalMs` (null where the web tools' default stands), `verifyProvider` and
-  `verifyModel` (the road a document's review goes out on; an empty provider for the run's own seat), `keys`
+  `hostIntervalMs` and `engineIntervalMs` (null where the web tools' default stands), `keys`
   (each `key`, `branches`, `pages` and `branchPages`, the last two null for no ceiling), `source` (`default`
   where the settings file's stand, `set` once changed), `engines` (each `name`, `category`, `state`, `reason`,
   `observedAt` and `suspendedUntil`, as the engines' reading answers them; null where they could not be read, or an
   engine names no `name` or `state`), `enginesUnread` (why not, or null) and `branchRoles` (the roles agency's
   `GET /roles` lists with an agent switched on; empty where they could not be read).
 - **A change** names any of `branchRole`, `strategy`, `hostIntervalMs`, `engineIntervalMs` (null returns to
-  the web tools' default), `verifyProvider`, `verifyModel` and `keys`; a key's `pages` or `branchPages` left out keeps what it holds. A role
+  the web tools' default) and `keys`; a key's `pages` or `branchPages` left out keeps what it holds. A role
   agency's `GET /roles` does not list, a strategy outside the three, a gap below 0, a key that is no research
   key, branches below 0 or a budget under a page is 400 `bad-request`; it is answered
   with the settings as they now stand.
@@ -1134,7 +1134,9 @@ token stands below: a record is issued, read and taken back under the key, else 
 
 - **agency:** `GET /roles/{roleName}`, the configuration of the role a run, a branch or a page check goes out
   as: its `agents`, each with its `name`, its `provider`, its `model` and whether it is switched on, in the
-  order a run looks for one among them, which is also where an ask naming a model alone reads its provider.
+  order a run looks for one among them, which is also where an ask naming a model alone reads its provider; and
+  its `functions`, which tell of `research` and `research-review` whether each is `on`, `why` it rests and its
+  `roads` in order. A queued item waits untaken and uncounted while `research` rests or has no seat.
   Where agency cannot be reached for it, or answers a failure of its own (5xx), the run is refused 503; where
   it holds no such role, 502 (`docs/runner.md`, 「One run, step by step」). `POST /sessions` with `scope`
   `role`, `role` the role, and `agent` the seat's agent — or `provider` and `model` together, that road whole,

@@ -26,13 +26,6 @@ the daemon does not know is refused, naming it. A path may open with `~/`, the h
 What differs by category — its shape, its cadence, its road and its recipients — is no setting but
 the category's registration (`docs/api.md`, 「categories」), kept in the store.
 
-## The road: `[road]`
-
-| Key | Default | Meaning |
-|---|---|---|
-| `provider` | `registered` | The provider a run goes out on, where its category names none |
-| `model` | `flash-next` | The model a run goes out on, where its category names none |
-
 ## The Korean side: `[translation]`
 
 How a page's body is cut for agency's translator (`docs/api.md`, 「The page」).
@@ -97,8 +90,6 @@ What every research run is held to where the owner changed nothing through `PUT 
 | `strategy` | `direct-then-browser` | How the web tools read a page: `direct-then-browser`, `browser-first` or `direct-only` |
 | `host_interval_ms` | none | The gap between two direct requests to one host; the web tools' own where none is named |
 | `engine_interval_ms` | none | The gap between two requests to one search engine; the web tools' own where none is named |
-| `verify_provider` | `claude-code` | The provider a document's review goes out on; empty for the run's own seat |
-| `verify_model` | `claude-sonnet-5-5` | The model a document's review goes out on |
 | `keys` | below | Each research key's table: `branches`, and `pages` and `branch_pages` where a ceiling holds |
 
 | Key | `branches` | `pages` | `branch_pages` |
@@ -165,10 +156,6 @@ version, commit or time, fail the inventory, naming the file.
 ```toml
 listen = "127.0.0.1:3238"
 
-[road]
-provider = "registered"
-model = "flash-next"
-
 [engine]
 address = "http://127.0.0.1:7440"
 
@@ -182,6 +169,9 @@ service = "local-llm-coder"
 ```
 
 ## Retired keys
+
+`[road]` and `[research_settings]`'s `verify_provider` and `verify_model` are read and used by nothing, so a file
+naming them still starts.
 
 `bmo-research drop-settings <table or table.key>...` takes keys a release no longer reads out of the settings
 file, keeping the file as it was beside it (`settings.toml.before-drop`). The deployment runs it before the new

@@ -252,7 +252,7 @@ export function holdsOf<T extends { categoryNames: readonly string[] }>(holds: r
   return holds.filter((hold) => hold.categoryNames.includes(categoryName));
 }
 
-/** A category's road: its provider and model, or the settings' road where it names none. */
+/** A category's road: its provider and model, or the default road where it names none. */
 export function roadText(t: Translate, category: { provider: string | null; model: string | null }): string {
   const parts = [category.provider, category.model].filter((part): part is string => part !== null && part !== "");
 

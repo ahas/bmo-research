@@ -31,8 +31,6 @@ link, because those are what the runner, and nothing else, gives a run.
 - **One set, the owner's,** kept in the store and changed through `PUT /research-settings`; where nothing was
   changed, the settings file's `[research_settings]` stand (`docs/settings.md`):
   - **the branch role:** the role a search's branches go out as, one agency's `GET /roles` lists;
-  - **the checking road:** the provider and model a document's review goes out on; an empty provider means the
-    run's own seat;
   - **each key's branches:** how many branches a run of it may open;
   - **each key's budget:** how many pages its first answer may fetch, and how many each branch may. The request
     states it as a ceiling; the record carries it as `pages` and `branchPages` for the web tools that hold a
@@ -122,19 +120,22 @@ link, because those are what the runner, and nothing else, gives a run.
    supervisor asked (`askedBy`) reads it for that supervisor, which answers only the seats its account may take,
    each with the supervisor's roads it follows its asker on, and with the roads that supervisor's research setting
    names (`askerResearchRoads`). The run's seats are first those setting roads, each naming no agent and its
-   road whole; then those agents that are switched on, each on the supervisor's roads it follows first and on
+   road whole. Then, where the ask named no road, come the roads picked for research in the console, which the
+   role's read tells under `functions` as `research`, each the same way; where none is picked, come those agents
+   that are switched on, each on the supervisor's roads it follows first and on
    its own road after them, an agent naming no road and following none taking no seat, in that order. A run no
    supervisor asked has no setting roads; a road named by the
    ask keeps only the agents standing on it, and an ask naming a model alone names it on the provider the first
    of the role's agents that holds it under, since a road names its provider and its model together. Where no
    agent of the role stands on a road the ask named, the run has one seat naming no agent and that road whole,
    which agency then walks alone. A role that cannot be read refuses the run with agency's sentence — 503
-   where agency was not reached or failed on its own side, 502 where it answered that it holds no such role —
-   and a role that names no seat leaves the run waiting for a road with nothing to walk. Either way nothing is
-   left standing.
+   where agency was not reached or failed on its own side, 502 where it answered that it holds no such role.
+   Where `research` is off or rests, or an ask naming no road has no seat, the run is refused 503 with why and
+   where an agent is picked, and nothing is left standing. A run already asked is not stopped by the feature
+   going off.
 4. **The answer at once:** 202 with the run's id, its key, its state (`waiting` until a session of it has
    started, `running` from then on) and the road of the seat it was read for first — the one the ask named
-   where it named one — empty where its role names no road. The road the run went out on stands in its row
+   where it named one. The road the run went out on stands in its row
    once its first session started, which may be another seat's.
 5. **The card:** where the seat's road is one the engine watch names and the run holds no demand, the
    card master is asked for one card of that road's service, standing in the watch's pool at the watch's
@@ -676,12 +677,13 @@ daemon finishes, held first to the shape the deep dive asked for.
 - **The reviewer and the writer are two sessions of two kinds,** never one session asked to mark its own
   work: the reviewer's instructions are the review's and carry none of the search's task, and the writer's are
   the run's own, which never sees a review question.
-- **The review goes out on the checking road** of the research settings (`verifyProvider`, `verifyModel`): a
-  start naming no agent and that road whole, the run's `askedBy` kept, and no `demandId`. Where the settings
-  name no provider or model, or agency refuses that start, it goes out on the run's own seat and demand, the
-  run's log saying under `review` why a refused road was not used. On a run told to a room, a review turn on the
-  checking road that fails or writes nothing is asked once more on the run's own seat, as
-  `research-<run>-review-<n>-own`, the log saying why, and the run's later reviews go out on that seat too.
+- **The review goes out on the road agency says for `research-review`:** the role's read tells it under
+  `functions` (`GET /roles/{role}`, read as the review starts), and its first road is started naming no agent,
+  the run's `askedBy` kept, and no `demandId`. Where it names no road, or agency refuses that start, the review
+  goes out on the run's own seat and demand, the run's log saying under `review` why a refused road was not
+  used; so too where the role cannot be read. Where it is off or rests, the document is filed unreviewed and the log says why. On a run told to a
+  room, a review turn on the picked road that fails or writes nothing is asked once more on the run's own seat,
+  as `research-<run>-review-<n>-own`, the log saying why, and the run's later reviews go out on that seat too.
 - **The review's session** is started with the run's record opening no branch (`branches` 0
   and no `branchesAt`) and with the capabilities the settings name that are `web.read` and
   `web.rulebooks` and no other: it opens the pages a document cites and reads the rulebooks it judges against,

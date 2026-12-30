@@ -97,27 +97,45 @@ async fn a_section_still_unshown_once_the_sends_are_spent_is_logged_and_the_docu
 }
 
 #[test]
-fn the_review_s_seat_is_the_checking_road_with_the_asker_kept_and_none_without_one() {
-  let ground_held = |provider: &str| research_server::runner::Held {
-    branch_role: "voyager".into(),
-    strategy: "direct-only".into(),
-    host_interval_ms: None,
-    engine_interval_ms: None,
-    verify_provider: Some(provider.into()),
-    verify_model: Some("tester-model".into()),
-    keys: Default::default(),
+fn the_review_takes_its_first_road_keeps_the_run_s_seat_where_none_is_named_and_none_where_it_rests() {
+  let told = |function: Value| reviewer(&json!({"functions": [function]}), Some("sup-a".into()));
+  let roads = json!([{"provider": "tester-provider", "model": "tester-model"},
+    {"provider": "other-provider", "model": "other-model"}]);
+  let Reviewer::Road(seat) = told(json!({"name": "research-review", "on": true, "roads": roads})) else {
+    panic!("a picked road reviews");
   };
-  let seat = review_seat(&ground_held("tester-provider"), Some("sup-a".into())).unwrap();
   assert_eq!(
     seat.start("voyager"),
     json!({"scope": "role", "role": "voyager", "provider": "tester-provider", "model": "tester-model",
       "askedBy": "sup-a"})
   );
-  assert_eq!(review_seat(&ground_held(""), None), None);
+  assert_eq!(told(json!({"name": "research-review", "on": true, "roads": []})), Reviewer::Own);
+  assert_eq!(reviewer(&json!({}), None), Reviewer::Own, "a role read telling no feature");
+  assert_eq!(
+    told(json!({"name": "research-review", "on": false, "why": "It is off.", "roads": []})),
+    Reviewer::Rests("It is off.".into())
+  );
 }
 
 #[tokio::test]
-async fn a_review_whose_checking_road_is_refused_goes_out_on_the_run_s_seat() {
+async fn a_review_switched_off_files_the_document_unreviewed_and_says_why() {
+  let (ground, _base, client) = served().await;
+  ground.world.lock().unwrap().functions =
+    Some(json!([{"name": "research-review", "on": false, "why": "The review is off.", "roads": []}]));
+  ground.world.lock().unwrap().raw.insert(1, mapped_result(&USUAL, &[]));
+  client.ask_research(&room_ask()).await.unwrap();
+
+  let run = closed(&ground, 1).await;
+  assert_eq!((run.outcome.as_deref(), run.error.as_deref()), (Some("answered"), None));
+  assert!(review_sessions(&ground).is_empty(), "no review's session is started");
+  let body = ground.run_documents()[0]["body"].as_str().unwrap().to_owned();
+  assert!(!body.contains(&words::search_document("en").unfinished_review), "{body}");
+  let log = ground.app.store.research_log(1).unwrap();
+  assert!(log.iter().any(|l| l.kind == "review" && l.text.contains("The review is off.")), "{log:?}");
+}
+
+#[tokio::test]
+async fn a_review_whose_picked_road_is_refused_goes_out_on_the_run_s_seat() {
   let (ground, _base, client) = served().await;
   ground.world.lock().unwrap().closed_roads =
     [("claude-code".to_string(), "claude-sonnet-5-5".to_string())].into();
@@ -132,13 +150,13 @@ async fn a_review_whose_checking_road_is_refused_goes_out_on_the_run_s_seat() {
   assert!(used["agent"].is_string(), "the run's own seat: {used}");
   let log = ground.app.store.research_log(1).unwrap();
   assert!(
-    log.iter().any(|l| l.kind == "review" && l.text.contains("refused the checking road")),
+    log.iter().any(|l| l.kind == "review" && l.text.contains("refused the review's road")),
     "{log:?}"
   );
 }
 
 #[tokio::test]
-async fn a_review_that_fails_on_the_checking_road_is_asked_once_more_on_the_run_s_seat() {
+async fn a_review_that_fails_on_its_picked_road_is_asked_once_more_on_the_run_s_seat() {
   let (ground, _base, client) = served().await;
   ground.world.lock().unwrap().reviews_failing = 1;
   ground.world.lock().unwrap().raw.insert(1, mapped_result(&USUAL, &[]));
@@ -344,7 +362,7 @@ async fn a_document_whose_last_review_names_a_fatal_fault_files_nothing_and_name
 }
 
 #[tokio::test]
-async fn the_review_goes_out_on_the_checking_road_reads_alone_and_is_told_no_web_listing() {
+async fn the_review_goes_out_on_its_picked_road_reads_alone_and_is_told_no_web_listing() {
   let (ground, _base, client) = served().await;
   let asked = client
     .ask_research(&ResearchRunAsk {
@@ -522,4 +540,25 @@ async fn a_korean_document_says_the_faults_left_in_korean_though_they_quote_a_ko
   );
   let body = ground.run_documents()[0]["body"].as_str().unwrap().to_owned();
   assert!(body.contains(&format!("- {unfinished}")), "{body}");
+}
+
+#[tokio::test]
+async fn a_review_whose_role_is_not_read_goes_out_on_the_run_s_seat_and_the_document_is_filed() {
+  let (ground, _base, client) = served().await;
+  ground.world.lock().unwrap().held_turns = ["research-1".to_owned()].into();
+  ground.world.lock().unwrap().raw.insert(1, mapped_result(&USUAL, &[]));
+  client.ask_research(&basic_ask()).await.unwrap();
+  until("the first turn is sent", || !ground.turns_named("research-1").is_empty()).await;
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.role_answers.push_back(422);
+    world.held_turns.clear();
+  }
+
+  let run = closed(&ground, 1).await;
+  assert_eq!((run.outcome.as_deref(), run.error.as_deref()), (Some("answered"), None));
+  assert_eq!(ground.run_documents().len(), 1);
+  assert!(review_sessions(&ground)[0]["agent"].is_string(), "the run's own seat");
+  let log = ground.app.store.research_log(1).unwrap();
+  assert!(log.iter().any(|l| l.text.contains("was not read for the review")), "{log:?}");
 }

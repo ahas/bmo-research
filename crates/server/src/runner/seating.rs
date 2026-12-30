@@ -2,6 +2,10 @@
 
 use super::*;
 
+// The two features of this unit a role's read tells, by agency's names.
+const RESEARCH: &str = "research";
+const REVIEW: &str = "research-review";
+
 /// One agent of a run's role, and one road a run going out as it may take — what a run reads off its role's
 /// configuration in place of a slot (`docs/runner.md`, 「One run, step by step」): the agent's own road, or, on a
 /// run a supervisor asked, one of that supervisor's roads the agent follows it on. Where a road the ask named
@@ -20,12 +24,13 @@ pub struct Seat {
 }
 
 /// Why a seat stands in a run's walk, in the order the walk gives them: the road the research named, then the
-/// research setting of the supervisor that asked it, then that supervisor's roads an agent follows it on, then
-/// an agent's own road.
+/// research setting of the supervisor that asked it, then the roads picked for research in the console; where
+/// none is picked, that supervisor's roads an agent follows it on, then an agent's own road.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Ground {
   Named,
   Setting,
+  Picked,
   Follows,
   Own,
   Checking,
@@ -37,9 +42,10 @@ impl Ground {
     match self {
       Ground::Named => "the road the research named",
       Ground::Setting => "the research setting of the supervisor that asked it",
+      Ground::Picked => "the road picked for research in the console",
       Ground::Follows => "the asking supervisor's road its agent follows",
       Ground::Own => "its agent's own road",
-      Ground::Checking => "the research settings' checking road",
+      Ground::Checking => "the road picked to review research documents",
     }
   }
 }
@@ -71,7 +77,8 @@ impl Seat {
 
 /// The seats a run may go out on, in the order its role's configuration gives them (`docs/runner.md`, 「One run,
 /// step by step」): on a run a supervisor asked, where the role was read for one, the roads that supervisor's
-/// research setting names first, each naming no agent and that road whole; then every agent switched on, on the
+/// research setting names first, each naming no agent and that road whole; then, where the ask named no road,
+/// the roads picked for research, each the same way; where none is picked, every agent switched on, on the
 /// roads of that supervisor it follows first and on its own road after them, an agent naming no road and
 /// following none going out on nothing; and where the ask named a road, only those standing on it, since a road
 /// named outright is walked alone. One seat naming that road and no agent stands where no seat holds it.
@@ -100,7 +107,15 @@ pub fn seats(held: &Value, named: Option<(&str, &str)>) -> Vec<Seat> {
       sit(None, &road, Ground::Setting);
     }
   }
-  for agent in listed("agents", held) {
+  let picked = match named {
+    Some(_) => Vec::new(),
+    None => function(held, RESEARCH).map(|told| listed("roads", told)).unwrap_or_default(),
+  };
+  for road in &picked {
+    sit(None, road, Ground::Picked);
+  }
+  let agents = if picked.is_empty() { listed("agents", held) } else { Vec::new() };
+  for agent in agents {
     if agent["enabled"].as_bool() == Some(false) {
       continue;
     }
@@ -133,26 +148,69 @@ pub fn seats(held: &Value, named: Option<(&str, &str)>) -> Vec<Seat> {
   }
 }
 
-/// The seat a document's review goes out on: no agent, the settings' checking road named whole, asked by whom
-/// the run is; none where the settings name no road, so the review goes out on the run's own seat.
-pub fn review_seat(held: &Held, asked_by: Option<String>) -> Option<Seat> {
-  let provider = held.verify_provider.as_deref().filter(|word| !word.is_empty())?;
-  let model = held.verify_model.as_deref().filter(|word| !word.is_empty())?;
-  Some(Seat {
-    agent: None,
-    provider: provider.to_owned(),
-    model: model.to_owned(),
-    asked_by,
-    ground: Ground::Checking,
+/// The feature of this name as a role's read tells it.
+fn function<'a>(held: &'a Value, name: &str) -> Option<&'a Value> {
+  held["functions"].as_array()?.iter().find(|told| told["name"] == name)
+}
+
+/// Why the feature `name` rests, in agency's words, where the role's read says it is off.
+fn resting(held: &Value, name: &str) -> Option<String> {
+  let told = function(held, name).filter(|told| told["on"] == false)?;
+  Some(told["why"].as_str().map_or_else(|| format!("{name} is off"), str::to_owned))
+}
+
+/// Why no research can be started on `role` as read: the feature rests, or an ask naming no road has no seat.
+pub fn why_rests(held: &Value, role: &str, named: Option<(&str, &str)>) -> Option<String> {
+  resting(held, RESEARCH).or_else(|| {
+    seats(held, named).is_empty().then(|| {
+      format!(
+        "No agent takes research: pick one in the console's agent policy under agents by feature, or switch on \
+         an agent of the {role} role"
+      )
+    })
   })
+}
+
+/// What a role's read says of the review of a run's document.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Reviewer {
+  /// The road picked for it, else the first of the role's that reviews research.
+  Road(Seat),
+  /// Neither names one, so the run's own seat reviews.
+  Own,
+  /// It is off or its agent rests, so the document is filed unreviewed.
+  Rests(String),
+}
+
+/// Who reviews a run's document, its session naming the supervisor that asked the run where one did.
+pub fn reviewer(held: &Value, asked_by: Option<String>) -> Reviewer {
+  if let Some(why) = resting(held, REVIEW) {
+    return Reviewer::Rests(why);
+  }
+  let first = function(held, REVIEW).map(|told| &told["roads"][0]);
+  let part = |field: &str| first?[field].as_str().filter(|word| !word.is_empty()).map(str::to_owned);
+  match (part("provider"), part("model")) {
+    (Some(provider), Some(model)) => Reviewer::Road(Seat {
+      agent: None,
+      provider,
+      model,
+      asked_by,
+      ground: Ground::Checking,
+    }),
+    _ => Reviewer::Own,
+  }
 }
 
 /// The seats to walk now: the run's role read again, which is where a change of its model, its provider or its
 /// agents reaches a run that has not gone out yet; its seats as the run was asked for where the role cannot be
 /// read or names none.
 pub(super) async fn seats_of(app: &App, going: &Going) -> Vec<Seat> {
-  match run_seats(app, &going.role, &going.ask).await {
-    Ok(seats) if !seats.is_empty() => seats,
+  match app.peers.role(&going.role, said(&going.ask.asked_by)).await {
+    // A feature switched off stops no run already asked, which goes on as it was seated.
+    Ok(held) if resting(&held, RESEARCH).is_none() => {
+      let seats = run_seats(&held, &going.ask);
+      if seats.is_empty() { going.seats.clone() } else { seats }
+    }
     Ok(_) => going.seats.clone(),
     Err(fault) => {
       eprintln!("bmo-research: research {}: its role was not read again: {fault}", going.run);
@@ -259,13 +317,12 @@ impl Seating {
     paged
   }
 
-  /// A review's standing: the settings' checking road, the review's instructions, the run's record opening no branch, and the reading
+  /// A review's standing: the review's own seat where it has one, the review's instructions, the run's record opening no branch, and the reading
   /// capabilities the settings grant alone — the reviewer opens the pages a document cites and reads its
   /// rulebooks, and holds nothing that files or tells.
-  pub(super) fn review(app: &App, going: &Going, road: &Road, sitting: &Sitting) -> Seating {
-    let asked_by = sitting.seat.as_ref().and_then(|seat| seat.asked_by.clone());
+  pub(super) fn review(app: &App, going: &Going, road: &Road, seat: Option<Seat>) -> Seating {
     let mut reader = Seating {
-      seat: review_seat(&going.held, asked_by),
+      seat,
       system: going.review.clone(),
       record: round_record(&road.record),
       capabilities: app
@@ -369,7 +426,7 @@ pub(super) async fn stood(
       going.run,
       "review",
       &format!(
-        "Agency refused the checking road, so the review goes out on the run's own seat: {}",
+        "Agency refused the review's road, so the review goes out on the run's own seat: {}",
         fault.why
       ),
     );
