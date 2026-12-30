@@ -153,7 +153,7 @@ link, because those are what the runner, and nothing else, gives a run.
    role has agents for. Agency answers the session's id, `<role>@run:<n>`, which every later call on it
    names. Where agency answers 409 `road-closed` that no road of the role can carry the run now, the next
    seat is asked in its place, and the run's log line on going out names the road it went out on, why that
-   seat stood in the walk (the road named, the supervisor's research setting, a road followed, the agent's
+   seat stood in the walk (the road named, the supervisor's research setting, a road picked in the console, a road followed, the agent's
    own), and each road passed over with agency's sentence; once every seat is closed the run waits, and the seats are walked again with
    the role read anew, which is where a change of the role's model, its provider or its agents reaches a run
    that has not gone out yet. A session agency cannot start for another reason ends the run with no answer:
@@ -182,7 +182,7 @@ link, because those are what the runner, and nothing else, gives a run.
     turn — a deep dive's result short of its shape is asked once more for the whole document (「The deep dive's
     page」), and a references run's answer whose last fenced block is not the dossier is asked once more whole
     (「The references dossier」).
- 10. **The review:** the document is handed to a review session on the checking road, and each fault its
+ 10. **The review:** the document is handed to a review session on the review's road, and each fault its
     answer names sends the whole document back to a session of the run's own standing for a rewrite, until the
     review passes or its sends are spent (「The review」). A references run is read over by no one and goes
     straight on.
@@ -224,7 +224,7 @@ link, because those are what the runner, and nothing else, gives a run.
   mapped, then the rounds', which also asks the whole document and the fill, then the review's, then the
   document writer's again for each rewrite and for the narration. Each is started before the session the run stood in is ended, and every session is ended once its
   work is over, so no session stands open for nothing. The review alone goes out off the run's
-  seat, on the checking road (「The review」), and costs the run one session start apiece. Each session is started with the instructions, the record and the capabilities of its own
+  seat, on the review's road (「The review」), and costs the run one session start apiece. Each session is started with the instructions, the record and the capabilities of its own
   kind, and what the run stands on keeps what the session on it was started with, so a session started again
   after agency lost it is of the kind it replaces and never another (「Agency lost the session」). The run's
   turns go out each under a run name of its own.

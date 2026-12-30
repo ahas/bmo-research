@@ -106,7 +106,7 @@ async fn a_run_asks_its_card_first_and_its_try_stands_on_the_grant_and_gives_it_
     .collect();
   assert!(!started.is_empty());
   for session in &started {
-    // The review goes out on the checking road, which the run's card does not carry.
+    // The review goes out on the review's road, which the run's card does not carry.
     match session["model"] == "claude-sonnet-5-5" {
       true => assert!(session.get("demandId").is_none(), "{session}"),
       false => assert_eq!(session["demandId"], demand, "{session}"),

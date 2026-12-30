@@ -318,7 +318,7 @@ async fn an_end_agency_never_answers_before_the_stop_keeps_its_hold() {
   assert!(held.iter().any(|(kind, _)| kind == "session"), "{held:?}");
 }
 
-/// A review's session on the settings' own checking road, as `started_on` names it.
+/// A review's session on its picked road, as `started_on` names it.
 const CHECKING: &str = "claude-code · claude-sonnet-5-5";
 
 /// The seats each session the stand-in started went out on, in order.
@@ -412,7 +412,7 @@ async fn agency_restarting_after_a_turn_ends_the_session_it_dropped_and_the_roun
     started_on(&ground),
     ["seat-01", "seat-01", "seat-01", CHECKING, "seat-01"],
     "the task turn's, the passes', the rounds' and the narration's sessions go out as the run's seat, the \
-     review's on the checking road"
+     review's on the review's road"
   );
   assert!(
     ground

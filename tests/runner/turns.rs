@@ -171,7 +171,7 @@ async fn a_search_is_let_in_sent_asked_its_rounds_filed_and_told_to_its_room() {
   assert_eq!(
     started.iter().map(|s| s["agent"].clone()).collect::<Vec<_>>(),
     [json!("seat-01"), json!("seat-01"), json!("seat-01"), Value::Null, json!("seat-01")],
-    "every session the run sits through goes out as its one seat, the review's on the checking road"
+    "every session the run sits through goes out as its one seat, the review's on the review's road"
   );
   let order: Vec<String> = ground
     .asked("agency")
