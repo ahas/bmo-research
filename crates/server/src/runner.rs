@@ -426,6 +426,23 @@ pub fn run_seats(held: &Value, ask: &ResearchRunAsk) -> Vec<Seat> {
   seats(held, named.as_ref().map(|(provider, model)| (provider.as_str(), model.as_str())))
 }
 
+/// The seats a run being launched may go out on, its role read from agency; else why it cannot start and
+/// whether that is for now only.
+async fn launch_seats(app: &App, role: &str, ask: &ResearchRunAsk) -> Result<Vec<Seat>, (String, bool)> {
+  let read = app
+    .peers
+    .role(role, said(&ask.asked_by))
+    .await
+    .map_err(|fault| (format!("agency's role {role} was not read: {fault}"), fault.lost))?;
+  let named = named_road(&read, ask);
+  let named = named.as_ref().map(|(provider, model)| (provider.as_str(), model.as_str()));
+  // Unavailable, so a queued try refused for it goes back uncounted.
+  if let Some(why) = why_rests(&read, role, named) {
+    return Err((why, true));
+  }
+  Ok(run_seats(&read, ask))
+}
+
 /// The provider a role holds a model under: that of the first of its agents that is switched on and names
 /// that model, else the provider the role stands on now, else its first switched-on agent's.
 pub fn provider_holding(role: &Value, model: &str) -> Option<String> {
@@ -978,21 +995,13 @@ pub async fn launch(
     );
   }
   let role = app.settings.runner.role().to_owned();
-  let read = match app.peers.role(&role, said(&ask.asked_by)).await {
-    Ok(read) => read,
-    Err(fault) => {
-      return Err(refuse(format!("agency's role {role} was not read: {fault}"), fault.lost));
-    }
+  let seats = match launch_seats(&app, &role, &ask).await {
+    Ok(seats) => seats,
+    Err((why, unavailable)) => return Err(refuse(why, unavailable)),
   };
-  let named = named_road(&read, &ask);
-  let named = named.as_ref().map(|(provider, model)| (provider.as_str(), model.as_str()));
-  // Unavailable, so a queued try refused for it goes back uncounted.
-  if let Some(why) = why_rests(&read, &role, named) {
-    return Err(refuse(why, true));
-  }
-  let seats = run_seats(&read, &ask);
   // Nothing stands for the run at agency yet: its first session starts once a road of its role can carry it,
-  // which the walk in `go` settles. The answer names the road of the first seat it was read for; the road the run went out on stands in its row from its first session.
+  // which the walk in `go` settles. The answer names the road of the first seat it was read for; the road the
+  // run went out on stands in its row from its first session.
   let first = seats.first();
   let answer = ResearchRun {
     run_id: run,
