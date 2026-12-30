@@ -264,9 +264,19 @@ fn block_end(end: &TagEnd) -> bool {
 
 /// A text's shape: its blocks in order and nesting, a list item's paragraphs aside, and the keys of the
 /// citation marks its text holds, sorted, a mark in code aside.
-fn shape(markdown: &str) -> (Vec<String>, Vec<String>) {
+struct Shape {
+  blocks: Vec<String>,
+  cited: Vec<String>,
+  /// For each block, how many headings stand at or before it.
+  under: Vec<usize>,
+  headings: Vec<String>,
+}
+
+fn shape(markdown: &str) -> Shape {
   let text = mended(markdown);
   let (mut blocks, mut cited) = (Vec::new(), Vec::new());
+  let (mut under, mut headings) = (Vec::new(), Vec::<String>::new());
+  let mut heading = false;
   let mut run = String::new();
   let mut code = false;
   // The blocks open, each by its name, or none for one the shape does not tell.
@@ -276,6 +286,9 @@ fn shape(markdown: &str) -> (Vec<String>, Vec<String>) {
       if !code {
         run.push_str(said);
       }
+      if let Some(words) = headings.last_mut().filter(|_| heading) {
+        words.push_str(said);
+      }
       continue;
     }
     cited.extend(marks(&run).into_iter().map(|(_, key)| key.to_string()));
@@ -283,36 +296,115 @@ fn shape(markdown: &str) -> (Vec<String>, Vec<String>) {
     match &event {
       Event::Start(tag) => {
         code |= matches!(tag, Tag::CodeBlock(_));
+        if matches!(tag, Tag::Heading { .. }) {
+          heading = true;
+          headings.push(String::new());
+        }
         if let Some(name) = block_name(tag) {
           // A list item's paragraph is how loose its list is written, not a block of its own.
           let loose =
             matches!(tag, Tag::Paragraph) && open.last().is_some_and(|had| had.as_deref() == Some("li"));
           if !loose {
             blocks.push(name.clone());
+            under.push(headings.len());
           }
           open.push((!loose).then_some(name));
         }
       }
       Event::End(end) if block_end(end) => {
         code &= !matches!(end, TagEnd::CodeBlock);
+        heading &= !matches!(end, TagEnd::Heading(_));
         if open.pop().flatten().is_some() {
           blocks.push("/".into());
+          under.push(headings.len());
         }
       }
-      Event::Rule => blocks.push("rule".into()),
+      Event::Rule => {
+        blocks.push("rule".into());
+        under.push(headings.len());
+      }
+      Event::Code(said) => {
+        if let Some(words) = headings.last_mut().filter(|_| heading) {
+          words.push_str(said);
+        }
+      }
       _ => {}
     }
   }
   cited.extend(marks(&run).into_iter().map(|(_, key)| key.to_string()));
   cited.sort();
-  (blocks, cited)
+  Shape {
+    blocks,
+    cited,
+    under,
+    headings,
+  }
 }
 
 /// Whether a translation agrees with its English text (`docs/api.md`, 「The page」): both read with a table
 /// without the row under its head given it, the same blocks in the same order and nesting, each heading at
 /// its level and each table with its columns, and the same citation marks, each as often.
 pub fn agrees(english: &str, translated: &str) -> bool {
-  shape(english) == shape(translated)
+  difference(english, translated).is_none()
+}
+
+/// A block of a shape in words.
+fn block_said(name: Option<&String>) -> String {
+  let Some(name) = name else {
+    return "nothing more".into();
+  };
+  if let Some(columns) = name.strip_prefix("table") {
+    return format!("a table of {columns} columns");
+  }
+  if let Some(level) = name.strip_prefix('H') {
+    return format!("a level {level} heading");
+  }
+  match name.as_str() {
+    "/" => "the end of a block",
+    "p" => "a paragraph",
+    "quote" => "a quote",
+    "code" => "a code block",
+    "html" => "raw HTML",
+    "ol" | "ul" => "a list",
+    "li" => "a list item",
+    "head" => "a table's head",
+    "row" => "a table row",
+    "cell" => "a table cell",
+    "rule" => "a rule",
+    other => other,
+  }
+  .into()
+}
+
+/// The first place a translation does not agree with its English text, or none where it agrees: the block,
+/// by the English heading it stands under, else the citation mark.
+pub fn difference(english: &str, translated: &str) -> Option<String> {
+  let (en, said) = (shape(english), shape(translated));
+  if let Some(at) =
+    (0..en.blocks.len().max(said.blocks.len())).find(|at| en.blocks.get(*at) != said.blocks.get(*at))
+  {
+    let under = en.under.get(at).or(en.under.last()).copied().unwrap_or_default();
+    let place = match under.checked_sub(1).and_then(|heading| en.headings.get(heading)) {
+      Some(heading) => format!("under the heading \"{heading}\""),
+      None => "before any heading".into(),
+    };
+    return Some(format!(
+      "{place} the English holds {} where the Korean holds {}",
+      block_said(en.blocks.get(at)),
+      block_said(said.blocks.get(at))
+    ));
+  }
+  let times = |cited: &[String], key: &str| cited.iter().filter(|had| *had == key).count();
+  let key = en
+    .cited
+    .iter()
+    .chain(&said.cited)
+    .find(|key| times(&en.cited, key) != times(&said.cited, key))?;
+  Some(format!(
+    "the citation [{key}] stands in the English {} and in the Korean {} times",
+    times(&en.cited, key),
+    times(&said.cited, key)
+  ))
 }
 
 /// Whether a part's translation agrees with the part, both read after the part's `opening`.

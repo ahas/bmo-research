@@ -411,6 +411,19 @@ impl Store {
     Ok(())
   }
 
+  /// A line of a run's log written unless the log holds it already under `kind`. Answers whether it was.
+  pub fn log_research_once(&self, run_id: i64, kind: &str, text: &str) -> Result<bool, String> {
+    self
+      .lock()
+      .execute(
+        "insert into research_log (run_id, at, kind, text) select ?1, ?2, ?3, ?4
+           where not exists (select 1 from research_log where run_id = ?1 and kind = ?3 and text = ?4)",
+        params![run_id, now_ms(), kind, text],
+      )
+      .map(|written| written > 0)
+      .map_err(|e| e.to_string())
+  }
+
   pub fn research_log(&self, run_id: i64) -> Result<Vec<ResearchLogLine>, String> {
     let conn = self.lock();
     let mut stmt = conn

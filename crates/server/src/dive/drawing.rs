@@ -309,7 +309,7 @@ pub async fn redraw_filed(app: &App) -> usize {
       return 0;
     }
   };
-  let (mut set, mut set_aside) = (0, 0);
+  let (mut set, mut asked_again) = (0, 0);
   for item in items {
     let (Some(document_id), Some(run_id)) = (item.document_id, item.run_id) else {
       continue;
@@ -330,7 +330,7 @@ pub async fn redraw_filed(app: &App) -> usize {
     match drawn_again(app, owner, &item, document_id, run_id).await {
       Ok(again) => {
         set += again.set as usize;
-        set_aside += again.set_aside as usize;
+        asked_again += again.asked_again as usize;
       }
       Err(why) => {
         eprintln!("bmo-research: item {}'s page {document_id} was not drawn again: {why}", item.id)
@@ -338,7 +338,7 @@ pub async fn redraw_filed(app: &App) -> usize {
     }
   }
   eprintln!("bmo-research: {set} filed pages were drawn again");
-  eprintln!("bmo-research: {set_aside} Korean sides that did not agree with their English were set aside");
+  eprintln!("bmo-research: {asked_again} Korean sides that did not agree with their English are had again");
   set
 }
 
@@ -384,17 +384,32 @@ pub async fn gone(app: &App, owner: Owner, run: i64, document_id: i64) -> bool {
   }
 }
 
-/// What drawing a filed page again did: whether the page was set, and whether its Korean side was set aside.
+/// What drawing a filed page again did: whether the page was set, and whether its Korean side is asked again.
 struct DrawnAgain {
   set: bool,
-  set_aside: bool,
+  asked_again: bool,
+}
+
+/// The title a Korean side takes where its translation opens with no heading.
+fn fallback_title(lead: &Item) -> String {
+  words::page().title(LANGUAGES[0], lead.shape, &lead.name)
+}
+
+/// A Korean side that stands although it does not agree with its English, said once in the run's log.
+fn say_disagreeing(app: &App, run: i64, document_id: i64, at: &str) {
+  let said = format!("Document {document_id}'s Korean side does not agree with its English: {at}.");
+  match app.store.log_research_once(run, "filed", &said) {
+    Ok(true) => eprintln!("bmo-research: research {run}: {said}"),
+    Ok(false) => {}
+    Err(why) => eprintln!("bmo-research: research {run}'s log was not written: {why}: {said}"),
+  }
 }
 
 /// An item's filed page drawn again from what is had of it — its English body as its check left it, its
 /// Korean side kept and its narrations by the names their sounds are kept under — and set where its HTML or
-/// its labels differ from what the archive keeps. A Korean side that does not agree with its English is set
-/// aside first, the parts of it that still agree kept, and the page drawn without it, its labels saying it
-/// lacks its Korean side (`docs/api.md`, 「The page」).
+/// its labels differ from what the archive keeps. A Korean side that does not agree with its English has the
+/// parts that still agree kept first, and is asked again where the parts kept do not make the same side, the
+/// page drawn with it meanwhile and its labels saying it lacks `korean` (`docs/api.md`, 「The page」).
 async fn drawn_again(
   app: &App,
   owner: Owner,
@@ -403,31 +418,36 @@ async fn drawn_again(
   run_id: i64,
 ) -> Result<DrawnAgain, String> {
   let source = source(app, run_id)?;
-  let mut rendering = match item.languages.iter().any(|code| code == LANGUAGES[0]) {
+  let rendering = match item.languages.iter().any(|code| code == LANGUAGES[0]) {
     true => app.store.rendering(document_id)?,
     false => None,
   };
   let english = english_body(app, item, document_id, &source)?;
   let mut item = item.clone();
-  let mut set_aside = false;
-  if let Some(korean) = rendering.as_ref() {
+  let mut asked_again = false;
+  let waiting = item.pending.iter().any(|lacks| lacks == KOREAN);
+  if let Some(korean) = rendering.as_ref().filter(|_| !waiting) {
     let made_of = English {
       name: &item.name,
       title: &source.title,
       description: source.drawn.description.as_deref(),
       body: &english,
     };
-    if !translation::agrees(&made_of, korean) {
+    if let Some(at) = translation::difference(&made_of, korean) {
       let kept = translation::keep_agreeing(app, document_id, &made_of, korean);
-      app.store.set_aside_korean(document_id, now_ms())?;
-      eprintln!(
-        "bmo-research: item {}'s Korean side did not agree with its English and was set aside, {kept} of its \
-         parts kept",
-        item.id
-      );
-      item = app.store.item(item.id).map_err(|why| why.to_string())?;
-      rendering = None;
-      set_aside = true;
+      let made = translation::held(app, document_id, &made_of, &fallback_title(&item))?;
+      if made.as_ref() == Some(korean) {
+        say_disagreeing(app, run_id, document_id, &at);
+      } else {
+        app.store.ask_korean_again(document_id, now_ms())?;
+        eprintln!(
+          "bmo-research: item {}'s Korean side did not agree with its English and is had again, {kept} more \
+           of its parts kept: {at}",
+          item.id
+        );
+        item = app.store.item(item.id).map_err(|why| why.to_string())?;
+        asked_again = true;
+      }
     }
   }
   let check = app.store.check(document_id)?;
@@ -440,13 +460,13 @@ async fn drawn_again(
   {
     return Ok(DrawnAgain {
       set: false,
-      set_aside,
+      asked_again,
     });
   }
   set_page(app, owner, document_id, &drawn).await?;
   Ok(DrawnAgain {
     set: true,
-    set_aside,
+    asked_again,
   })
 }
 
@@ -699,8 +719,8 @@ async fn apply_fixes(
   drawn
 }
 
-/// An item's page finished as far as it can be now: its Korean side asked where it lacks one, the parts had
-/// before kept; each narration its script allows asked and attached where it lacks it; once whole, its one
+/// An item's page finished as far as it can be now: its Korean side asked where it lacks one or is to be had
+/// again, the parts had before kept and the side it holds drawn until the new one is had; each narration its script allows asked and attached where it lacks it; once whole, its one
 /// check asked while its items stand `finishing`, and each of the check's fixes not yet applied applied to
 /// the part it names alone, the narrations a fix had made again made; the page drawn again with what was had,
 /// and what it still lacks kept, to be asked again `retry_minutes` from now. Answers how it stands, or none
@@ -728,7 +748,10 @@ pub(super) async fn finish(
   } else {
     None
   };
-  let ask_korean = rendering.is_none();
+  // The side held is to be had again, and stands until it is.
+  let mut stale = rendering.is_some() && state.pending.iter().any(|lacks| lacks == KOREAN);
+  let ask_korean = rendering.is_none() || stale;
+  let held = rendering.clone();
   let mut english = crate::unread(
     &format!("item {}'s English body was not read", lead.id),
     english_body(app, lead, document_id, source),
@@ -777,15 +800,23 @@ pub(super) async fn finish(
       description: source.drawn.description.as_deref(),
       body: &english,
     };
-    let fallback = words::page().title(LANGUAGES[0], lead.shape, &lead.name);
-    match translation::render(app, document_id, &english, &fallback).await {
+    match translation::render(app, document_id, &english, &fallback_title(lead)).await {
       Ok(korean) => {
+        if let Some(at) = translation::difference(&english, &korean) {
+          say_disagreeing(app, run, document_id, &at);
+        }
         rendering = Some(korean);
-        fresh = true;
+        (fresh, stale) = (true, false);
       }
       Err(why) => {
-        eprintln!("bmo-research: item {}'s Korean side is pending: {why}", lead.id);
-        let _ = app.store.log_research(run, "filed", &format!("The Korean side is pending: {why}"));
+        let said = format!("The Korean side is pending: {why}");
+        let written = match why {
+          Unrendered::Disagrees(_) => app.store.log_research_once(run, "filed", &said),
+          Unrendered::Failed(_) => app.store.log_research(run, "filed", &said).map(|()| true),
+        };
+        if !matches!(written, Ok(false)) {
+          eprintln!("bmo-research: item {}'s Korean side is pending: {why}", lead.id);
+        }
       }
     }
   }
@@ -798,6 +829,7 @@ pub(super) async fn finish(
   if checking
     && check.is_none()
     && whole
+    && !stale
     && let Some(korean) = rendering.as_ref()
   {
     check = ask_check(app, page, source, &english, korean, script.as_deref()).await;
@@ -805,7 +837,7 @@ pub(super) async fn finish(
   let before = rendering.clone();
   let mut fixed = Vec::new();
   let fixing = sounds.clone();
-  if let (Some(had), Some(korean)) = (check.as_mut(), rendering.as_mut()) {
+  if let (Some(had), Some(korean)) = (check.as_mut(), rendering.as_mut().filter(|_| !stale)) {
     fixed = apply_fixes(app, page, had, &mut english, korean, &mut sounds).await;
   }
   // A narration a fix had made again is made now, its words the fix's.
@@ -849,7 +881,12 @@ pub(super) async fn finish(
         // try, the Korean side's parts are kept, and a fix drawn is applied again.
         eprintln!("bmo-research: item {}'s page was not drawn again: {why}", lead.id);
         let _ = app.store.log_research(run, "filed", &format!("The page was not drawn again: {why}"));
-        rendering = if fresh { None } else { before };
+        if fresh {
+          stale = held.is_some();
+          rendering = held;
+        } else {
+          rendering = before;
+        }
         // The narrations go back to those the store keeps, a narration's fix having dropped its own.
         sounds = crate::unread(
           &format!("item {}'s page state was not read, so its page is left as it stands", lead.id),
@@ -863,7 +900,7 @@ pub(super) async fn finish(
     tell_unheard(app, lead, run, (claimed.narration_tries, &why), &filed.share_url).await;
   }
   let mut pending = Vec::new();
-  if rendering.is_none() {
+  if rendering.is_none() || stale {
     pending.push(KOREAN.to_string());
   }
   for code in LANGUAGES.into_iter().filter(|code| speaks && !sounds.iter().any(|had| had == code)) {

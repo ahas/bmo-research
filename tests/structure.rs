@@ -5,7 +5,8 @@
 
 use research_server::page::body_html;
 use research_server::structure::{
-  agrees, agrees_within, counterparts, marked_as, mended, openings, skeleton, skeleton_within, without_row,
+  agrees, agrees_within, counterparts, difference, marked_as, mended, openings, skeleton, skeleton_within,
+  without_row,
 };
 
 /// A part's translation as a translator that marks every piece answers it.
@@ -250,4 +251,22 @@ fn a_part_cut_inside_the_head_row_keeps_the_row_under_the_head_it_holds() {
   assert!(agrees_within(&opening[1], &parts[1], &two), "{two}");
   assert!(agrees(&english, &format!("| KO one | {two}")), "{two}");
   assert!(!agrees_within(&opening[1], &parts[1], &without_row(&opening[1], &two)));
+}
+
+#[test]
+fn the_first_place_two_texts_disagree_is_said_by_its_heading_and_block() {
+  let english = "## Sources [1]\n\nA.\n\n## Rivals\n\n| a | b |\n|---|---|\n| c | d |\n| e | f |\n";
+  let lacking = english.replace("| e | f |\n", "");
+
+  assert_eq!(difference(english, english), None);
+  assert_eq!(
+    difference(english, &lacking).as_deref(),
+    Some(
+      "under the heading \"Rivals\" the English holds a table row where the Korean holds the end of a block"
+    )
+  );
+  assert_eq!(
+    difference(english, &english.replace(" [1]", "")).as_deref(),
+    Some("the citation [1] stands in the English 1 and in the Korean 0 times")
+  );
 }

@@ -910,22 +910,29 @@ search runner applies it, and the run writes its document in English, the questi
   the log and left as it stands; a page whose document the archive answers 404 for is closed as failed
   (`docs/runner.md`, 「The page」). Nothing a page lacks is asked here, and no one is told. The count of pages
   drawn again is said in the log, and printed by the step.
-- **A filed Korean side that does not agree with its English is set aside** as its page is drawn again: its
-  body, the Korean title set over it as its heading, checked against the English body with the title set
-  over it the way a part is (above), and its description against the English one. Where they do not agree,
-  each English part the body is cut into now takes as its translation the Korean that stands in its place —
-  where both bodies hold as many headings, the same top-level blocks of the same section, each agreeing
-  with its English block, the part beginning and ending between blocks — where that Korean agrees with the
-  part and none is kept for it already (`docs/store.md`, `translated_parts`); the description likewise.
-  The page is then drawn and set without its Korean side, every item of its document holding `languages`
-  `en`, `korean` among what it lacks and its retry wait due at once, and the document's labels set with
-  them, `languages` `en` and `pending` naming `korean`, so the daemon asks the Korean side as it asks any
-  pending part: only the parts that took no Korean are translated again, and the page is drawn again with
-  its Korean side once it is had. A report told before is not told again. How many Korean sides were set
-  aside is said in the log.
-- **A page is whole** once it holds its Korean side and every narration its result's script allows: both
-  sounds where the result has a `LISTEN:` script, none where it has none, so a page whose result has no
-  script is whole with its Korean side. A whole page whose items stand `finishing` is then checked once
+- **A filed Korean side that does not agree with its English has its parts had again** as its page is drawn
+  again, unless `korean` is pending for it already: its body, the Korean title set over it as its heading, is
+  checked against the English body with the title set over it the way a part is (above), and its description
+  against the English one. Where they do not agree, each English part the body is cut into now takes as its
+  translation the Korean that stands in its place — where both bodies hold as many headings, the same
+  top-level blocks of the same section, each agreeing with its English block, the part beginning and ending
+  between blocks — where that Korean agrees with the part and none is kept for it already (`docs/store.md`,
+  `translated_parts`); the description likewise. The side the kept parts make is then put together with
+  nothing asked of the translator. Where it is the side held, having it again would change nothing: the side
+  stands. Else, a part lacking or the side differing, `korean` is put among what the page lacks, its retry
+  wait due at once, and the page is drawn with the side held, `languages` `ko,en` and `pending` naming
+  `korean`, until the new one is had: only the parts not kept are translated, a failed try leaves the side
+  held and `korean` pending, and no page check is asked and no fix applied to a side to be had again. A
+  report told before is not told again. How many Korean sides are had again is said in the log.
+- **A Korean side that stands although it does not agree with its English is said once:** after it is had,
+  or as its page is drawn again and it cannot be had otherwise, the run's log takes under `filed` the
+  document and the first place the two disagree — the description, the block under its English heading, or
+  the citation mark — once however often the page is drawn. A part's translation that does not agree is
+  said the same way, once, with where.
+- **A page is whole** once it holds its Korean side, not one to be had again, and every narration its
+  result's script allows: both sounds where the result has a `LISTEN:` script, none where it has none, so a
+  page whose result has no script is whole with its Korean side. A whole page whose items stand `finishing`
+  is then checked once
   (`docs/runner.md`, 「The page check」): the check is pending until it answers, and its fixes until each is
   applied. A fix's English section and narration, and the Korean they bring, are kept (`page_texts`,
   `renderings`), and the page is drawn from what is kept: the English side from the checked English

@@ -182,7 +182,7 @@ for the item its run was asked for, and the document of a run told to its room, 
 | `document_id` | The document; the primary key |
 | `item_id` | The item the page is finished for, or null for the document of a run told to its room, finished for the run that filed it |
 | `languages`, `narrations` | The languages the page holds, and those whose narration it plays, JSON lists, Korean first |
-| `pending` | What it still lacks before its report or its room is told — `korean`, `narration-ko`, `narration-en`, `check`, `check-fixes` — a JSON list, empty where it lacks nothing |
+| `pending` | What it still lacks before its report or its room is told — `korean`, `narration-ko`, `narration-en`, `check`, `check-fixes`; `korean` also while the Korean side held is to be had again — a JSON list, empty where it lacks nothing |
 | `pending_retry_at` | When what it still lacks may be asked again, or null where nothing is pending |
 | `translation_tries`, `narration_tries` | The Korean sides and the narrations asked for it |
 | `gone_at` | When the archive answered 404 for the document, closing the page as failed, or null while the document stands; a closed page is never drawn or asked again |
@@ -210,8 +210,8 @@ attached, so a narration has one synthesis living at a time (`docs/api.md`, 「T
 
 ## `translated_parts`
 
-Each part of a deep dive's Korean side as it is had, or as a Korean side set aside held it in the part's
-place, so a Korean side asked again translates only the parts it lacks; a part kept is taken only while it
+Each part of a deep dive's Korean side as it is had, or as a Korean side that did not agree held it in the
+part's place, so a Korean side asked again translates only the parts it lacks; a part kept is taken only while it
 agrees with its English part (`docs/api.md`, 「The page」).
 
 | Column | Holds |

@@ -92,22 +92,14 @@ impl Store {
       .map_err(|e| e.to_string())
   }
 
-  /// A page's Korean side set aside (`docs/api.md`, 「The page」): its document's page holding `languages` `en`
-  /// alone, `pending` naming `korean` among what it lacks, and its retry wait due at `retry_at`, so the Korean
-  /// side is asked again as any pending part.
-  pub fn set_aside_korean(&self, document_id: i64, retry_at: i64) -> Result<(), String> {
+  /// A page's Korean side to be had again (`docs/api.md`, 「The page」): `pending` naming `korean` among what it
+  /// lacks and its retry wait due at `retry_at`, the side it holds kept until the new one is had.
+  pub fn ask_korean_again(&self, document_id: i64, retry_at: i64) -> Result<(), String> {
     let mut pending = self.page_state(document_id)?.pending;
     if !pending.iter().any(|lacks| lacks == "korean") {
       pending.insert(0, "korean".to_string());
     }
-    self
-      .lock()
-      .execute(
-        "update pages set languages = ?2, pending = ?3, pending_retry_at = ?4 where document_id = ?1",
-        params![document_id, words_json(&["en".to_string()]), words_json(&pending), retry_at],
-      )
-      .map(|_| ())
-      .map_err(|e| e.to_string())
+    self.pend_page(document_id, &pending, Some(retry_at))
   }
 
   /// A page's Korean side as it was kept, or none where it has none.

@@ -43,7 +43,7 @@ use crate::pull::{self, Road};
 use crate::reading::{self, Exposure};
 use crate::runner::{self, Filing, PageAsk, Refused};
 use crate::store::{Filed, PageCheck, Store, now_ms};
-use crate::translation::{self, English, Rendering};
+use crate::translation::{self, English, Rendering, Unrendered};
 use crate::words::{self, fill};
 
 /// The most characters one synthesis speaks; a longer text is refused.

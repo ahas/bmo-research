@@ -382,7 +382,7 @@ async fn pieces_the_translator_answers_in_another_number_are_halved_and_asked_ag
 }
 
 #[tokio::test]
-async fn a_filed_korean_side_that_does_not_agree_is_set_aside_and_only_its_broken_part_asked_again() {
+async fn a_filed_korean_side_that_does_not_agree_is_drawn_until_only_its_broken_part_is_had_again() {
   let ground = support::ground(|s| {
     s.retry_minutes = 0;
     s.translation.part_chars = 400;
@@ -412,11 +412,12 @@ async fn a_filed_korean_side_that_does_not_agree_is_set_aside_and_only_its_broke
 
   assert_eq!(redraw_filed(&ground.app).await, 1);
 
-  let set_aside = ground.app.store.item(item.id).unwrap();
-  assert_eq!(set_aside.languages, ["en"]);
-  assert!(set_aside.pending.contains(&"korean".to_string()), "{:?}", set_aside.pending);
+  let waiting = ground.app.store.item(item.id).unwrap();
+  assert_eq!(waiting.languages, ["ko", "en"]);
+  assert!(waiting.pending.contains(&"korean".to_string()), "{:?}", waiting.pending);
   let drawn = ground.rewrites(501).last().unwrap().clone();
-  assert_eq!(drawn["labels"]["languages"], "en", "drawn without the broken side");
+  assert_eq!(drawn["labels"]["languages"], "ko,en", "the side held stays on the page");
+  assert!(drawn["html"].as_str().unwrap().contains("<article data-language=\"ko\""));
   let pending = drawn["labels"]["pending"].as_str().unwrap_or_default();
   assert!(
     pending.split(',').any(|lacks| lacks == "korean"),
@@ -447,24 +448,39 @@ async fn a_filed_korean_side_that_does_not_agree_is_set_aside_and_only_its_broke
   assert_eq!(orders(&ground).len(), 1, "the report is not told again");
 }
 
-#[tokio::test]
-async fn a_korean_side_whose_table_was_cut_between_parts_is_still_taken_when_the_page_is_drawn_again() {
-  let ground = support::ground(|s| s.translation.part_chars = 400).await;
+/// A manual whose table of twenty rows is longer than one part.
+fn manual_with_a_long_table() -> String {
+  let rows: String = (1..=20).map(|n| format!("| Route {n} | yes, its code is out |\n")).collect();
+  let w = &words::document().manual[0];
+  format!(
+    "# Thing-7B\n\n## 7. {}\n\n- {} n3, n9\n\n## Rivals\n\n| Route | Public code |\n|---|---|\n{rows}\n## 9. \
+     {}\n\n- re-measure\n",
+    w.heading, w.label, w.plan_heading
+  )
+}
+
+/// A ground whose page of `content` is whole, document 501, its parts cut at 400 characters.
+async fn whole_page(content: String) -> Ground {
+  let ground = support::ground(|s| {
+    s.retry_minutes = 0;
+    s.translation.part_chars = 400;
+  })
+  .await;
   support::first_recipients(&ground.app).await;
   ground
     .app
     .store
     .ask("it", "example.org/thing", "Thing-7B", "https://example.org/thing", Shape::Manual)
     .unwrap();
-  let rows: String = (1..=20).map(|n| format!("| Route {n} | yes, its code is out |\n")).collect();
-  let w = &words::document().manual[0];
-  let content = format!(
-    "# Thing-7B\n\n## 7. {}\n\n- {} n3, n9\n\n## Rivals\n\n| Route | Public code |\n|---|---|\n{rows}\n## 9. \
-     {}\n\n- re-measure\n",
-    w.heading, w.label, w.plan_heading
-  );
-  file(&ground, 1, 501, content.clone());
+  file(&ground, 1, 501, content);
   settle(&ground).await;
+  ground
+}
+
+#[tokio::test]
+async fn a_korean_side_whose_table_was_cut_between_parts_is_still_taken_when_the_page_is_drawn_again() {
+  let content = manual_with_a_long_table();
+  let ground = whole_page(content.clone()).await;
   let parts = cut(&format!("# Report 501\n\n{}", english_body(501, &content)), 400);
   assert!(parts.iter().any(|part| part.starts_with("| Route ")), "the table is cut: {parts:#?}");
   let had = ground.app.store.rendering(501).unwrap().unwrap();
@@ -475,4 +491,103 @@ async fn a_korean_side_whose_table_was_cut_between_parts_is_still_taken_when_the
 
   assert_eq!(translations(&ground).len(), asked, "nothing is translated again");
   assert_eq!(ground.app.store.rendering(501).unwrap().unwrap(), had);
+}
+
+/// Every page set since the first `from` holds both sides.
+fn assert_korean_stayed(ground: &Ground, from: usize) {
+  let pages = ground.rewrites(501);
+  assert!(pages.len() > from);
+  for page in &pages[from..] {
+    assert_eq!(page["labels"]["languages"], "ko,en");
+    assert!(page["html"].as_str().unwrap().contains("<article data-language=\"ko\""));
+  }
+}
+
+#[tokio::test]
+async fn a_korean_side_kept_with_a_row_too_many_is_mended_from_its_parts_with_nothing_asked() {
+  let content = manual_with_a_long_table();
+  let ground = whole_page(content.clone()).await;
+  let had = ground.app.store.rendering(501).unwrap().unwrap();
+  let mut old = had.clone();
+  for part in cut(&format!("# Report 501\n\n{}", english_body(501, &content)), 400) {
+    if !part.starts_with("| Route ") {
+      continue;
+    }
+    let kept = ground.app.store.translated_part(501, &part).unwrap().unwrap();
+    let with_row = kept.replacen('\n', "\n| --- | --- |\n", 1);
+    old.body = old.body.replace(kept.trim(), with_row.trim());
+    ground.app.store.keep_translated_part(501, &part, &with_row).unwrap();
+  }
+  assert_ne!(old, had);
+  ground.app.store.keep_rendering(501, &old).unwrap();
+  let (asked, pages) = (translations(&ground).len(), ground.rewrites(501).len());
+
+  assert_eq!(redraw_filed(&ground.app).await, 1);
+  settle(&ground).await;
+
+  assert_eq!(translations(&ground).len(), asked, "nothing is translated again");
+  assert_eq!(ground.app.store.rendering(501).unwrap().unwrap(), had);
+  assert_korean_stayed(&ground, pages);
+  assert_eq!(redraw_filed(&ground.app).await, 0);
+}
+
+#[tokio::test]
+async fn a_korean_side_whose_new_translation_fails_keeps_the_old_one_until_a_retry_has_it() {
+  let ground = whole_page(manual_with_a_table()).await;
+  let had = ground.app.store.rendering(501).unwrap().unwrap();
+  let row = had.body.lines().find(|line| line.contains("Duo")).unwrap().to_string();
+  let broken = Rendering {
+    body: had.body.replace(&format!("{row}\n"), ""),
+    ..had.clone()
+  };
+  ground.app.store.keep_rendering(501, &broken).unwrap();
+  let db = rusqlite::Connection::open(ground.app.settings.store_dir().join("research.db")).unwrap();
+  db.execute("delete from translated_parts", []).unwrap();
+  let pages = ground.rewrites(501).len();
+  assert_eq!(redraw_filed(&ground.app).await, 1);
+  ground.world.lock().unwrap().translation_answers.push_back(503);
+
+  settle(&ground).await;
+
+  assert_eq!(ground.app.store.rendering(501).unwrap().unwrap(), broken);
+  let state = ground.app.store.page_state(501).unwrap();
+  assert!(state.pending.contains(&"korean".to_string()), "{:?}", state.pending);
+
+  settle(&ground).await;
+
+  assert!(ground.app.store.rendering(501).unwrap().unwrap().body.contains(&row));
+  assert!(ground.app.store.page_state(501).unwrap().pending.is_empty());
+  assert_korean_stayed(&ground, pages);
+}
+
+#[tokio::test]
+async fn a_korean_side_whose_parts_agree_and_whole_does_not_is_left_alone_and_said_once() {
+  let head = format!("| {}| {}|", "Route ".repeat(20), "Public code ".repeat(10));
+  let row = format!("| {}| {}|\n", "the first route ".repeat(3), "its code is out ".repeat(3));
+  let w = &words::document().manual[0];
+  let content = format!(
+    "# Thing-7B\n\n## 7. {}\n\n- {} n3, n9\n\n## Rivals\n\n{head}\n{row}{row}\n## 9. {}\n\n- re-measure\n",
+    w.heading, w.label, w.plan_heading
+  );
+  let ground = whole_page(content.clone()).await;
+  let text = format!("# Report 501\n\n{}", english_body(501, &content));
+  let parts = cut(&text, 400);
+  assert!(parts.iter().any(|part| part.trim_end().ends_with(head.as_str())), "{parts:#?}");
+  let had = ground.app.store.rendering(501).unwrap().unwrap();
+  assert!(!agrees(&text, &format!("# {}\n\n{}", had.title, had.body)));
+  let asked = translations(&ground).len();
+
+  for _ in 0..2 {
+    assert_eq!(redraw_filed(&ground.app).await, 0);
+    settle(&ground).await;
+  }
+
+  assert_eq!(translations(&ground).len(), asked, "nothing is translated again");
+  assert_eq!(ground.app.store.rendering(501).unwrap().unwrap(), had);
+  let said: Vec<String> = logged(&ground, "filed")
+    .into_iter()
+    .filter(|line| line.starts_with("Document 501's Korean side does not agree"))
+    .collect();
+  assert_eq!(said.len(), 1, "{said:#?}");
+  assert!(said[0].contains("under the heading \"Rivals\""), "{said:?}");
 }
