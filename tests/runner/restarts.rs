@@ -441,7 +441,7 @@ async fn agency_restarting_between_turns_sends_the_turn_again_on_a_new_session()
     started_on(&ground),
     ["seat-01", "seat-01", "seat-01", "seat-01", CHECKING, "seat-01"],
     "every session of the run, the one started again among them, goes out as its one seat, the review's on the \
-     checking road"
+     review's road"
   );
   let rounds = sessions(&ground);
   assert_eq!(rounds[2]["labels"], rounds[3]["labels"], "the session is started again the same way");
