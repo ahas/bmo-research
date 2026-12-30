@@ -428,21 +428,33 @@ async fn translate_pieces(
 
 /// One part of a text about `name` translated in its own structure (`docs/api.md`, 「The page」): its prose
 /// alone sent, and each piece's translation set back in the part's place for it, the part's structure kept as
-/// it writes it. A translation that does not agree with the part is refused.
+/// it writes it, the part read after its `opening`. A translation that does not agree with the part is
+/// refused.
 pub async fn translate_part(
   peers: &Peers,
   language: &str,
-  part: &str,
+  (opening, part): (&str, &str),
   note: &str,
   name: &str,
 ) -> Result<String, String> {
-  let skeleton = structure::skeleton(part);
+  let skeleton = structure::skeleton_within(opening, part);
   let said = translate_pieces(peers, language, &skeleton.pieces, (note, name)).await?;
   let korean = skeleton.filled(&said);
-  if !structure::agrees(part, &korean) {
+  if !structure::agrees_within(opening, part, &korean) {
     return Err("a part's translation does not agree with its English part's structure".into());
   }
   Ok(korean)
+}
+
+/// The translation the store holds for an English part that agrees with it, read after its `opening`.
+fn held_part(app: &App, document_id: i64, opening: &str, part: &str) -> Result<Option<String>, String> {
+  Ok(
+    app
+      .store
+      .translated_part(document_id, part)?
+      .map(|kept| structure::without_row(opening, &kept))
+      .filter(|korean| structure::agrees_within(opening, part, korean)),
+  )
 }
 
 /// One part of a page's text translated, the translation kept as the page's part held already where the
@@ -454,15 +466,12 @@ async fn kept_part(
   part: &str,
   (note, name): (&str, &str),
 ) -> Result<String, String> {
-  if let Some(korean) = app
-    .store
-    .translated_part(document_id, part)
+  if let Some(korean) = held_part(app, document_id, "", part)
     .map_err(|why| format!("document {document_id}'s kept translation of a part was not read: {why:?}"))?
-    && structure::agrees(part, &korean)
   {
     return Ok(korean);
   }
-  let korean = translate_part(&app.peers, language, part, note, name).await?;
+  let korean = translate_part(&app.peers, language, ("", part), note, name).await?;
   if let Err(why) = app.store.keep_translated_part(document_id, part, &korean) {
     eprintln!("bmo-research: a part of document {document_id}'s Korean side was not kept: {why}");
   }
@@ -476,17 +485,17 @@ async fn translate_parts(
   app: &App,
   document_id: i64,
   language: &str,
-  parts: Vec<String>,
+  (parts, openings): (Vec<String>, Vec<String>),
   (note, name): (&str, &str),
   out: usize,
 ) -> Result<String, String> {
   let joiners: Vec<&'static str> = parts.iter().map(|part| joiner(part)).collect();
   let mut done: Vec<Option<String>> = vec![None; parts.len()];
   let mut waiting = Vec::new();
-  for (at, part) in parts.into_iter().enumerate() {
-    match app.store.translated_part(document_id, &part) {
-      Ok(Some(korean)) if structure::agrees(&part, &korean) => done[at] = Some(korean),
-      _ => waiting.push((at, part)),
+  for (at, (part, opening)) in parts.into_iter().zip(openings).enumerate() {
+    match held_part(app, document_id, &opening, &part) {
+      Ok(Some(korean)) => done[at] = Some(korean),
+      _ => waiting.push((at, opening, part)),
     }
   }
   let mut next = waiting.into_iter();
@@ -494,13 +503,13 @@ async fn translate_parts(
   let mut failed = None;
   loop {
     while failed.is_none() && asked.len() < out.max(1) {
-      let Some((at, part)) = next.next() else {
+      let Some((at, opening, part)) = next.next() else {
         break;
       };
       let (peers, language, note, name) =
         (app.peers.clone(), language.to_string(), note.to_string(), name.to_string());
       asked.spawn(async move {
-        let text = translate_part(&peers, &language, &part, &note, &name).await;
+        let text = translate_part(&peers, &language, (&opening, &part), &note, &name).await;
         (at, part, text)
       });
     }
@@ -553,18 +562,20 @@ pub fn agrees(english: &English<'_>, korean: &Rendering) -> bool {
 pub fn keep_agreeing(app: &App, document_id: i64, english: &English<'_>, korean: &Rendering) -> usize {
   let text = headed(english.title, english.body);
   let parts = cut(&text, app.settings.translation.part_chars);
+  let openings = structure::openings(&text, &parts);
   let places = structure::counterparts(&text, &headed(&korean.title, &korean.body), &parts);
-  let mut pairs: Vec<(&str, String)> = parts
+  let mut pairs: Vec<(&str, &str, String)> = parts
     .iter()
+    .zip(&openings)
     .zip(places)
-    .filter_map(|(part, place)| place.map(|place| (part.as_str(), place)))
+    .filter_map(|((part, opening), place)| place.map(|place| (opening.as_str(), part.as_str(), place)))
     .collect();
   if let (Some(said), Some(kept)) = (translated_description(english), korean.description.as_deref()) {
-    pairs.push((said, kept.to_string()));
+    pairs.push(("", said, kept.to_string()));
   }
   let mut kept = 0;
-  for (part, korean) in pairs {
-    let held = match app.store.translated_part(document_id, part) {
+  for (opening, part, korean) in pairs {
+    let held = match held_part(app, document_id, opening, part) {
       Ok(held) => held,
       Err(why) => {
         eprintln!(
@@ -573,7 +584,7 @@ pub fn keep_agreeing(app: &App, document_id: i64, english: &English<'_>, korean:
         continue;
       }
     };
-    if held.is_some_and(|held| structure::agrees(part, &held)) || !structure::agrees(part, &korean) {
+    if held.is_some() || !structure::agrees_within(opening, part, &korean) {
       continue;
     }
     match app.store.keep_translated_part(document_id, part, &korean) {
@@ -609,11 +620,12 @@ pub async fn render(
   };
   let text = headed(english.title, english.body);
   let parts = cut(&text, app.settings.translation.part_chars);
+  let openings = structure::openings(&text, &parts);
   let body = translate_parts(
     app,
     document_id,
     &words.language,
-    parts,
+    (parts, openings),
     (&note, english.name),
     app.settings.translation.parts_out,
   )
@@ -633,7 +645,7 @@ pub async fn render(
 /// note.
 pub async fn section(app: &App, name: &str, text: &str) -> Result<String, String> {
   let words = words::translation();
-  let korean = translate_part(&app.peers, &words.language, text, &note(name), name).await?;
+  let korean = translate_part(&app.peers, &words.language, ("", text), &note(name), name).await?;
   Ok(korean.trim().to_string())
 }
 

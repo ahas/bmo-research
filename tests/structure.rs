@@ -4,7 +4,9 @@
 //! stands in an English part's place.
 
 use research_server::page::body_html;
-use research_server::structure::{agrees, counterparts, marked_as, mended, skeleton};
+use research_server::structure::{
+  agrees, agrees_within, counterparts, marked_as, mended, openings, skeleton, skeleton_within, without_row,
+};
 
 /// A part's translation as a translator that marks every piece answers it.
 fn marked(part: &str) -> (Vec<String>, String) {
@@ -190,4 +192,51 @@ fn the_korean_in_an_english_part_s_place_is_found_where_its_section_agrees() {
   assert_eq!(places[2].as_deref(), Some("## KO Three\n\nKO Last."));
   let fewer = korean.replace("## KO One\n\n", "");
   assert!(counterparts(english, &fewer, &parts).iter().all(Option::is_none), "the headings differ");
+}
+
+#[test]
+fn a_table_without_its_row_that_prose_follows_is_still_read_as_a_table() {
+  let text = "| a | b |\n| c | d |\nProse right after it.\n";
+  let html = body_html(text, "en");
+  assert!(html.contains("<th>a</th>") && !html.contains("<p>|"), "{html}");
+}
+
+/// A part's translation read after its opening, each piece marked.
+fn marked_within(opening: &str, part: &str) -> (Vec<String>, String) {
+  let skeleton = skeleton_within(opening, part);
+  let sent: Vec<String> = skeleton.pieces.iter().map(|piece| piece.text.clone()).collect();
+  let said: Vec<String> = sent.iter().map(|text| format!("KO {text}")).collect();
+  (sent, skeleton.filled(&said))
+}
+
+#[test]
+fn the_parts_of_a_cut_table_are_each_read_inside_it_and_join_into_its_translation() {
+  for row in ["|---|---|\n", ""] {
+    let first = format!("| a | b |\n{row}| one | two |\n");
+    let second = "| three | four |\n| five | six |\nProse after it.\n".to_string();
+    let english = format!("{first}{second}");
+    let opening = openings(&english, &[first.clone(), second.clone()]);
+    assert_eq!(opening[0], "");
+    assert!(opening[1].starts_with("| a | b |\n| ---") || opening[1].starts_with("| a | b |\n|---"));
+
+    let (_, one) = marked_within(&opening[0], &first);
+    let (sent, two) = marked_within(&opening[1], &second);
+    assert_eq!(sent[0], "three", "nothing of the opening is sent");
+    assert!(two.starts_with("| KO three |"), "nothing of the opening is kept: {two}");
+    assert!(agrees_within(&opening[1], &second, &two), "{two}");
+    assert!(agrees(&english, &format!("{one}{two}")), "{one}{two}");
+
+    let kept = two.replacen('\n', "\n| --- | --- |\n", 1);
+    assert!(!agrees_within(&opening[1], &second, &kept), "{kept}");
+    assert_eq!(without_row(&opening[1], &kept), two);
+    let flat = two.replace("|\n|", "| |");
+    assert!(!agrees_within(&opening[1], &second, &flat), "rows run into one line: {flat}");
+  }
+}
+
+#[test]
+fn a_part_opening_with_the_row_under_the_head_is_read_after_the_head_alone() {
+  let parts = ["| a | b |\n".to_string(), "|---|---|\n| c | d |\n".to_string()];
+  let opening = openings(&parts.concat(), &parts);
+  assert_eq!(opening, ["", "| a | b |\n"]);
 }

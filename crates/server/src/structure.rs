@@ -1,5 +1,5 @@
 //! A markdown text's structure (`docs/api.md`, 「The page」; `docs/runner.md`, 「The page」): a table written
-//! without the row under its head given that row; the pieces of prose a part sends the translator and the
+//! without the row under its head given that row; a part of a text that starts inside a table read in it; the pieces of prose a part sends the translator and the
 //! structure their translations are set back in; the citation marks a text holds; whether two texts agree in
 //! their blocks and their marks; and the Korean that stands in an English part's place on a Korean side
 //! made of it. The markdown is read by `pulldown-cmark`.
@@ -79,46 +79,54 @@ fn head_row(line: &str) -> bool {
     })
 }
 
-/// What a paragraph's source lacks to stand as a table, as text to set in at offsets of it: the row under
-/// the head of the rows it runs to its end with, two or more and none of them that row already, and a blank
-/// line setting them apart from the prose it opens with. None where it holds no such rows.
-fn table_lacks(paragraph: &str) -> Option<Vec<(usize, String)>> {
+/// What a paragraph's source lacks to stand as a table.
+struct Lacking {
+  /// Where the head row stands in the paragraph, its line's end with it.
+  head: Range<usize>,
+  /// The row to set under the head, a line.
+  row: String,
+}
+
+/// The table a paragraph's source holds without the row under its head: its first run of two or more lines
+/// that are rows, none of them that row already. None where it holds no such run.
+fn table_lacks(paragraph: &str) -> Option<Lacking> {
   let mut lines = Vec::new();
   let mut at = 0;
   for line in paragraph.split_inclusive('\n') {
     lines.push((at, line));
     at += line.len();
   }
-  let from = lines.iter().rposition(|(_, line)| !row_line(line)).map_or(0, |at| at + 1);
-  let rows = &lines[from..];
-  if rows.len() < 2 || rows.iter().any(|(_, line)| head_row(line)) {
+  let from = lines.windows(2).position(|pair| row_line(pair[0].1) && row_line(pair[1].1))?;
+  let rows: Vec<&str> =
+    lines[from..].iter().map(|(_, line)| *line).take_while(|line| row_line(line)).collect();
+  if rows.iter().any(|line| head_row(line)) {
     return None;
   }
-  let (start, head) = rows[0];
+  let (start, head) = lines[from];
   let columns = cells_of(head).len();
-  if columns == 0 || !head.ends_with('\n') {
+  if columns == 0 {
     return None;
   }
-  let next = rows[1].1;
+  let next = rows[1];
   let indent = &next[..next.len() - next.trim_start().len()];
-  let mut set = Vec::new();
-  if from > 0 {
-    set.push((start, "\n".to_string()));
-  }
-  set.push((start + head.len(), format!("{indent}|{}\n", " --- |".repeat(columns))));
-  Some(set)
+  Some(Lacking {
+    head: start..start + head.len(),
+    row: format!("{indent}|{}\n", " --- |".repeat(columns)),
+  })
 }
 
 /// A text with every table written without the row under its head given that row (`docs/runner.md`, 「The
-/// page」): rows that run to the end of a paragraph the library reads, set apart from the prose it opens
-/// with.
+/// page」): in a paragraph the library reads, its first run of rows, set apart from any prose before it.
 pub fn mended(markdown: &str) -> String {
   let mut set: Vec<(usize, String)> = Vec::new();
   for (event, range) in Parser::new_ext(markdown, options()).into_offset_iter() {
     if let Event::Start(Tag::Paragraph) = event
       && let Some(lacks) = table_lacks(&markdown[range.clone()])
     {
-      set.extend(lacks.into_iter().map(|(at, text)| (range.start + at, text)));
+      if lacks.head.start > 0 {
+        set.push((range.start + lacks.head.start, "\n".to_string()));
+      }
+      set.push((range.start + lacks.head.end, lacks.row));
     }
   }
   if set.is_empty() {
@@ -133,6 +141,79 @@ pub fn mended(markdown: &str) -> String {
   }
   out.push_str(&markdown[from..]);
   out
+}
+
+// Parts of a table.
+
+/// A table where it stands in a text: its head row, the row under it, and where it ends.
+struct Table {
+  head: Range<usize>,
+  row: String,
+  end: usize,
+}
+
+fn tables_of(text: &str) -> Vec<Table> {
+  let mut found = Vec::new();
+  for (event, range) in Parser::new_ext(text, options()).into_offset_iter() {
+    match event {
+      Event::Start(Tag::Table(_)) => {
+        let mut lines = text[range.clone()].split_inclusive('\n');
+        let head = lines.next().unwrap_or_default();
+        let row = lines.next().unwrap_or_default();
+        found.push(Table {
+          head: range.start..range.start + head.len(),
+          row: format!("{}\n", row.trim()),
+          end: range.end,
+        });
+      }
+      Event::Start(Tag::Paragraph) => {
+        if let Some(lacks) = table_lacks(&text[range.clone()]) {
+          found.push(Table {
+            head: range.start + lacks.head.start..range.start + lacks.head.end,
+            row: format!("{}\n", lacks.row.trim()),
+            end: range.end,
+          });
+        }
+      }
+      _ => {}
+    }
+  }
+  found
+}
+
+/// For each of `parts`, pieces of `text` in its order, the rows it is read after: where it starts inside a
+/// table, that table's head row and the row under it, or the head row alone where it starts with the latter;
+/// else nothing (`docs/api.md`, 「The page」).
+pub fn openings(text: &str, parts: &[String]) -> Vec<String> {
+  let tables = tables_of(text);
+  let mut at = 0;
+  parts
+    .iter()
+    .map(|part| {
+      let Some(start) = text[at..].find(part.as_str()).map(|found| at + found) else {
+        return String::new();
+      };
+      at = start + part.len();
+      let Some(table) = tables.iter().find(|table| table.head.end <= start && start < table.end) else {
+        return String::new();
+      };
+      let head = format!("{}\n", text[table.head.clone()].trim());
+      match start == table.head.end {
+        true => head,
+        false => head + &table.row,
+      }
+    })
+    .collect()
+}
+
+/// A part's translation without the row under a table's head it holds as its second line, though the part's
+/// opening holds that row already: translations were kept with one.
+pub fn without_row(opening: &str, translated: &str) -> String {
+  let mut lines: Vec<&str> = translated.split_inclusive('\n').collect();
+  if opening.lines().count() == 2 && lines.get(1).is_some_and(|line| head_row(line)) {
+    lines.remove(1);
+  }
+  lines.concat()
 }
 
 // Blocks.
@@ -232,6 +313,11 @@ fn shape(markdown: &str) -> (Vec<String>, Vec<String>) {
 /// its level and each table with its columns, and the same citation marks, each as often.
 pub fn agrees(english: &str, translated: &str) -> bool {
   shape(english) == shape(translated)
+}
+
+/// Whether a part's translation agrees with the part, both read after the part's `opening`.
+pub fn agrees_within(opening: &str, english: &str, translated: &str) -> bool {
+  agrees(&format!("{opening}{english}"), &format!("{opening}{translated}"))
 }
 
 /// A text's top-level blocks, each where it stands in the text and whether it is a heading.
@@ -411,7 +497,13 @@ fn one_line(text: &str, quoted: bool) -> String {
 /// cell a piece, a citation mark at either edge of it and a link that is the whole of it but its words kept
 /// around it, and a piece holding no letter, every code block, diagram and raw HTML kept as written.
 pub fn skeleton(markdown: &str) -> Skeleton {
-  let text = mended(markdown);
+  skeleton_within("", markdown)
+}
+
+/// A part's prose apart from its structure, the part read after its `opening`, of which nothing is a piece
+/// or kept around one.
+pub fn skeleton_within(opening: &str, part: &str) -> Skeleton {
+  let text = mended(&format!("{opening}{part}"));
   let mut found: Vec<(Range<usize>, Piece)> = Vec::new();
   let mut open: Option<Gathered> = None;
   let (mut heading, mut cell, mut code, mut quotes) = (false, false, false, 0usize);
@@ -479,8 +571,8 @@ pub fn skeleton(markdown: &str) -> Skeleton {
   close(&mut open, heading, cell, quotes > 0);
   let mut around = Vec::with_capacity(found.len() + 1);
   let mut pieces = Vec::with_capacity(found.len());
-  let mut from = 0;
-  for (range, piece) in found {
+  let mut from = opening.len();
+  for (range, piece) in found.into_iter().filter(|(range, _)| range.start >= opening.len()) {
     around.push(text[from..range.start].to_string());
     pieces.push(piece);
     from = range.end;

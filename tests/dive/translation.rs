@@ -245,7 +245,7 @@ async fn a_translation_answered_past_ten_minutes_is_waited_on_with_no_clock() {
   ground.world.lock().unwrap().translation_wait_ms = 700_000;
   let asked = tokio::time::Instant::now();
   let text =
-    translate_part(&ground.app.peers, "Korean", "A part whose card is granted late.", "", "Thing-7B")
+    translate_part(&ground.app.peers, "Korean", ("", "A part whose card is granted late."), "", "Thing-7B")
       .await
       .unwrap();
   assert_eq!(text, translated("A part whose card is granted late."));
@@ -445,4 +445,34 @@ async fn a_filed_korean_side_that_does_not_agree_is_set_aside_and_only_its_broke
   assert_eq!(item.languages, ["ko", "en"]);
   assert!(!item.pending.contains(&"korean".to_string()));
   assert_eq!(orders(&ground).len(), 1, "the report is not told again");
+}
+
+#[tokio::test]
+async fn a_korean_side_whose_table_was_cut_between_parts_is_still_taken_when_the_page_is_drawn_again() {
+  let ground = support::ground(|s| s.translation.part_chars = 400).await;
+  support::first_recipients(&ground.app).await;
+  ground
+    .app
+    .store
+    .ask("it", "example.org/thing", "Thing-7B", "https://example.org/thing", Shape::Manual)
+    .unwrap();
+  let rows: String = (1..=20).map(|n| format!("| Route {n} | yes, its code is out |\n")).collect();
+  let w = &words::document().manual[0];
+  let content = format!(
+    "# Thing-7B\n\n## 7. {}\n\n- {} n3, n9\n\n## Rivals\n\n| Route | Public code |\n|---|---|\n{rows}\n## 9. \
+     {}\n\n- re-measure\n",
+    w.heading, w.label, w.plan_heading
+  );
+  file(&ground, 1, 501, content.clone());
+  settle(&ground).await;
+  let parts = cut(&format!("# Report 501\n\n{}", english_body(501, &content)), 400);
+  assert!(parts.iter().any(|part| part.starts_with("| Route ")), "the table is cut: {parts:#?}");
+  let had = ground.app.store.rendering(501).unwrap().unwrap();
+  let asked = translations(&ground).len();
+
+  assert_eq!(redraw_filed(&ground.app).await, 0, "the page is left as it stands");
+  settle(&ground).await;
+
+  assert_eq!(translations(&ground).len(), asked, "nothing is translated again");
+  assert_eq!(ground.app.store.rendering(501).unwrap().unwrap(), had);
 }

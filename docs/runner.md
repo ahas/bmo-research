@@ -814,10 +814,9 @@ daemon finishes, held first to the shape the deep dive asked for.
   first of the browser's own languages the page holds; Korean where neither names a language the page holds,
   and the only side where the page holds no Korean. Korean stays first in the markup and on the switch
   whichever side the page opened on.
-- **A table stands as a table** where the result wrote it without the row under its head: lines that each
-  open and close with a pipe, two or more running to the end of a paragraph the library reads, are given
-  that row — a column under each cell of the first — and set apart from any prose the paragraph opens with,
-  before the body is drawn. A document's tables are read the same way (`docs/api.md`, 「The fit」). The
+- **A table stands as a table** where the result wrote it without the row under its head: in a paragraph the library
+  reads, the first run of two or more lines that each open and close with a pipe is given that row — a column
+  under each cell of the first — and set apart from any prose before it, before the body is drawn. A document's tables are read the same way (`docs/api.md`, 「The fit」). The
   deep-dive rulebook asks for every table written whole, its separator row under its head; this mending
   holds where a result was written without it.
 - **The head** is the archive design's masthead: a `header` opening the body with, where the page holds two

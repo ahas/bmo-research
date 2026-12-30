@@ -842,6 +842,9 @@ search runner applies it, and the run writes its document in English, the questi
 - **A text refused 413 `too-large`** is halved and each half asked again: its pieces where it holds more than
   one, else a piece as text, as one cut off is; a piece that cannot be halved any further, a 503
   `no-login-open`, or any other failure leaves the Korean side pending.
+- **A part that starts inside a table is read inside it:** the table's head row and the row under it, or the
+  head row alone where the part starts with the latter, stand before the part as it is read, sent and
+  checked; they are not sent and not part of its translation.
 - **Every part is checked against its English part before it is kept:** both are read by the library, a
   table without the row under its head given it, and they agree where they hold the same blocks in the same
   order and nesting — each heading at its level, each paragraph, each list and its items (how loosely a
@@ -850,8 +853,9 @@ search runner applies it, and the run writes its document in English, the questi
   again alone on its retry wait. The description is checked the same way.
 - **Every part translated is kept as it is had** (`docs/store.md`, `translated_parts`), by the document and
   the part's English text, so a Korean side asked again translates only the parts it does not hold yet: one
-  part failing never has the others asked again. A part kept is taken only while it agrees with its English
-  part; one that does not is asked again alone.
+  part failing never has the others asked again. A part kept is read inside its table, a row under the head
+  it holds beside the table's own left out, and is taken only while it agrees with its English part; one that
+  does not is asked again alone.
 - **A part is waited on until agency answers it,** with no clock of this unit's: a translation waits as
   long as its card's grant and the translation take, so the parts out keep the card they share and its
   place in the master's line (「Calls this unit makes」). The Korean side had is kept in the store
