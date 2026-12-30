@@ -70,13 +70,7 @@ pub fn held(app: &App) -> Result<(Held, bool), String> {
       );
     }
   }
-  Ok((
-    Held {
-      keys,
-      ..kept
-    },
-    true,
-  ))
+  Ok((Held { keys, ..kept }, true))
 }
 
 /// The settings with a change laid over them, or why it cannot stand: a strategy outside the three, a gap

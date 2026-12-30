@@ -131,7 +131,10 @@ async fn a_review_switched_off_files_the_document_unreviewed_and_says_why() {
   let body = ground.run_documents()[0]["body"].as_str().unwrap().to_owned();
   assert!(!body.contains(&words::search_document("en").unfinished_review), "{body}");
   let log = ground.app.store.research_log(1).unwrap();
-  assert!(log.iter().any(|l| l.kind == "review" && l.text.contains("The review is off.")), "{log:?}");
+  assert!(
+    log.iter().any(|l| l.kind == "review" && l.text.contains("The review is off.")),
+    "{log:?}"
+  );
 }
 
 #[tokio::test]
