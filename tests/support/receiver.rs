@@ -25,9 +25,28 @@ async fn receiver_instruction(State(w): State<Shared>, method: Method, uri: Uri,
   (StatusCode::CREATED, axum::Json(json!({"id": n}))).into_response()
 }
 
+/// A room of several, as the receiver answers one that is nobody's private room.
+async fn receiver_room(State(w): State<Shared>, Path(room): Path<i64>) -> Response {
+  match w.lock().unwrap().rooms.get(&room) {
+    Some(_) => {
+      axum::Json(json!({ "id": room, "privateOf": null, "sealed": false, "personAndSupervisor": false }))
+        .into_response()
+    }
+    None => StatusCode::NOT_FOUND.into_response(),
+  }
+}
+
+async fn receiver_room_accounts(State(w): State<Shared>, Path(room): Path<i64>) -> Response {
+  let held = w.lock().unwrap().rooms.get(&room).cloned().unwrap_or_default();
+  let accounts: Vec<Value> = held.iter().map(|account| json!({ "account": account })).collect();
+  axum::Json(json!({ "accounts": accounts })).into_response()
+}
+
 pub fn receiver(world: Shared) -> Router {
   Router::new()
     .route("/accounts/{account}/private-room", get(receiver_private_room))
+    .route("/rooms/{room}", get(receiver_room))
+    .route("/rooms/{room}/accounts", get(receiver_room_accounts))
     .route("/instructions", post(receiver_instruction))
     .with_state(world)
 }

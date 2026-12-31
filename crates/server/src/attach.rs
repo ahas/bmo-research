@@ -5,6 +5,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use bmo_app_attach::{Account, Fill, Offer, Section, SectionDefault};
+use serde_json::Value;
 
 /// The attachment, whole.
 pub fn offer() -> Offer {
@@ -34,9 +35,35 @@ pub fn offer() -> Offer {
       writes: true,
       open: vec!["/owned-presets".to_owned()],
     }),
-    removal: None,
-    words: BTreeMap::new(),
+    removal: Some("/accounts".to_owned()),
+    words: removal_words(),
   }
+}
+
+/// The console bundle's words for what a removal takes, under the keys the console reads an attachment's by.
+fn removal_words() -> BTreeMap<String, BTreeMap<String, String>> {
+  let packs = [
+    ("en", include_str!("../../../client/i18n/en.json")),
+    ("ko", include_str!("../../../client/i18n/ko.json")),
+    ("ja", include_str!("../../../client/i18n/ja.json")),
+    ("zh-CN", include_str!("../../../client/i18n/zh-CN.json")),
+  ];
+  let mut words: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+  for (language, pack) in packs {
+    let pack: Value =
+      serde_json::from_str(pack).expect("the bundle's words are JSON, as the build read them");
+    let stated = &pack["research-removal"];
+    let kinds = stated["kind"].as_object().into_iter().flatten();
+    let said = kinds
+      .map(|(kind, word)| (format!("removal.kind.{kind}"), word))
+      .chain([("removal.unit".to_owned(), &stated["unit"])]);
+    for (key, word) in said {
+      if let Some(word) = word.as_str() {
+        words.entry(key).or_default().insert(language.to_owned(), word.to_owned());
+      }
+    }
+  }
+  words
 }
 
 /// States the attachment of a service listening at `listening`, asking again after `pause` while the account

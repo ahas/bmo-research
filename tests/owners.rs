@@ -156,6 +156,90 @@ async fn what_owns_nothing_is_named_until_it_is_settled() {
   assert!(ground.app.store.ownerless().unwrap().is_empty());
 }
 
+/// Company 1, headed by the departing account and then 50, the departing account standing in its unit 11.
+fn company(ground: &Ground, heads: &[i64]) {
+  let mut world = ground.world.lock().unwrap();
+  world.homes = [(support::ACCOUNT, 11), (50, 1)].into_iter().collect();
+  let heads: Vec<String> = heads.iter().map(i64::to_string).collect();
+  world.units.insert(1, json!({ "company": { "id": 1 }, "heads": heads, "left": [] }));
+  world.units.insert(11, json!({ "company": { "id": 1 }, "heads": [], "left": [] }));
+}
+
+async fn removed(base: &str, account: i64) -> (StatusCode, serde_json::Value) {
+  let request = reqwest::Client::new()
+    .delete(format!("{base}/accounts/{account}"))
+    .bearer_auth("test-token");
+  let answer = request.send().await.unwrap();
+  (answer.status(), answer.json().await.unwrap_or_default())
+}
+
+fn owner_of_category(ground: &Ground, category: &str) -> Option<Owner> {
+  ground.app.store.category_owner(category).unwrap()
+}
+
+#[tokio::test]
+async fn a_deleted_account_s_shared_work_passes_to_a_head_and_what_was_its_alone_to_nobody() {
+  let (ground, base) = served().await;
+  company(&ground, &[support::ACCOUNT, 50]);
+  let store = &ground.app.store;
+  ground.world.lock().unwrap().rooms.insert(30, vec![support::ACCOUNT, 51]);
+  store.add_recipient("it", RecipientKind::Room, Some(30), None, "added").unwrap();
+  store.add_recipient("security", RecipientKind::Room, Some(7), None, "owner").unwrap();
+  ground.world.lock().unwrap().relate("unit:9", "viewer", "research/category:economy");
+  let ask = |name: &str| store.ask("it", name, name, "https://example.org/thing", Shape::Manual).unwrap();
+  let kept = ask("shared-thing");
+  let private = store
+    .ask("security", "own-thing", "own-thing", "https://example.org/own", Shape::Manual)
+    .unwrap();
+  store.settle(support::account(), &[]).unwrap();
+  let alone = support::running(&ground, 0);
+
+  let (status, said) = removed(&base, support::ACCOUNT).await;
+  assert_eq!(status, StatusCode::OK, "{said}");
+
+  let head = Some(Owner::Account(50));
+  assert_eq!(owner_of_category(&ground, "it"), head);
+  assert_eq!(owner_of_category(&ground, "economy"), head);
+  assert_eq!(owner_of_category(&ground, "security"), None);
+  let moved: Vec<i64> = store.held_by(50).unwrap().items.iter().map(|item| item.id).collect();
+  assert_eq!(moved, vec![kept.id], "the item of the private category, {}, goes to nobody", private.id);
+  assert!(store.held_by(support::ACCOUNT).unwrap().items.is_empty());
+  assert_eq!(store.research_run(alone).unwrap().owner, None);
+  assert!(store.recipients("security").unwrap().is_empty());
+  assert_eq!(store.recipients("economy").unwrap().len(), 1, "the new owner's room is told");
+  assert!(ground.world.lock().unwrap().holds("user:50", "owner", "research/category:it"));
+}
+
+#[tokio::test]
+async fn a_removal_with_no_head_succeeds_and_one_unanswered_changes_nothing() {
+  let (ground, base) = served().await;
+  company(&ground, &[support::ACCOUNT]);
+  ground.world.lock().unwrap().accounts_down = true;
+  let (status, said) = removed(&base, support::ACCOUNT).await;
+  assert_eq!(status, StatusCode::BAD_GATEWAY, "{said}");
+  assert_eq!(owner_of_category(&ground, "it"), Some(support::account()));
+
+  ground.world.lock().unwrap().accounts_down = false;
+  let (status, said) = removed(&base, support::ACCOUNT).await;
+  assert_eq!(status, StatusCode::OK, "{said}");
+  assert_eq!(said["removed"]["categories"], 3);
+  assert_eq!(owner_of_category(&ground, "it"), None);
+}
+
+#[tokio::test]
+async fn an_owner_the_account_service_does_not_hold_is_asked_once_and_the_rest_are_written() {
+  let ground = support::unowned(|_| {}).await;
+  ground.world.lock().unwrap().gone.insert(99);
+  ground.app.store.settle(Owner::Account(99), &["economy".into()]).unwrap();
+  ground.app.store.settle(support::account(), &["it".into()]).unwrap();
+  let asked = || ground.asked_path("accounts", "PUT", "/relations").len();
+
+  assert_eq!(research_server::relations::write_owed(&ground.app).await, 1);
+  let first = asked();
+  assert_eq!(research_server::relations::write_owed(&ground.app).await, 0);
+  assert_eq!(asked(), first);
+}
+
 #[tokio::test]
 async fn an_ask_naming_both_owners_or_no_number_is_refused() {
   let (_ground, base) = served().await;

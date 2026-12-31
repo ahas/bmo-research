@@ -6,8 +6,11 @@
 mod migrations;
 mod pages;
 mod queue;
+mod removal;
 mod research;
 mod rows;
+
+pub use removal::{Held, Passed, Placed};
 
 use migrations::{BASELINE, STEPS, migrate, wait_for_the_lock};
 use rows::{

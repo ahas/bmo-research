@@ -67,6 +67,7 @@ pub fn router(app: Arc<App>) -> Router {
       "/owned-presets/{owner}/{name}",
       get(get_owned_preset).put(put_owned_preset).delete(delete_owned_preset),
     )
+    .merge(crate::removal::routes())
     .fallback(no_route)
     .layer(axum::middleware::from_fn_with_state(app.clone(), auth))
     .with_state(app);
@@ -106,7 +107,7 @@ async fn auth(
   } else if let Some(key) = key {
     crate::callers::admit(&app, key, method, path, req.headers()).await.map(|()| None)
   } else {
-    Ok(None)
+    crate::callers::under_token(path, req.headers()).map(|()| None)
   };
   match judged {
     Ok(Some(record)) => {

@@ -397,3 +397,22 @@ async fn a_screen_s_call_changes_only_what_its_person_may_and_reaches_only_what_
   );
   assert_eq!(read(&base, "/stack", "test-token", None).await.0, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn an_account_is_removed_for_the_administrator_alone() {
+  let (ground, base) = served().await;
+  ground.world.lock().unwrap().relate("user:99", "editor", "research/removal:*");
+  let remove = async |bearer: &str, person: i64, role: &str| {
+    let request = reqwest::Client::new()
+      .delete(format!("{base}/accounts/1234"))
+      .bearer_auth(bearer)
+      .header("Owner-Key", person.to_string())
+      .header("Owner-Role", role);
+    request.send().await.unwrap().status()
+  };
+
+  assert_eq!(remove("key-web", ACCOUNT, "member").await, StatusCode::FORBIDDEN);
+  assert_eq!(remove("key-agency", 99, "administrator").await, StatusCode::FORBIDDEN);
+  assert_eq!(remove("test-token", ACCOUNT, "member").await, StatusCode::FORBIDDEN);
+  assert_eq!(remove("key-web", 99, "administrator").await, StatusCode::OK);
+}

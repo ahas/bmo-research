@@ -206,6 +206,14 @@ pub struct World {
   pub private_room: i64,
   /// The relations the stand-in account service holds: subject, relation and object.
   pub relations: BTreeSet<(String, String, String)>,
+  /// The unit each account stands in, as the stand-in account service places it.
+  pub homes: BTreeMap<i64, i64>,
+  /// The accounts the account service holds no more.
+  pub gone: BTreeSet<i64>,
+  /// The organisation units the account service holds, each as it answers one.
+  pub units: BTreeMap<i64, Value>,
+  /// The rooms the receiver holds, each with the accounts in it.
+  pub rooms: BTreeMap<i64, Vec<i64>>,
   /// While set, the account service answers every call 503.
   pub accounts_down: bool,
   /// The units' keys the stand-in account service knows, each with the unit it names.

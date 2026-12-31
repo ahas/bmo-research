@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use tokio::sync::{Semaphore, watch};
 
 use crate::config::{Paces, Settings};
+use crate::relations::{Object, VIEWER};
 
 /// Where results are filed as documents.
 pub const DOCUMENTS: &str = "common/documents";
@@ -184,6 +185,21 @@ impl std::fmt::Display for Fault {
 impl From<Fault> for String {
   fn from(fault: Fault) -> String {
     fault.why
+  }
+}
+
+/// Why a relation was not written: the account service holds no such subject, so none will be, or it did not take it.
+#[derive(Debug)]
+pub enum Unwritten {
+  NoSubject(String),
+  Untaken(String),
+}
+
+impl std::fmt::Display for Unwritten {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    match self {
+      Unwritten::NoSubject(why) | Unwritten::Untaken(why) => f.write_str(why),
+    }
   }
 }
 
@@ -523,10 +539,97 @@ impl Peers {
   }
 
   /// A relation written to the account service's relation store; one that stands already changes nothing.
-  pub async fn write_relation(&self, relation: &Value) -> Result<(), String> {
-    let accounts = self.accounts()?;
+  pub async fn write_relation(&self, relation: &Value) -> Result<(), Unwritten> {
+    let accounts = self.accounts().map_err(Unwritten::Untaken)?;
     let request = self.request(&accounts, reqwest::Method::PUT, "/relations").json(relation);
-    self.call(&accounts, request, "PUT /relations").await.map(|_| ())
+    let (status, said) =
+      self.answered(&accounts, request, "PUT /relations").await.map_err(Unwritten::Untaken)?;
+    if status.is_success() {
+      return Ok(());
+    }
+    let why = format!("{} PUT /relations: answered {status}: {said}", accounts.name);
+    let gone = status == reqwest::StatusCode::NOT_FOUND
+      && matches!(said["code"].as_str(), Some("no-such-user" | "no-such-unit"));
+    Err(if gone { Unwritten::NoSubject(why) } else { Unwritten::Untaken(why) })
+  }
+
+  /// One call answered whatever its status, its body read where it is JSON.
+  async fn answered(
+    &self,
+    peer: &Peer,
+    request: reqwest::RequestBuilder,
+    what: &str,
+  ) -> Result<(reqwest::StatusCode, Value), String> {
+    let answer = self.sent(peer, request).await.map_err(|e| format!("{} {what}: {e}", peer.name))?;
+    let status = answer.status();
+    Ok((status, answer.json().await.unwrap_or_default()))
+  }
+
+  /// The unit the account stands in; none only where the account service says it names no user.
+  pub async fn home_unit(&self, account: i64) -> Result<Option<i64>, String> {
+    let accounts = self.accounts()?;
+    let path = format!("/users/{account}/unit");
+    let what = format!("GET {path}");
+    let request = self.request(&accounts, reqwest::Method::GET, &path);
+    let (status, said) = self.answered(&accounts, request, &what).await?;
+    match (status.as_u16(), crate::removal::id(&said["unit"]["id"])) {
+      (200, Some(unit)) => Ok(Some(unit)),
+      (404, _) if said["code"] == "no-such-user" => Ok(None),
+      _ => Err(format!("{} {what}: answered {status}: {said}", accounts.name)),
+    }
+  }
+
+  /// One organisation unit as the account service answers it.
+  pub async fn unit(&self, unit: i64) -> Result<Value, String> {
+    let accounts = self.accounts()?;
+    let path = format!("/units/{unit}");
+    let what = format!("GET {path}");
+    self.call(&accounts, self.request(&accounts, reqwest::Method::GET, &path), &what).await
+  }
+
+  /// Who holds `viewer` on the object, as the account service writes each holder.
+  pub async fn viewers(&self, object: &Object) -> Result<Vec<String>, String> {
+    let accounts = self.accounts()?;
+    let body = json!({ "relation": VIEWER, "object": object.name() });
+    let request = self.request(&accounts, reqwest::Method::POST, "/relations/subjects").json(&body);
+    let answer = self.call(&accounts, request, "POST /relations/subjects").await?;
+    let subjects = answer["subjects"]
+      .as_array()
+      .ok_or_else(|| format!("the account service named no holders: {answer}"))?;
+    Ok(subjects.iter().filter_map(|one| one.as_str().map(str::to_owned)).collect())
+  }
+
+  /// Whether someone beside `account` is in the room or it is another's private one; a room the receiver does not
+  /// hold reaches nobody, and neither does a private room whose account is not known.
+  pub async fn room_reaches_another(&self, room: i64, account: i64) -> Result<bool, String> {
+    let receiver = self.receiver()?;
+    let path = format!("/rooms/{room}");
+    let what = format!("GET {path}");
+    let request = self.request(&receiver, reqwest::Method::GET, &path);
+    let (status, standing) = self.answered(&receiver, request, &what).await?;
+    if status == reqwest::StatusCode::NOT_FOUND {
+      return Ok(false);
+    }
+    if !status.is_success() {
+      return Err(format!("{} {what}: answered {status}: {standing}", receiver.name));
+    }
+    if let Some(private_of) = crate::removal::id(&standing["privateOf"]) {
+      return Ok(private_of != account);
+    }
+    if standing["sealed"] == true {
+      return Ok(false);
+    }
+    let path = format!("{path}/accounts");
+    let what = format!("GET {path}");
+    let request = self.request(&receiver, reqwest::Method::GET, &path);
+    let members = self.call(&receiver, request, &what).await?;
+    let members = members["accounts"]
+      .as_array()
+      .ok_or_else(|| format!("{} {what}: named no accounts: {members}", receiver.name))?;
+    if members.is_empty() {
+      return Ok(standing["personAndSupervisor"] == false);
+    }
+    Ok(members.iter().any(|member| crate::removal::id(&member["account"]) != Some(account)))
   }
 
   /// A relation taken out of the account service's relation store; one that does not stand changes nothing.

@@ -18,6 +18,8 @@ pub const BRANCHES: &str = "research/branch:*";
 pub const HEALTH: &str = "research/health:root";
 /// The count of the records that name a room.
 pub const ROOM_HOLDINGS: &str = "research/room-holding:root";
+/// The deletion of an account or a unit for good.
+pub const REMOVALS: &str = "research/removal:*";
 /// The console's standing: its holder is answered the screens' bundle, and its word on who is an administrator
 /// is taken.
 pub const CONSOLE: &str = "research/console:root";
@@ -38,6 +40,8 @@ pub fn screen_route(method: &Method, path: &str) -> bool {
 
   match parts.as_slice() {
     ["owned-presets", ..] => true,
+    ["accounts" | "org-units", _] => method == "DELETE",
+    ["accounts" | "org-units", _, "removal"] => method == "GET",
     ["state"] => matches!(method, "GET" | "PATCH"),
     ["categories"] | ["sources"] | ["queue"] => matches!(method, "GET" | "POST"),
     ["categories", _] => matches!(method, "GET" | "PATCH" | "DELETE"),
@@ -49,6 +53,20 @@ pub fn screen_route(method: &Method, path: &str) -> bool {
     ["presets", _] => matches!(method, "GET" | "PUT" | "DELETE"),
     _ => false,
   }
+}
+
+fn removes(path: &str) -> bool {
+  path.starts_with("/accounts/") || path.starts_with("/org-units/")
+}
+
+/// The door of a call under the daemon's own token: an operator's, which passes, or a console's for a signed-in
+/// login, which removes an account or a unit for an administrator alone.
+pub fn under_token(path: &str, headers: &HeaderMap) -> Result<(), Refused> {
+  let other = headers.get(OWNER_ROLE).is_some_and(|role| role != "administrator");
+  if removes(path) && other {
+    return Err(refused("the administrator's role a removal asks"));
+  }
+  Ok(())
 }
 
 /// Refused unless the unit behind `key` may make the call: the health read, a branch and the count of a room's
@@ -65,6 +83,15 @@ pub async fn admit(
     "/health" => (VIEWER, HEALTH, None),
     "/branches" => (relation, BRANCHES, None),
     _ if path.starts_with("/room-holdings/") => (relation, ROOM_HOLDINGS, None),
+    // The person named is the administrator asking, who holds it as every relation is theirs.
+    _ if removes(path) => {
+      let administrator =
+        owner(headers).map_err(|why| Box::new(failure(StatusCode::BAD_REQUEST, "bad-request", why)))?;
+      let Some(administrator @ Owner::Account(_)) = administrator else {
+        return Err(refused(&format!("{relation} on {REMOVALS} with no person named")));
+      };
+      (relation, REMOVALS, Some(administrator))
+    }
     _ => {
       let named =
         owner(headers).map_err(|why| Box::new(failure(StatusCode::BAD_REQUEST, "bad-request", why)))?;

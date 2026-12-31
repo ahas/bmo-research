@@ -76,6 +76,18 @@ pub struct RoomHeld {
   pub rows: i64,
 }
 
+/// What an account or a unit keeps here, by kind, as its removal would take it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RemovalCounts {
+  pub counts: std::collections::BTreeMap<String, i64>,
+}
+
+/// What a removal passed on or left naming no owner, by kind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Removal {
+  pub removed: std::collections::BTreeMap<String, i64>,
+}
+
 /// A list, one page of it: the items and whether more stand past the last.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Page<T> {

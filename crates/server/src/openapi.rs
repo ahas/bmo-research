@@ -75,6 +75,9 @@ const RUN: Param = path("runId", "the research run's id");
 const PRESET: Param = path("name", "the preset's name");
 const LABEL: Param = path("owner", "the label of whoever owns the presets");
 const OWNED_RUN_PARAMS: [Param; 3] = [LABEL, OWNER_HEADERS[0], OWNER_HEADERS[1]];
+const ACCOUNT: Param = path("account", "the account's number");
+const UNIT: Param = path("unit", "the organisation unit's number");
+const REMOVAL_CODES: &[&str] = &["bad-request", "failed", "upstream-failed"];
 const LIMIT: Param = query("limit", "integer", "50 where none is named, at most 200");
 
 /// Every operation, in the order the document lists them.
@@ -100,6 +103,50 @@ pub const OPERATIONS: &[Operation] = &[
     body: None,
     answer: (200, Some("RoomHeld")),
     codes: &["bad-request", "failed", "upstream-failed"],
+  },
+  Operation {
+    method: "GET",
+    path: "/accounts/{account}/removal",
+    id: "getAccountRemoval",
+    tag: "removal",
+    summary: "What the account keeps here.",
+    params: &[ACCOUNT],
+    body: None,
+    answer: (200, Some("RemovalCounts")),
+    codes: REMOVAL_CODES,
+  },
+  Operation {
+    method: "DELETE",
+    path: "/accounts/{account}",
+    id: "removeAccount",
+    tag: "removal",
+    summary: "Pass on or release what a deleted account owns.",
+    params: &[ACCOUNT],
+    body: None,
+    answer: (200, Some("Removal")),
+    codes: REMOVAL_CODES,
+  },
+  Operation {
+    method: "GET",
+    path: "/org-units/{unit}/removal",
+    id: "getUnitRemoval",
+    tag: "removal",
+    summary: "What a unit's removal takes: nothing.",
+    params: &[UNIT],
+    body: None,
+    answer: (200, Some("RemovalCounts")),
+    codes: REMOVAL_CODES,
+  },
+  Operation {
+    method: "DELETE",
+    path: "/org-units/{unit}",
+    id: "removeUnit",
+    tag: "removal",
+    summary: "A unit's removal, which takes nothing.",
+    params: &[UNIT],
+    body: None,
+    answer: (200, Some("Removal")),
+    codes: REMOVAL_CODES,
   },
   Operation {
     method: "GET",
@@ -617,6 +664,8 @@ fn schema(g: &mut SchemaGenerator, name: &str) -> Schema {
   match name {
     "Health" => g.subschema_for::<Health>(),
     "RoomHeld" => g.subschema_for::<RoomHeld>(),
+    "RemovalCounts" => g.subschema_for::<RemovalCounts>(),
+    "Removal" => g.subschema_for::<Removal>(),
     "DaemonState" => g.subschema_for::<DaemonState>(),
     "StateChange" => g.subschema_for::<StateChange>(),
     "Category" => g.subschema_for::<Category>(),

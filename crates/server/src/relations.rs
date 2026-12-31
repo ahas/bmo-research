@@ -8,6 +8,7 @@ use bmo_research_client::Owner;
 use serde_json::{Value, json};
 
 use crate::App;
+use crate::peers::Unwritten;
 
 /// Owning a thing: written for whoever it was made for.
 pub const OWNER: &str = "owner";
@@ -92,7 +93,7 @@ pub async fn holds(
 }
 
 /// The owner's relation on a thing written.
-pub async fn give(app: &App, owner: Owner, object: &Object) -> Result<(), String> {
+pub async fn give(app: &App, owner: Owner, object: &Object) -> Result<(), Unwritten> {
   app.peers.write_relation(&tuple(owner, OWNER, object)).await
 }
 
@@ -101,24 +102,45 @@ pub async fn take_back(app: &App, owner: Owner, object: &Object) -> Result<(), S
   app.peers.remove_relation(&tuple(owner, OWNER, object)).await
 }
 
-/// The owner's relation on a thing just made, written and marked; a failure is said in the log and left for
-/// `write_owed`'s next pass. Work naming no owner writes nothing.
-pub async fn own(app: &App, owner: Option<Owner>, object: &Object) {
-  let Some(owner) = owner else {
-    return;
-  };
-  match give(app, owner, object).await {
-    Ok(()) => {
-      if let Err(why) = app.store.mark_related(object) {
-        eprintln!("bmo-research: the store: {why}");
+/// How one owner relation owed ended.
+enum Owed {
+  Written,
+  /// The account service holds no such owner: said, and marked so it is not asked again.
+  Ownerless,
+  Untaken,
+}
+
+async fn settle_owed(app: &App, owner: Owner, object: &Object) -> Owed {
+  let ended = match give(app, owner, object).await {
+    Ok(()) => Owed::Written,
+    Err(why) => {
+      eprintln!("bmo-research: the owner of {} was not written: {why}", object.name());
+      match why {
+        Unwritten::NoSubject(_) => Owed::Ownerless,
+        Unwritten::Untaken(_) => return Owed::Untaken,
       }
     }
-    Err(why) => eprintln!("bmo-research: the owner of {} was not written: {why}", object.name()),
+  };
+  match app.store.mark_related(object) {
+    Ok(()) => ended,
+    Err(why) => {
+      eprintln!("bmo-research: the store: {why}");
+      Owed::Untaken
+    }
+  }
+}
+
+/// The owner's relation on a thing just made, written and marked; a failure is said in the log and, where the
+/// account service did not take it, left for `write_owed`'s next pass. Work naming no owner writes nothing.
+pub async fn own(app: &App, owner: Option<Owner>, object: &Object) {
+  if let Some(owner) = owner {
+    settle_owed(app, owner, object).await;
   }
 }
 
 /// The owner relation of everything the store keeps with an owner and no relation written yet, written and
-/// marked, each failure said in the log and left for the next pass. Answers how many were written.
+/// marked. One whose owner the account service does not hold is passed over for good; one it did not take ends
+/// the pass and is left for the next. Answers how many were written.
 pub async fn write_owed(app: &App) -> usize {
   let owed = match app.store.owed_relations() {
     Ok(owed) => owed,
@@ -129,15 +151,10 @@ pub async fn write_owed(app: &App) -> usize {
   };
   let mut written = 0;
   for (object, owner) in owed {
-    match give(app, owner, &object).await {
-      Ok(()) => match app.store.mark_related(&object) {
-        Ok(()) => written += 1,
-        Err(why) => eprintln!("bmo-research: the store: {why}"),
-      },
-      Err(why) => {
-        eprintln!("bmo-research: the owner of {} was not written: {why}", object.name());
-        return written;
-      }
+    match settle_owed(app, owner, &object).await {
+      Owed::Written => written += 1,
+      Owed::Ownerless => {}
+      Owed::Untaken => return written,
     }
   }
   written

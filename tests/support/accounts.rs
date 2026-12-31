@@ -45,6 +45,22 @@ async fn accounts_relations(State(w): State<Shared>, method: Method, uri: Uri, b
       .into_response();
   }
   let asked: Value = serde_json::from_slice(&body).unwrap_or_default();
+  if uri.path() == "/relations/subjects" {
+    let subjects: Vec<&String> = world
+      .relations
+      .iter()
+      .filter(|(_, held, object)| asked["object"] == object.as_str() && grants(held, "viewer"))
+      .map(|(subject, _, _)| subject)
+      .collect();
+    return axum::Json(json!({ "subjects": subjects })).into_response();
+  }
+  if method == Method::PUT
+    && let Some(account) = asked["subject"].as_str().and_then(|subject| subject.strip_prefix("user:"))
+    && account.parse().is_ok_and(|account| world.gone.contains(&account))
+  {
+    return (StatusCode::NOT_FOUND, axum::Json(json!({"code": "no-such-user", "error": "no user"})))
+      .into_response();
+  }
   if uri.path() == "/relations/checks" {
     let allowed: Vec<bool> = asked["checks"]
       .as_array()
@@ -144,6 +160,25 @@ async fn accounts_owner(
   axum::Json(body).into_response()
 }
 
+/// `GET /users/{user}/unit` as the account service answers it.
+async fn accounts_home(State(w): State<Shared>, Path(user): Path<i64>) -> Response {
+  let world = w.lock().unwrap();
+  if world.accounts_down {
+    return StatusCode::SERVICE_UNAVAILABLE.into_response();
+  }
+  match world.homes.get(&user).filter(|_| !world.gone.contains(&user)) {
+    Some(unit) => axum::Json(json!({ "unit": { "id": unit } })).into_response(),
+    None => (StatusCode::NOT_FOUND, axum::Json(json!({"code": "no-such-user"}))).into_response(),
+  }
+}
+
+async fn accounts_unit(State(w): State<Shared>, Path(unit): Path<i64>) -> Response {
+  match w.lock().unwrap().units.get(&unit) {
+    Some(unit) => axum::Json(unit.clone()).into_response(),
+    None => StatusCode::NOT_FOUND.into_response(),
+  }
+}
+
 /// Whether a line on `line` covers `object`: the same object, or every object of its kind.
 fn covers(line: &str, object: &str) -> bool {
   line == object || object.rsplit_once(':').is_some_and(|(kind, _)| line == format!("{kind}:*"))
@@ -203,5 +238,8 @@ pub fn accounts(world: Shared) -> Router {
     .route("/owners/{label}", get(accounts_owner))
     .route("/relations", axum::routing::put(accounts_relations).delete(accounts_relations))
     .route("/relations/checks", post(accounts_relations))
+    .route("/relations/subjects", post(accounts_relations))
+    .route("/users/{user}/unit", get(accounts_home))
+    .route("/units/{unit}", get(accounts_unit))
     .with_state(world)
 }

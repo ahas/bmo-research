@@ -35,6 +35,12 @@ relation = "editor"
 object = "research/console:root"
 why = "The console is the unit answered the screens' bundle, and says who is an administrator."
 
+[[relation]]
+subject = "service:web"
+relation = "editor"
+object = "research/removal:*"
+why = "The console removes what this unit keeps of an account or a unit deleted for good."
+
 # The hosted tool, run by the agency's tool host, acts for the owner its session record names.
 [[relation]]
 subject = "service:agency"

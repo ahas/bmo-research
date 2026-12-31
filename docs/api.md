@@ -83,6 +83,10 @@ the one to read.
   `viewer` to read and `editor` otherwise, on `research/screen:*` for every route made for an owner, and on
   `research/branch:*` for `POST /branches`; `GET /health` asks `viewer` on `research/health:root`, and
   `GET /room-holdings/{room}` asks `viewer` on `research/room-holding:root`, which `service:receiver` holds.
+- **The removal routes** (「Removing an account」) ask `viewer` to read and `editor` to delete on
+  `research/removal:*`, both of the key (`service:web` holds it) and `for` the person in `Owner-Key`, who holds
+  it as a platform administrator; a call naming no person is 403. Under the daemon's own token a call saying an
+  `Owner-Role` other than `administrator` is 403.
 - **A unit's key makes no call of its own on an owner's presets** (`/owned-presets/{owner}`): one naming no
   person is 403. The daemon's own token naming no person and no role passes, for the operator's commands.
 - **Every other call on an owner's presets that names a person (`Owner-Key`) or a role (`Owner-Role`) is a
@@ -102,7 +106,7 @@ the one to read.
 - **A call from a screen** is one saying `Owner-Role`, which a console sends on every call it makes for a login,
   under its key or the daemon's token. It reaches the routes the screens call and no other: the owned presets,
   `GET` and `PATCH /state`, the categories, the sources, the queue, a research run with its log lines and map read,
-  the research settings and the presets; every other route is 403 `forbidden` to it. Of the categories it
+  the research settings, the presets and the removal routes; every other route is 403 `forbidden` to it. Of the categories it
   registers topics alone (403 for another shape), and changes and removes topics alone (404 for another shape).
 - **The unit's designed relations** stand in `relations.toml`; the unit declares the whole list under its key
   (`env/identity/research.token` under the data root) each time it starts (`PUT /relations/designed`), asking
@@ -557,6 +561,30 @@ records」), read and followed under this unit's key. The daemon follows them fr
 a record's `room` is paired with its owner as `rooms` pairs one, a record with no room pairs none, and a deleted
 owner loses its presets, default and rooms. An account service named nowhere, or a missing key, is said once
 and nothing is followed.
+
+### Removing an account
+
+The console calls these as a platform administrator deletes an account or an organisation unit for good, this unit
+stating `/accounts` as its removal path. Each answers whole numbers by kind: `categories`, `queue-items`,
+`research-runs` and `stack-rows`; a unit keeps nothing that its removal takes.
+
+| Method | Path | Does |
+|---|---|---|
+| GET | `/accounts/{account}/removal` | `counts`: what the account owns here. |
+| DELETE | `/accounts/{account}` | Passes on or releases what the account owns, asked while the account still stands; `removed`: the same counts. |
+| GET | `/org-units/{unit}/removal` | `counts`, empty. |
+| DELETE | `/org-units/{unit}` | `removed`, empty. |
+
+- **The head** is the first of the company's `heads` who is not the account and has not left, the company read off
+  the account's home unit. With no such head, or an account the account service no longer holds, the removal
+  succeeds and everything is left naming no owner, for `bmo-research own`.
+- **A category passes to the head where someone beside the owner could read it or received it:** a unit or every
+  signed-in person views it, or a room it was added to is another's private room or holds someone else. One that
+  was the owner's alone is left naming no owner, and no room is added to it. The owner's own room comes out of
+  both, and a passed category left with no recipient is told to the head's private room.
+- **An item and a run go with their category,** one in another owner's category too; a run outside any category
+  and a stack row pass only where their own room or readers show someone else.
+- **An answer the account service or the receiver does not give** is 502 `upstream-failed` with nothing changed.
 
 ### The console face
 
@@ -1245,8 +1273,10 @@ token stands below: a record is issued, read and taken back under the key, else 
   (`research/<kind>:<id>`), answered with `allowed`, one boolean a check in order; `PUT /relations` with one
   such tuple, the `owner` relation written on what is made; `DELETE /relations` with one, taken back as a
   category or a stack row is taken away (`docs/design.md`, 「Who reaches what」); `GET /owners/{label}?account=`
-  and `GET /owners?after=`, the owner records (「Owner records」), with no retry under the token.
-- **the receiver:** `GET /accounts/{accountId}/private-room`, the `room` of an account's private room, a new
+  and `GET /owners?after=`, the owner records (「Owner records」), with no retry under the token; for a removal
+  (「Removing an account」), `GET /users/{user}/unit`, `GET /units/{unit}` and `POST /relations/subjects`.
+- **the receiver:** for a removal, `GET /rooms/{roomId}` and `GET /rooms/{roomId}/accounts`;
+  `GET /accounts/{accountId}/private-room`, the `room` of an account's private room, a new
   category's first recipient and where a run naming no room, or an engine that does not come, is told;
   `POST /instructions`, a report line, the notice
   that an engine has not come, or a research run's end (`room`, null where the run named none, `sort` `notice`,

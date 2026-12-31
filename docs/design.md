@@ -498,6 +498,9 @@ take; so its own area stays the research and the measurement, however many categ
   a page is filed as them, a notice with no room of its own goes to the owning account's private room, and a
   topic's events are written to that account's calendar. What names no owner is not worked; the daemon says
   it in the log until `bmo-research own` names one.
+- **A deleted account's things** pass to a head of its company where someone beside it read them, and are left
+  naming no owner where they were its alone (`docs/api.md`, 「Removing an account」). A relation the account
+  service refuses for want of its subject is not asked again.
 
 ## The routes and the tools
 

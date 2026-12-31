@@ -357,5 +357,14 @@
         "tab_target": "What to collect"
       }
     }
+  },
+  "research-removal": {
+    "unit": "Research",
+    "kind": {
+      "categories": "Research categories",
+      "queue-items": "Research queue items",
+      "research-runs": "Research runs",
+      "stack-rows": "Stack rows"
+    }
   }
 }
