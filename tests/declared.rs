@@ -140,3 +140,12 @@ async fn a_refused_declaration_and_a_unit_with_no_key_ask_no_further() {
   assert!(declare(&app, Duration::ZERO).await.is_err_and(|why| why.contains("400")));
   assert_eq!(declared.lock().unwrap().len(), 1);
 }
+
+#[test]
+fn a_removal_is_worded_in_every_language_of_the_console_bundle() {
+  let words = research_server::attach::offer().words;
+  for key in ["unit", "kind.categories", "kind.queue-items", "kind.research-runs", "kind.stack-rows"] {
+    let said: Vec<&str> = words[&format!("removal.{key}")].keys().map(String::as_str).collect();
+    assert_eq!(said, ["en", "ja", "ko", "zh-CN"], "{key}");
+  }
+}

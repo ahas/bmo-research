@@ -356,15 +356,15 @@
         "tab_structure": "结构",
         "tab_target": "采集对象"
       }
-    }
-  },
-  "research-removal": {
-    "unit": "调研",
-    "kind": {
-      "categories": "调研分类",
-      "queue-items": "待调研条目",
-      "research-runs": "调研运行",
-      "stack-rows": "技术栈条目"
+    },
+    "removal": {
+      "unit": "调研",
+      "kind": {
+        "categories": "调研分类",
+        "queue-items": "待调研条目",
+        "research-runs": "调研运行",
+        "stack-rows": "技术栈条目"
+      }
     }
   }
 }

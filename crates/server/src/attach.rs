@@ -52,7 +52,7 @@ fn removal_words() -> BTreeMap<String, BTreeMap<String, String>> {
   for (language, pack) in packs {
     let pack: Value =
       serde_json::from_str(pack).expect("the bundle's words are JSON, as the build read them");
-    let stated = &pack["research-removal"];
+    let stated = &pack["research-presets"]["removal"];
     let kinds = stated["kind"].as_object().into_iter().flatten();
     let said = kinds
       .map(|(kind, word)| (format!("removal.kind.{kind}"), word))

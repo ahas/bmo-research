@@ -356,15 +356,15 @@
         "tab_structure": "構成",
         "tab_target": "収集対象"
       }
-    }
-  },
-  "research-removal": {
-    "unit": "調査",
-    "kind": {
-      "categories": "調査カテゴリ",
-      "queue-items": "調査待ちの項目",
-      "research-runs": "調査の実行",
-      "stack-rows": "スタックの項目"
+    },
+    "removal": {
+      "unit": "調査",
+      "kind": {
+        "categories": "調査カテゴリ",
+        "queue-items": "調査待ちの項目",
+        "research-runs": "調査の実行",
+        "stack-rows": "スタックの項目"
+      }
     }
   }
 }

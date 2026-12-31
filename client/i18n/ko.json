@@ -356,15 +356,15 @@
         "tab_structure": "구조",
         "tab_target": "수집 대상"
       }
-    }
-  },
-  "research-removal": {
-    "unit": "조사",
-    "kind": {
-      "categories": "조사 분류",
-      "queue-items": "조사 대기 항목",
-      "research-runs": "조사 실행",
-      "stack-rows": "스택 항목"
+    },
+    "removal": {
+      "unit": "조사",
+      "kind": {
+        "categories": "조사 분류",
+        "queue-items": "조사 대기 항목",
+        "research-runs": "조사 실행",
+        "stack-rows": "스택 항목"
+      }
     }
   }
 }
