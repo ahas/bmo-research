@@ -211,6 +211,27 @@ async fn a_deleted_account_s_shared_work_passes_to_a_head_and_what_was_its_alone
 }
 
 #[tokio::test]
+async fn a_room_the_removal_left_empty_shows_nobody_and_a_chat_of_several_does() {
+  let (ground, base) = served().await;
+  company(&ground, &[50]);
+  {
+    let mut world = ground.world.lock().unwrap();
+    world.rooms.insert(31, Vec::new());
+    world.rooms.insert(32, Vec::new());
+    world.chats.insert(32, 3);
+  }
+  let store = &ground.app.store;
+  store.add_recipient("it", RecipientKind::Room, Some(31), None, "added").unwrap();
+  store.add_recipient("economy", RecipientKind::Room, Some(32), None, "added").unwrap();
+
+  let (status, said) = removed(&base, support::ACCOUNT).await;
+  assert_eq!(status, StatusCode::OK, "{said}");
+
+  assert_eq!(owner_of_category(&ground, "it"), None);
+  assert_eq!(owner_of_category(&ground, "economy"), Some(Owner::Account(50)));
+}
+
+#[tokio::test]
 async fn a_removal_with_no_head_succeeds_and_one_unanswered_changes_nothing() {
   let (ground, base) = served().await;
   company(&ground, &[support::ACCOUNT]);

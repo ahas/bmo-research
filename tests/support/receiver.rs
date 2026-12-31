@@ -42,11 +42,19 @@ async fn receiver_room_accounts(State(w): State<Shared>, Path(room): Path<i64>) 
   axum::Json(json!({ "accounts": accounts })).into_response()
 }
 
+async fn receiver_room_members(State(w): State<Shared>, Path(room): Path<i64>) -> Response {
+  match w.lock().unwrap().chats.get(&room) {
+    Some(people) => axum::Json(json!({ "members": vec![json!({}); *people] })).into_response(),
+    None => (StatusCode::CONFLICT, axum::Json(json!({"code": "record-only-room"}))).into_response(),
+  }
+}
+
 pub fn receiver(world: Shared) -> Router {
   Router::new()
     .route("/accounts/{account}/private-room", get(receiver_private_room))
     .route("/rooms/{room}", get(receiver_room))
     .route("/rooms/{room}/accounts", get(receiver_room_accounts))
+    .route("/rooms/{room}/members", get(receiver_room_members))
     .route("/instructions", post(receiver_instruction))
     .with_state(world)
 }

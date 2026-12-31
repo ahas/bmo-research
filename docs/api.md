@@ -579,7 +579,8 @@ stating `/accounts` as its removal path. Each answers whole numbers by kind: `ca
   the account's home unit. With no such head, or an account the account service no longer holds, the removal
   succeeds and everything is left naming no owner, for `bmo-research own`.
 - **A category passes to the head where someone beside the owner could read it or received it:** a unit or every
-  signed-in person views it, or a room it was added to is another's private room or holds someone else. One that
+  signed-in person views it, or a room it was added to is another's private room, holds another account or is a
+  chat of more than two people. One that
   was the owner's alone is left naming no owner, and no room is added to it. The owner's own room comes out of
   both, and a passed category left with no recipient is told to the head's private room.
 - **An item and a run go with their category,** one in another owner's category too; a run outside any category
@@ -1275,7 +1276,8 @@ token stands below: a record is issued, read and taken back under the key, else 
   category or a stack row is taken away (`docs/design.md`, 「Who reaches what」); `GET /owners/{label}?account=`
   and `GET /owners?after=`, the owner records (「Owner records」), with no retry under the token; for a removal
   (「Removing an account」), `GET /users/{user}/unit`, `GET /units/{unit}` and `POST /relations/subjects`.
-- **the receiver:** for a removal, `GET /rooms/{roomId}` and `GET /rooms/{roomId}/accounts`;
+- **the receiver:** for a removal, `GET /rooms/{roomId}`, `GET /rooms/{roomId}/accounts` and
+  `GET /rooms/{roomId}/members`;
   `GET /accounts/{accountId}/private-room`, the `room` of an account's private room, a new
   category's first recipient and where a run naming no room, or an engine that does not come, is told;
   `POST /instructions`, a report line, the notice

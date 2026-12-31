@@ -599,8 +599,9 @@ impl Peers {
     Ok(subjects.iter().filter_map(|one| one.as_str().map(str::to_owned)).collect())
   }
 
-  /// Whether someone beside `account` is in the room or it is another's private one; a room the receiver does not
-  /// hold reaches nobody, and neither does a private room whose account is not known.
+  /// Whether the room shows someone beside `account`: it is another's private one, another account is in it, or its
+  /// chat holds more people. A room the receiver does not hold reaches nobody, and neither does a private room whose
+  /// account is not known. An empty list of accounts shows nobody, since a removal takes the account out first.
   pub async fn room_reaches_another(&self, room: i64, account: i64) -> Result<bool, String> {
     let receiver = self.receiver()?;
     let path = format!("/rooms/{room}");
@@ -619,17 +620,31 @@ impl Peers {
     if standing["sealed"] == true {
       return Ok(false);
     }
-    let path = format!("{path}/accounts");
-    let what = format!("GET {path}");
-    let request = self.request(&receiver, reqwest::Method::GET, &path);
-    let members = self.call(&receiver, request, &what).await?;
-    let members = members["accounts"]
+    let accounts = format!("{path}/accounts");
+    let what = format!("GET {accounts}");
+    let request = self.request(&receiver, reqwest::Method::GET, &accounts);
+    let answer = self.call(&receiver, request, &what).await?;
+    let held = answer["accounts"]
       .as_array()
-      .ok_or_else(|| format!("{} {what}: named no accounts: {members}", receiver.name))?;
-    if members.is_empty() {
-      return Ok(standing["personAndSupervisor"] == false);
+      .ok_or_else(|| format!("{} {what}: named no accounts: {answer}", receiver.name))?;
+    if held.iter().any(|member| crate::removal::id(&member["account"]) != Some(account)) {
+      return Ok(true);
     }
-    Ok(members.iter().any(|member| crate::removal::id(&member["account"]) != Some(account)))
+    self.chats_with_others(&receiver, &path).await
+  }
+
+  /// Whether the room's chat service lists more people than one person and the one answering them. A room no chat
+  /// service lists, answered 409, shows nobody.
+  async fn chats_with_others(&self, receiver: &Peer, room: &str) -> Result<bool, String> {
+    let path = format!("{room}/members");
+    let what = format!("GET {path}");
+    let request = self.request(receiver, reqwest::Method::GET, &path);
+    let (status, said) = self.answered(receiver, request, &what).await?;
+    match (status, said["members"].as_array()) {
+      (reqwest::StatusCode::CONFLICT, _) => Ok(false),
+      (status, Some(people)) if status.is_success() => Ok(people.len() > 2),
+      _ => Err(format!("{} {what}: answered {status}: {said}", receiver.name)),
+    }
   }
 
   /// A relation taken out of the account service's relation store; one that does not stand changes nothing.

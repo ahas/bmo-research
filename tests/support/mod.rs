@@ -214,6 +214,8 @@ pub struct World {
   pub units: BTreeMap<i64, Value>,
   /// The rooms the receiver holds, each with the accounts in it.
   pub rooms: BTreeMap<i64, Vec<i64>>,
+  /// How many people each room's chat lists; a room not named stands on the record alone.
+  pub chats: BTreeMap<i64, usize>,
   /// While set, the account service answers every call 503.
   pub accounts_down: bool,
   /// The units' keys the stand-in account service knows, each with the unit it names.
